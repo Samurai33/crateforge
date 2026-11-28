@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-bench-report"
+description = "Allows the webview to send the benchmark report."
+commands.allow = ["bench_report"]

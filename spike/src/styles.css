@@ -1,0 +1,12 @@
+:root { color-scheme: dark; font: 13px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+body { margin: 0; background: #0b0d10; color: #e5e7eb; }
+main { padding: 12px; }
+h1 { font-size: 14px; margin: 0 0 8px; }
+.grid { border: 1px solid #2a2f36; background: #111418; outline: none; }
+.grid:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.thead { position: sticky; top: 0; z-index: 1; background: #1a1e24; }
+.tr { display: flex; height: 24px; align-items: center; border-bottom: 1px solid #1c2026; }
+.tr.focused, .tr[data-focused], .tr[data-selected] { background: #1e3a5f; }
+.th, .td { flex: none; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; }
+.th { font-weight: 600; height: 28px; line-height: 28px; background: #1a1e24; }
+pre { font-size: 11px; }
