@@ -13,15 +13,25 @@ WAI-ARIA APG **grid** pattern. Two candidates were benchmarked in T000 (`spike/`
 | Chromium 158 (headless, no GPU) | **TanStack Virtual + own grid** | **58.0** | 16.8 ms | 48.6 | **33.6 ms** | 5.0 s* |
 | Chromium 158 (headless, no GPU) | Canvas waveform 1200×140 | 60.0 | 16.7 ms | — | — | 33 ms |
 | Chromium 158, 2,000 rows | RAC | 28.3 | 66.7 ms | 20.0 | 209.8 ms | 0.3 s |
-| WebKitGTK 2.52 (Tauri, Xvfb) | all | _pending — fill from CI job summary_ | | | | |
+| WebKitGTK 2.52 (Tauri, Xvfb, software GL) | RAC | **7.8** | 213 ms | 5.1 | **1,845 ms** | 12.8 s |
+| WebKitGTK 2.52 (Tauri, Xvfb, software GL) | TanStack | **56.0** | 26 ms | 29.8 | **33 ms** | 56 ms |
+| WebKitGTK 2.52 (Tauri, Xvfb, software GL) | Canvas waveform | 61.9 | 17 ms | — | — | 21 ms |
 | WKWebView (macOS 15, CI) | all | _pending_ | | | | |
 | WebView2 (Windows 2022, CI) | all | _pending_ | | | | |
 
 \* Mount includes tearing down the previous variant; key latency of 33 ms = 2 frames, the measurement floor.
 
-**Reading**: RAC's collection model rebuilds/diffs per row and degrades with item count (already failing at
+**Reading**: on every engine measured, RAC's collection model rebuilds/diffs per row and degrades with item count (already failing at
 2k rows; unusable at 100k). TanStack Virtual is O(visible rows) and hits the 60 fps budget. Canvas waveform is
 not a bottleneck.
+On software-rendered WebKitGTK the TanStack grid sits just under the bar (56 fps, p95 26 ms, fling 30 fps) →
+the grid epic must claw back headroom (below). WKWebView/WebView2 rows come from the spike CI (PR #2).
+
+**Spike lessons (bugs found, now rules)**
+- Plain `cargo build` leaves Tauri's `custom-protocol` feature off → the binary loads `devUrl` and shows a blank page.
+  Every Tauri crate declares `default = ["custom-protocol"]` (or builds only via `tauri build`).
+- Virtualized rows need inline `style` → CSP `style-src-attr 'unsafe-inline'` (SECURITY.md §2).
+- `macos-14` runners are retired; GNU `timeout` doesn't exist on macOS runners.
 
 ## Decision
 1. **All large/virtualized collections** (track table, dupes results, sync/fix diff tables, history, big playlists)
@@ -33,6 +43,13 @@ not a bottleneck.
    Tabs, Slider, Toast, Tree (sidebar playlists — small, < 5k nodes), DnD hooks, focus utilities, i18n formatters.
 3. UI never holds the whole library: the grid asks the backend for windows (ARCHITECTURE §3) keyed by row index,
    with an LRU of ~2k rows. The spike's in-memory 100k array is the *upper bound*, not the design.
+
+## Grid performance requirements (E04 scope)
+- Fixed row height; rows are `React.memo` keyed by row id; scrolling must not re-render the grid root (read scroll offset in the virtualizer only).
+- `contain: strict` on the scroller, `contain: content` + `will-change: transform` on rows; no per-cell borders/shadows (one row border).
+- Column virtualization when > 12 columns visible (cells = visible rows × visible columns, target < 600 DOM nodes).
+- Overscan 6–8 rows; fast-fling mode renders lightweight placeholder rows until scrolling settles (100 ms idle).
+- Bar to close E04: ≥ 58 fps steady, p95 ≤ 20 ms, fling ≥ 45 fps on software WebKitGTK in CI and on WKWebView.
 
 ## Consequences
 - We own the grid's a11y — budgeted as its own epic (Beta 1) with VoiceOver/NVDA verification.
