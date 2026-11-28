@@ -5,7 +5,9 @@ Rules for Claude: take the **first unchecked task**, read only the spec it links
 "Done when" is the acceptance check — verify it by reasoning/compile, not by writing tests.
 
 ## M0 — Skeleton (day 1)
-- [ ] **T001** Scaffold Tauri 2 + React 19 + Vite + TS + Tailwind v4 + shadcn/ui; Cargo workspace with empty crates from CLAUDE.md layout. *Done when* `pnpm tauri dev` opens a window.
+- [ ] **T000** Spike (throwaway branch `spike/webview-perf`): Tauri window with RAC Table + Virtualizer and TanStack Virtual variant, 100k fake rows, 20 columns, plus canvas waveform scrolling. Measure fps/input latency on WKWebView, WebView2, WebKitGTK. Write results + choice in ADR-0004 "Spike results". *Done when* ADR updated (fallback per ADR-0001 if it fails).
+- [ ] **T001** Scaffold Tauri 2 + React 19 + Vite + TS strict + Tailwind v4 + React Aria Components + Biome + i18next; Cargo workspace with empty crates; all config from QUALITY.md (workspace lints, rust-toolchain, rustfmt, deny.toml, tsconfig, biome.json) and `pnpm check` script. *Done when* `pnpm tauri dev` opens a window and `pnpm check` passes with zero warnings.
+- [ ] **T001b** Security baseline from SECURITY.md §2: CSP, isolation pattern, freezePrototype, per-window capability files, `fs_guard` module, `cfart://` protocol stub. CI workflow (QUALITY.md §CI) on 3 OSes. *Done when* CI green.
 - [ ] **T002** tauri-specta wiring + `pnpm gen:bindings` script + `ApiError` type. *Done when* a `ping` command is called from UI via bindings.
 - [ ] **T003** `cf-db`: open DB (pragmas), refinery migrations, schema V1 from ARCHITECTURE §2.1, writer task + reader pool.
 - [ ] **T004** `cf-jobs`: JobManager, progress events, cancellation; UI global job tray (bottom bar) listening to `job://*`.

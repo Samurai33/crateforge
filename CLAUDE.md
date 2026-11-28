@@ -14,10 +14,11 @@ Local-first, offline, fast on 100k+ tracks. Codename "CrateForge" (renameable).
   (library.md also covers tags, files, history, backups, Local API)
 - DJ software file formats: `docs/formats/dj-formats.md`
 - Decisions already made (don't re-litigate): `docs/adr/`
+- **Non-negotiable**: security rules @docs/SECURITY.md · zero-warning config @docs/QUALITY.md · UI/a11y rules @docs/UX.md
 
 ## Stack (fixed — see ADR-0001)
 - Shell: **Tauri 2** · Core: **Rust 2024 edition**, Cargo workspace in `crates/`
-- UI: **React 19 + TypeScript + Vite**, Tailwind v4, shadcn/ui, TanStack Table + Virtual, Zustand, TanStack Query
+- UI: **React 19 + TypeScript (strict) + Vite**, **React Aria Components** (ADR-0004), Tailwind v4 + own tokens, TanStack Table (headless state), Zustand, TanStack Query, i18next (en + pt-BR), Lucide icons, Biome 2
 - DB: **SQLite** (rusqlite, bundled, WAL, FTS5) · IPC types: **tauri-specta** (generated TS bindings, never hand-write)
 - Audio: lofty (tags), symphonia (decode), rubato (resample), realfft (DSP), rusty-chromaprint (fingerprint)
 - Hash: xxh3-128 (`xxhash-rust`) · Parallelism: rayon (CPU), tokio (IO/jobs)
@@ -27,8 +28,7 @@ Local-first, offline, fast on 100k+ tracks. Codename "CrateForge" (renameable).
 pnpm install                 # once
 pnpm tauri dev               # run app (hot reload UI, rebuilds Rust)
 cargo check --workspace      # fast compile check — run after every Rust change
-cargo clippy --workspace -- -D warnings
-pnpm typecheck && pnpm lint  # UI checks
+pnpm check                   # = cargo fmt --check + clippy --all-targets -D warnings + cargo deny + tsc + biome ci (MUST be clean)
 pnpm gen:bindings            # regenerate src/bindings.ts after changing a #[tauri::command]/#[specta] type
 cargo test --workspace       # ONLY at release gate (see docs/TESTING.md)
 ```
@@ -52,12 +52,16 @@ docs/           specs (source of truth)
 
 ## Working mode (speed first)
 - **Do not write tests during feature work.** Testing happens at release gate (docs/TESTING.md). Exception: pure algorithm functions in `cf-dedupe`/`cf-audio` may get a tiny `#[cfg(test)]` table test when it's faster than reasoning.
-- Verify with `cargo check` + `pnpm typecheck`. Don't run the full app unless the task is UI.
+- Verify with `pnpm check`. **Zero warnings** — fix them, never `#[allow]`/`biome-ignore` without a one-line reason comment.
+- Don't run the full app unless the task is UI.
 - One ROADMAP task per session/commit. Tick the box in ROADMAP.md when done.
 - If a spec is ambiguous, pick the simplest reasonable behavior, implement, and add a `> NOTE:` line in the spec. Don't stop to ask.
 - Never copy code from dupeGuru (GPL-3) or Lexicon (proprietary). Implement from our specs.
 
 ## Rust rules
+- `#![forbid(unsafe_code)]` in every crate. All file paths go through `cf-scan::fs_guard`. SQL only with bound params.
+- Treat every audio file, tag, DJ DB and XML as hostile input: size limits, no panics, time budget (SECURITY.md §3).
+- New Tauri command ⇒ add its permission to the window's capability file; never widen with wildcards or generic plugins.
 - Errors: `thiserror` in libs, `anyhow` only in `src-tauri`. No `unwrap()` outside tests/`main`.
 - Tauri commands are thin: validate → call crate fn → map error. Business logic lives in crates.
 - Long work (>100 ms) = a job in `cf-jobs` emitting `job://progress`; never block a command.
@@ -68,10 +72,12 @@ docs/           specs (source of truth)
 
 ## UI rules
 - Feature folders: `src/features/<name>/{components,hooks,api.ts,store.ts}`.
-- All lists virtualized (TanStack Virtual). Track table must scroll 100k rows at 60 fps.
+- All lists virtualized. Track table must scroll 100k rows at 60 fps on WKWebView (mac) — not just Chromium.
 - Server state = TanStack Query over generated bindings; UI state = Zustand. No Redux, no Context for data.
-- Keyboard-first: every action in the command palette (`cmdk`), shortcuts in `src/lib/shortcuts.ts`.
-- Dark theme default. Use shadcn primitives; don't invent components that exist there.
+- Keyboard-first: every action in the command palette, shortcuts in `src/lib/shortcuts.ts`.
+- Interactive widgets = React Aria Components only (Table, Tree, Menu, Dialog, ComboBox…). No hand-rolled ARIA when RAC has it.
+- No string literals in JSX — i18n keys (`en`, `pt-BR`). Colors only via tokens; color never the only signal.
+- Never `dangerouslySetInnerHTML`. Only Baseline-widely-available web APIs (WebKit + Chromium).
 
 ## Conventions
 - Conventional commits (`feat(dedupe): ...`). Feature IDs from PRD in commit body (`Refs: DD-03`).

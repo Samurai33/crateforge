@@ -14,7 +14,10 @@ Tests are written and run in a **release gate** task (ROADMAP T056, T081, …) b
 3. **Safety**: simulate verify mismatch → rollback restores backup byte-identical. Mirror mode requires confirm.
 4. **Perf (PERF-01)**: synthetic 100k-track library (`cargo run -p cf-bench -- gen 100000`) → check every budget in PRD §5. Fail gate if any regresses >10 %.
 5. **E2E smoke (Playwright on `tauri dev` webview via WebDriver / or UI in browser with mocked bindings)**: import folder → search → edit tag → undo → create smartlist → find dupes → merge → export Rekordbox XML.
-6. **Manual**: open exported library in each real DJ app (mac + win), check 10 tracks with cues visually.
+6. **Security**: `cargo fuzz` each parser target 10 min, zero crashes (SECURITY.md §3); `cargo deny check`; `pnpm audit --prod`; verify CSP/capabilities unchanged vs reviewed baseline (`src-tauri/capabilities/*.json` diff).
+7. **Accessibility**: axe-core over every screen (0 serious/critical), keyboard-only walkthrough of the E2E flow, VoiceOver (mac) + NVDA (win) pass on table, sidebar tree, dialogs; contrast script on all themes.
+8. **Compatibility**: UI smoke on WKWebView (mac), WebView2 (win), WebKitGTK (linux); installers on clean VMs (macOS 11, Windows 10 1809, Ubuntu 22.04).
+9. **Manual**: open exported library in each real DJ app (mac + win), check 10 tracks with cues visually.
 
 ## CI
 - PR: check + clippy + typecheck + lint only (fast).

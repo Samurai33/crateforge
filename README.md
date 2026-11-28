@@ -14,6 +14,9 @@ dupeGuru-grade duplicate finder, and speed on 100k+ tracks.
 | [docs/formats/dj-formats.md](docs/formats/dj-formats.md) | Rekordbox, Serato, Traktor, Engine, VirtualDJ, Mixxx format notes |
 | [docs/tasks/ROADMAP.md](docs/tasks/ROADMAP.md) | Ordered tasks (run `/next` in Claude Code) |
 | [docs/TESTING.md](docs/TESTING.md) | Release-gate testing (run `/gate`) |
-| [docs/adr/](docs/adr/) | Decisions: stack, safe sync, clean-room licensing |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, Tauri hardening, parser safety |
+| [docs/QUALITY.md](docs/QUALITY.md) | Zero-warning build config (Rust lints, TS strict, Biome, CI) |
+| [docs/UX.md](docs/UX.md) | WCAG 2.2 AA, APG grid, platform conventions, i18n |
+| [docs/adr/](docs/adr/) | Decisions: stack, safe sync, clean-room licensing, UI primitives |
 
 Start: open Claude Code in this folder and run `/next`.
