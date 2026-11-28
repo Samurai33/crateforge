@@ -1,0 +1,58 @@
+# Library, browsing, tags, files, history (LIB-*, TAG-*, FILE-*, HIST-*, SYS-*)
+
+## LIB-01/07 Import & Incoming
+- Add folders (recursive) → import job (ARCHITECTURE §5). Duplicate check (DD-07) on new files: exact hash hit → skip + report; fuzzy tag hit → mark "possible dupe" badge.
+- Watch folders (`notify` crate, debounced 2 s, waits until file size stable for 3 s — downloads in progress). New tracks → `incoming=1`, appear in **Incoming** list with badge count. Optional auto: recipe → analyze → cue gen → add to playlist X.
+- "Accept" removes from Incoming (keeps in library).
+
+## LIB-02/03/13 Track browser & search
+- Columns (all fields in `track` + computed: cues count, playlists count, tags, file path, folder, extension, missing, date added, last played, times played). Persist layout per view.
+- Search box syntax (parsed in `cf-db::query`):
+  - free text → FTS5 across all text fields + custom tags + path
+  - `field:value` (`artist:daft`), ranges `bpm:120-128`, comparisons `rating>=4`, lists `key:8A,9A`, `tag:vocal`, negation `-genre:house`, quotes `"exact phrase"`, `is:missing`, `is:incoming`, `has:cues`, `no:art`.
+  - Autocomplete fields and values.
+- Multi-column sort (shift+click). Column header filter popovers.
+
+## LIB-05 Player
+Rust-side playback (`cpal` + symphonia) to avoid webview audio limits on formats like AIFF/ALAC; UI controls via commands; position events 30 Hz. Keys: Space play/pause, ←/→ seek 1 bar, 1–8 jump hot cue, ↑/↓ next/prev track (auto-play option), Shift+←/→ ±10 s.
+
+## LIB-06 Inspector
+Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, hashes), Playlists (membership), History, Sync (per-app link status).
+
+## LIB-08/14 Missing files & portable library
+- Check job: stat every path (parallel), set `missing`. Smartlist rule `file_missing`.
+- Relocate: user chooses root folders → index filenames → match by (filename, size) → (filename) → (partial hash). Preview → apply.
+- Drive remap table: `{"E:\\Music": "/Volumes/DJ_SSD/Music"}` applied at read time; "portable mode" stores paths relative to drive root + volume name/UUID.
+
+## LIB-09 Album art
+Read embedded (lofty) → thumbnails cache. Replace/paste/drag image; embed on "write tags". Bulk fetch via ONL providers (TAG-05).
+
+## LIB-10 Track Timeline (P1)
+Horizontal strip of tracks of a playlist: width ∝ duration, color by key (Camelot color wheel), line charts BPM & energy above. Click selects track in table. Drag to reorder.
+
+## LIB-11 Stats (P1)
+Totals, size on disk, formats, genres top N, BPM histogram, key wheel heatmap, tracks added per month, most played, never played, analysis coverage, missing count. Recharts.
+
+## LIB-12 Undo
+Ctrl/Cmd+Z / Shift+Z over `edit_log` batches; History panel lists batches ("Smart Fix: remove_original_mix — 312 tracks") with "Revert".
+
+## TAG-01..08
+- Inline edit cell (Enter/Tab), bulk edit dialog: per field mode `keep | set | clear | prepend | append | replace(regex)`; "Mixed" placeholder for differing values.
+- Custom tags (TAG-03): categories with color; tag chips column; tag panel for fast toggling with number keys; drag tags onto tracks. Mapping to file/app fields per sync.md §4.
+- TAG-05 Find Tags: providers in `cf-online` behind `TagProvider` trait — **MusicBrainz** (free, 1 req/s, set User-Agent with app name only), **Discogs** (user token), **Beatport** (search page / API if available — VERIFY ToS), **Spotify** (client credentials: year, popularity), **iTunes Search API** (free art), **Deezer** (free). Matching: artist+title+duration ±5 s scoring; show candidates with confidence; user picks or auto-accept ≥ 0.9.
+- TAG-07 write: lofty write ID3v2.4 (option v2.3 for older CDJs), keep unknown frames, SAFE-03 guard.
+
+## FILE-01..04
+- Rename template: `{artist} - {title}{ (remixer Remix)}` with sanitization per OS; preview; conflicts get ` (2)`.
+- Organize template: `{genre}/{artist}/{title}.{ext}`; move with `file_ops_log`; update paths + `app_link` (next sync relinks in apps).
+- Convert (P2): ffmpeg sidecar (bundled LGPL build) — keep tags, cues in DB, mark old file to trash.
+- Trash via `trash` crate; "Recently deleted" in app.
+
+## HIST-01/02
+Sessions list (date, app, location, rating, notes); open session = playlist view; "create playlist from session". Columns `times_played`, `last_played` aggregated from history + app play counts.
+
+## SYS-01 Backups
+Rolling: before every mutating job + daily; keep last 20 + 1/week for 3 months. Restore UI (Time Machine list). Backup = SQLite `VACUUM INTO` + zstd.
+
+## SYS-03 Local API (P1)
+`axum` on `127.0.0.1:<port>`, bearer token shown in settings. REST: `/tracks?q=`, `/tracks/:id`, `/playlists`, `/playlists/:id/tracks`, `PATCH /tracks/:id`, `/player/{play,pause,load}`. OpenAPI generated (`utoipa`).

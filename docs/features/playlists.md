@@ -1,0 +1,35 @@
+# Playlists & Smartlists (PL-*)
+
+## PL-01 Playlists
+- Tree: folders, playlists, smartlists. Drag tracks from table → playlist; drag to reorder rows (manual order mode) or folders.
+- Same track twice in playlist: allowed, shows warning icon; "Remove duplicates in playlist" action.
+- Context: rename, duplicate, delete (to "Recently deleted" for 30 days), export (M3U8 / CSV / TXT / Rekordbox XML subset), merge into…, show in DJ apps sync scope.
+
+## PL-02/06 Smartlist rules
+```jsonc
+{ "match": "all" | "any",
+  "rules": [
+    { "field": "bpm", "op": "between", "value": [120, 128] },
+    { "field": "key", "op": "compatible_with", "value": "8A" },        // Camelot ±1 & relative
+    { "field": "tag", "op": "has_any", "value": ["Vocal", "Peak"] },
+    { "field": "playlist", "op": "in", "value": [42] },                // PL-06: reference other list/smartlist
+    { "field": "playlist", "op": "not_in", "value": [43] },
+    { "field": "history.last_played", "op": "older_than_days", "value": 30 },
+    { "field": "file_missing", "op": "is", "value": true },
+    { "group": { "match": "any", "rules": [ /* nested */ ] } }
+  ],
+  "limit": { "count": 50, "by": "rating", "dir": "desc" },              // PL-06
+  "sort":  [{ "field": "bpm", "dir": "asc" }] }
+```
+- Ops by type: text (`is, is_not, contains, not_contains, starts, ends, regex, empty`), number/date (`=, !=, <, <=, >, >=, between, in_last_days`), enum/tag (`has_any, has_all, has_none`), bool.
+- Compile to SQL in `cf-db::smart` (parameterized; never string-concat user values). Cycle detection for playlist refs (error in editor).
+- Live update: re-evaluate on `library://changed`, debounce 300 ms.
+
+## PL-03 Smartlist Generator
+Wizard: pick dimension A (e.g. genre values present in library) × optional B (BPM buckets, energy, key, custom tag category) → preview list of N smartlists → create in a folder. Re-run updates existing ones.
+
+## PL-04 Tools
+Merge (union, dedupe), Intersect, Difference, Split by (genre/BPM range/N tracks), Shuffle, Sort by field permanently, Print/Export.
+
+## PL-05/07 (P2)
+Harmonic sort: greedy path minimizing key distance (Camelot wheel) + BPM delta + energy curve preference (warm-up/peak/cool-down shape). Suggest next: score candidates (key compatible, BPM ±6 %, energy ±1, shared tags, not recently played).

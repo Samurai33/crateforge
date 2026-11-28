@@ -1,0 +1,8 @@
+node_modules/
+target/
+dist/
+src-tauri/target/
+fixtures/**/*.mp3
+fixtures/**/*.flac
+*.db
+.DS_Store

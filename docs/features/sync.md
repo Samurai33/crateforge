@@ -1,0 +1,65 @@
+# Sync & conversion (SYNC-*, SAFE-01/02/05)
+
+Our library is the master. Each DJ app is a **target** implementing one trait. Formats: `docs/formats/dj-formats.md`.
+
+## 1. Adapter trait (`cf-formats`)
+```rust
+pub trait DjAdapter: Send + Sync {
+    fn app(&self) -> DjApp;                               // Rekordbox, Serato, Traktor, Engine, VirtualDj, Mixxx, Djay
+    fn detect(&self) -> Vec<TargetLocation>;              // auto-find DB paths (incl. USB drives)
+    fn is_running(&self) -> bool;                         // sysinfo process check
+    fn capabilities(&self) -> Caps;                       // max_hot_cues, memory_cues, loops, multi_grid, colors, smart_lists, ratings
+    fn read(&self, loc: &TargetLocation, p: &Progress) -> Result<Snapshot>;   // full model of the target
+    fn plan(&self, ours: &Snapshot, theirs: &Snapshot, opts: &SyncOptions) -> Result<SyncPlan>;
+    fn apply(&self, loc: &TargetLocation, plan: &SyncPlan, p: &Progress) -> Result<ApplyReport>;
+}
+```
+`Snapshot` = tracks (with cues, grid, tags), playlists tree, history — normalized `cf-core` types.
+`SyncPlan` = list of `Change { kind: Add|Update{fields}|Delete|Reorder, entity, reason }`. Rendered as the diff UI.
+
+## 2. Modes
+| Mode | Behavior | Default |
+|---|---|---|
+| **Merge** (export) | Add new, update changed fields per mapping. **Never deletes.** | ✅ |
+| **Playlists only** | Only selected playlists + their tracks | |
+| **Modified only** | Only tracks with `date_modified > last_synced_at` | |
+| **Mirror** | Target becomes exactly ours (deletes). Red confirm + typed "MIRROR" | |
+| **Import** | Target → us. Merge into existing library (never overwrite our newer edits) | |
+| **Two-way** (P1) | 3-way merge using `app_link.last_synced_hash` as base; conflicts shown side-by-side | |
+
+## 3. Track identity / matching
+1. `app_link(track_id, app, external_id)` if exists.
+2. Normalized path (case-insensitive on mac/win, volume remap applied).
+3. Fallback: filename + size; then partial hash. Unmatched → "Relocate?" list, never silently dropped.
+
+## 4. Field mapping (SYNC-08) — per target, saved in settings
+- Each of our fields → target field or `none`. Defaults sane per app.
+- Custom tags → `comment` (format `#Vibe:Dark #Situation:Peak`, configurable prefix/separator) or `grouping` / `genre` append.
+- Rating 0-5 ↔ app scale. Color index ↔ app palette (nearest RGB, ΔE in Lab).
+- Key notation choice per target (Camelot / Open Key / musical / app native).
+- **Grid protection (ANA-08)**: per app toggle "Don't touch my grids": if target track has a grid, keep it; only write grids for tracks without one.
+- **Cue policy**: `write_cues: never | if_target_empty | merge_slots | overwrite` (default `if_target_empty`).
+
+## 5. Cue conversion (SYNC-11)
+- Hot cue slots beyond target max → convert to memory cue if target supports memory, else drop with warning in report.
+- Traktor/Serato have no memory cues → option: drop | map to free hot slots (from the end) | store in comment.
+- Loops: target without stored loops → hot cue at loop start labeled "LOOP 8".
+- We always keep hot and memory separate internally (SAFE-03). Never merge on import.
+- Times: internally ms `f64`; convert per format (seconds, samples, ms). Respect MP3 encoder delay offsets per app (see formats doc §MP3 offset).
+
+## 6. Safety pipeline (SAFE-01/02/05) — every apply
+1. `is_running()` → block with "Quit <app>" button or "Queue until closed" (poll every 5 s).
+2. Backup target DB/files to `backups/<app>/<ts>/` (and Serato GEOB frames of touched files: SAFE-03).
+3. Show plan diff (counts per change kind, expandable). Deletions unchecked by default.
+4. Apply inside transaction where possible (SQLite targets); XML targets write to temp + atomic rename.
+5. **Verify**: `read()` again → compare to expected (track count, playlist membership & order, cue counts per track). Mismatch → show report and offer one-click rollback (auto-rollback if setting on).
+6. Update `app_link.last_synced_hash`, write sync log.
+
+## 7. Smartlists to targets (SYNC-14)
+If `caps.smart_lists` can express rule → write native smart list; else write static playlist named `<name>` in folder `CrateForge Smart`, refreshed every sync.
+
+## 8. History import (HIST-01)
+Each adapter's `read()` returns history sessions (rekordbox history playlists, Serato `History/Sessions`, Traktor `History/*.nml`, Engine `Information`/history tables). Dedupe sessions by (app, started_at).
+
+## 9. UI
+Sync page: one card per detected target (icon, path, last sync, status). Buttons: Import · Sync (mode dropdown) · Settings (mappings). Plan diff modal → Apply → progress → verification report.
