@@ -16,16 +16,25 @@ WAI-ARIA APG **grid** pattern. Two candidates were benchmarked in T000 (`spike/`
 | WebKitGTK 2.52 (Tauri, Xvfb, software GL) | RAC | **7.8** | 213 ms | 5.1 | **1,845 ms** | 12.8 s |
 | WebKitGTK 2.52 (Tauri, Xvfb, software GL) | TanStack | **56.0** | 26 ms | 29.8 | **33 ms** | 56 ms |
 | WebKitGTK 2.52 (Tauri, Xvfb, software GL) | Canvas waveform | 61.9 | 17 ms | — | — | 21 ms |
-| WKWebView (macOS 15, CI) | all | _pending_ | | | | |
-| WebView2 (Windows 2022, CI) | all | _pending_ | | | | |
+| **WKWebView (macOS 15 CI VM, no GPU)** | RAC | **0.07** | 15,014 ms | 4.1 | **22,729 ms** | 43.0 s |
+| **WKWebView (macOS 15 CI VM, no GPU)** | TanStack | **53.8** | 29 ms | 39.6 | **36 ms** | 48 ms |
+| WKWebView (macOS 15 CI VM, no GPU) | Canvas waveform | 60.0 | 18 ms | — | — | 309 ms |
+| WebKitGTK 2.52 (Ubuntu 24.04 CI) | RAC | 9.9 | 177 ms | 5.6 | 1,547 ms | 11.0 s |
+| WebKitGTK 2.52 (Ubuntu 24.04 CI) | TanStack | 61.7 | 17 ms | 41.7 | 33 ms | 55 ms |
+| WebKitGTK 2.52 (Ubuntu 24.04 CI) | Canvas waveform | 62.2 | 17 ms | — | — | 18 ms |
+| WebView2 / Edge 131 (Windows 2022 CI) | RAC | 14.8 | 78 ms | 8.4 | 6,039 ms | 9.8 s |
+| WebView2 / Edge 131 (Windows 2022 CI) | TanStack | 64.0 | 15.7 ms | 59.0 | 32.6 ms | 76 ms |
+| WebView2 / Edge 131 (Windows 2022 CI) | Canvas waveform | 64.0 | 15.7 ms | — | — | 27 ms |
 
 \* Mount includes tearing down the previous variant; key latency of 33 ms = 2 frames, the measurement floor.
 
 **Reading**: on every engine measured, RAC's collection model rebuilds/diffs per row and degrades with item count (already failing at
 2k rows; unusable at 100k). TanStack Virtual is O(visible rows) and hits the 60 fps budget. Canvas waveform is
 not a bottleneck.
-On software-rendered WebKitGTK the TanStack grid sits just under the bar (56 fps, p95 26 ms, fling 30 fps) →
-the grid epic must claw back headroom (below). WKWebView/WebView2 rows come from the spike CI (PR #2).
+**WKWebView is the binding constraint**: RAC is unusable there (0.07 fps, 43 s mount, 22.7 s key latency), and the
+TanStack grid is the only engine below the bar (53.8 fps, p95 29 ms, fling 40 fps on a GPU-less CI VM). WebView2 passes
+comfortably; WebKitGTK passes on CI and is marginal on software GL. → The grid epic (E04) must win headroom on WebKit
+(requirements below), and **macOS is the performance reference platform** for every UI PR.
 
 **Spike lessons (bugs found, now rules)**
 - Plain `cargo build` leaves Tauri's `custom-protocol` feature off → the binary loads `devUrl` and shows a blank page.
@@ -49,7 +58,8 @@ the grid epic must claw back headroom (below). WKWebView/WebView2 rows come from
 - `contain: strict` on the scroller, `contain: content` + `will-change: transform` on rows; no per-cell borders/shadows (one row border).
 - Column virtualization when > 12 columns visible (cells = visible rows × visible columns, target < 600 DOM nodes).
 - Overscan 6–8 rows; fast-fling mode renders lightweight placeholder rows until scrolling settles (100 ms idle).
-- Bar to close E04: ≥ 58 fps steady, p95 ≤ 20 ms, fling ≥ 45 fps on software WebKitGTK in CI and on WKWebView.
+- Bar to close E04: ≥ 58 fps steady, p95 ≤ 20 ms, fling ≥ 45 fps on **macOS CI (WKWebView)** and WebKitGTK CI; spike numbers above are the baseline to beat (mac today: 53.8 / 29 ms / 40).
+- The spike harness (`spike/`) becomes the grid's perf benchmark in CI (E04), run on every PR touching `src/components/grid/`.
 
 ## Consequences
 - We own the grid's a11y — budgeted as its own epic (Beta 1) with VoiceOver/NVDA verification.
