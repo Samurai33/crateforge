@@ -51,9 +51,30 @@ async function reportToHost(report: BenchReport, done: boolean): Promise<void> {
   }
   const tauri = window.__TAURI_INTERNALS__;
   if (tauri !== undefined) {
-    await tauri.invoke('bench_report', { json: JSON.stringify(report), done });
+    try {
+      await tauri.invoke('bench_report', { json: JSON.stringify(report), done });
+    } catch (e) {
+      diag(`ipc-error ${String(e)}`);
+    }
   }
 }
+
+/** Out-of-band diagnostics for the Tauri host (works even when IPC is denied). */
+function diag(msg: string): void {
+  if (window.__TAURI_INTERNALS__ === undefined && !navigator.userAgent.includes('AppleWebKit')) {
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = `https://cf-diag.invalid/${encodeURIComponent(msg.slice(0, 300))}`;
+  a.click();
+}
+window.addEventListener('error', (e) => {
+  diag(`error ${e.message}`);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  diag(`rejection ${String(e.reason)}`);
+});
+diag(`boot tauri=${String(window.__TAURI_INTERNALS__ !== undefined)}`);
 
 export function App() {
   const rows = useMemo(() => makeRows(ROW_COUNT), []);

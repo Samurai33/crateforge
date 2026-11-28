@@ -19,3 +19,9 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"
 print_stdout = "allow" # spike prints the report for CI capture
+
+[features]
+# Serve the embedded frontend (tauri://) instead of devUrl when built with plain `cargo build`.
+# The Tauri CLI enables this automatically on `tauri build`; we bench with cargo directly.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
