@@ -45,11 +45,13 @@ function scroller(): HTMLElement {
   return el;
 }
 
-async function reportToHost(report: BenchReport): Promise<void> {
-  window.__BENCH__ = report;
+async function reportToHost(report: BenchReport, done: boolean): Promise<void> {
+  if (done) {
+    window.__BENCH__ = report;
+  }
   const tauri = window.__TAURI_INTERNALS__;
   if (tauri !== undefined) {
-    await tauri.invoke('bench_report', { json: JSON.stringify(report) });
+    await tauri.invoke('bench_report', { json: JSON.stringify(report), done });
   }
 }
 
@@ -68,7 +70,16 @@ export function App() {
     const run = async (): Promise<void> => {
       const t0 = performance.now();
       const results: VariantResult[] = [];
-      for (const v of ['rac', 'tanstack', 'waveform'] as const) {
+      const snapshot = (): BenchReport => ({
+        userAgent: navigator.userAgent,
+        rows: ROW_COUNT,
+        dpr: window.devicePixelRatio,
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+        results: [...results],
+        totalMs: Math.round(performance.now() - t0),
+      });
+      // cheapest/most important first; RAC last because it can take minutes at 100k rows
+      for (const v of ['tanstack', 'waveform', 'rac'] as const) {
         mountedAt.current = performance.now();
         setVariant(v);
         await nextFrame();
@@ -85,6 +96,7 @@ export function App() {
             waveRef.current?.draw(offset);
           });
           results.push({ variant: v, mountMs, frames });
+          await reportToHost(snapshot(), false);
           continue;
         }
         const el = scroller();
@@ -106,18 +118,12 @@ export function App() {
         const keyLatency = await measureKeyLatency(document.activeElement as HTMLElement, 'ArrowDown', 60);
         const renderedRows = el.querySelectorAll('[role="row"]').length;
         results.push({ variant: v, mountMs, scroll, scrollFast, keyLatency, renderedRows });
+        await reportToHost(snapshot(), false);
       }
-      const rep: BenchReport = {
-        userAgent: navigator.userAgent,
-        rows: ROW_COUNT,
-        dpr: window.devicePixelRatio,
-        viewport: `${window.innerWidth}x${window.innerHeight}`,
-        results,
-        totalMs: Math.round(performance.now() - t0),
-      };
+      const rep = snapshot();
       setVariant(null);
       setReport(rep);
-      await reportToHost(rep);
+      await reportToHost(rep, true);
     };
     void run();
     return () => {

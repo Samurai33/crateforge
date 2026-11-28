@@ -54,7 +54,8 @@ jobs:
             wait "$pid" || true
           fi
           echo "--- app log (tail) ---"; tail -n 20 out.log || true
-          grep BENCH_REPORT out.log | sed 's/^BENCH_REPORT //' > report-${{ matrix.os }}.json || true
+          # final report, else the last partial one (RAC can exceed the time budget)
+          { grep '^BENCH_REPORT' out.log || grep '^BENCH_PARTIAL' out.log | tail -n 1; } | sed -E 's/^BENCH_(REPORT|PARTIAL) //' > report-${{ matrix.os }}.json || true
           echo '### ${{ matrix.os }}' >> "$GITHUB_STEP_SUMMARY"
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
           cat report-${{ matrix.os }}.json >> "$GITHUB_STEP_SUMMARY"
