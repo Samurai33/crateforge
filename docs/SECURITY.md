@@ -16,7 +16,8 @@
 ## 2. Tauri hardening (enforced in `src-tauri/tauri.conf.json` + `capabilities/`)
 - **No** `shell`, generic `fs`, `http` or `opener`-everything plugins exposed to JS. Every native action is one of our typed commands with validated input.
 - Capabilities: one file per window (`main.json`, `player.json`), never `"windows": ["*"]`, list only our command permissions (auto-generated per command via `build.rs` `tauri_build::Attributes` / app manifest).
-- CSP (production): `default-src 'self'; img-src 'self' cfart: data:; media-src 'none'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`. Never `null`. `devCsp` only adds Vite HMR.
+- CSP (production): `default-src 'self'; img-src 'self' cfart: data:; media-src 'none'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`. Never `null`. `devCsp` only adds Vite HMR.
+  `style-src-attr 'unsafe-inline'` is required because virtualization positions rows with inline `style` attributes (found in T000); it does not allow `<style>` elements or inline scripts. Never add `'unsafe-inline'` to `style-src`/`script-src`.
 - `app.security.pattern = "isolation"` (inline isolation script; no external modules in the iframe).
 - `freezePrototype: true`. `withGlobalTauri: false`. No remote URLs loaded in any webview; external links open in system browser via our `open_url` command with `https:` allowlist.
 - Album art served through custom protocol `cfart://<sha>` from our cache only (no `file://`, no asset protocol over whole disk).

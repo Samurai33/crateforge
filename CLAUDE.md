@@ -8,7 +8,8 @@ Local-first, offline, fast on 100k+ tracks. Codename "CrateForge" (renameable).
 ## Read before coding
 - Product scope & feature IDs: @docs/PRD.md
 - Architecture, crates, DB schema, IPC: @docs/ARCHITECTURE.md
-- Ordered work queue (pick the next unchecked task): @docs/tasks/ROADMAP.md
+- Milestones → epics (what ships when, exit criteria): @docs/tasks/ROADMAP.md · release plan: docs/adr/0005-release-plan.md
+- Roles, cadence, Definition of Done: @docs/TEAM.md
 - Community pain points & safety principles (why SAFE-* exist): `docs/COMMUNITY.md`
 - Feature specs (open only the one you are implementing): `docs/features/*.md`
   (library.md also covers tags, files, history, backups, Local API)
@@ -18,7 +19,7 @@ Local-first, offline, fast on 100k+ tracks. Codename "CrateForge" (renameable).
 
 ## Stack (fixed — see ADR-0001)
 - Shell: **Tauri 2** · Core: **Rust 2024 edition**, Cargo workspace in `crates/`
-- UI: **React 19 + TypeScript (strict) + Vite**, **React Aria Components** (ADR-0004), Tailwind v4 + own tokens, TanStack Table (headless state), Zustand, TanStack Query, i18next (en + pt-BR), Lucide icons, Biome 2
+- UI: **React 19 + TypeScript (strict) + Vite**; big lists = **TanStack Virtual + TanStack Table + our APG grid** (`src/components/grid/`), all other widgets = **React Aria Components** (ADR-0004); Tailwind v4 + own tokens, Zustand, TanStack Query, i18next (en + pt-BR), Lucide icons, Biome 2
 - DB: **SQLite** (rusqlite, bundled, WAL, FTS5) · IPC types: **tauri-specta** (generated TS bindings, never hand-write)
 - Audio: lofty (tags), symphonia (decode), rubato (resample), realfft (DSP), rusty-chromaprint (fingerprint)
 - Hash: xxh3-128 (`xxhash-rust`) · Parallelism: rayon (CPU), tokio (IO/jobs)
@@ -46,7 +47,7 @@ crates/
   cf-jobs/      job queue, progress events, cancellation
   cf-online/    tag lookup providers (MusicBrainz, Discogs, Beatport...), rate limiting
 src-tauri/      Tauri app: commands (thin), events, state wiring
-src/            React UI: features/<feature>/..., components/ui (shadcn), lib/
+src/            React UI: features/<feature>/..., components/{grid,ui} (grid = APG table, ui = RAC wrappers), lib/
 docs/           specs (source of truth)
 ```
 
@@ -54,7 +55,9 @@ docs/           specs (source of truth)
 - **Do not write tests during feature work.** Testing happens at release gate (docs/TESTING.md). Exception: pure algorithm functions in `cf-dedupe`/`cf-audio` may get a tiny `#[cfg(test)]` table test when it's faster than reasoning.
 - Verify with `pnpm check`. **Zero warnings** — fix them, never `#[allow]`/`biome-ignore` without a one-line reason comment.
 - Don't run the full app unless the task is UI.
-- One ROADMAP task per session/commit. Tick the box in ROADMAP.md when done.
+- Work inside the current milestone only. One epic = one branch `feat/<slug>` = one PR; tasks are commits. Tick ROADMAP boxes.
+- Before a PR: run subagents `security-reviewer` and `ux-a11y-reviewer` on the diff; fix blocking findings.
+- Scope changes = ADR edit by the Tech Lead (main session), never silently in code.
 - If a spec is ambiguous, pick the simplest reasonable behavior, implement, and add a `> NOTE:` line in the spec. Don't stop to ask.
 - Never copy code from dupeGuru (GPL-3) or Lexicon (proprietary). Implement from our specs.
 
@@ -75,7 +78,7 @@ docs/           specs (source of truth)
 - All lists virtualized. Track table must scroll 100k rows at 60 fps on WKWebView (mac) — not just Chromium.
 - Server state = TanStack Query over generated bindings; UI state = Zustand. No Redux, no Context for data.
 - Keyboard-first: every action in the command palette, shortcuts in `src/lib/shortcuts.ts`.
-- Interactive widgets = React Aria Components only (Table, Tree, Menu, Dialog, ComboBox…). No hand-rolled ARIA when RAC has it.
+- Virtualized collections use the shared grid only (RAC Table failed the 100k-row spike: 10 fps). Other widgets = React Aria Components (Tree, Menu, Dialog, ComboBox…); no hand-rolled ARIA when RAC has it.
 - No string literals in JSX — i18n keys (`en`, `pt-BR`). Colors only via tokens; color never the only signal.
 - Never `dangerouslySetInnerHTML`. Only Baseline-widely-available web APIs (WebKit + Chromium).
 

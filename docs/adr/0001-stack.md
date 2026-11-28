@@ -20,7 +20,7 @@ Rust wins that decisively. Tauri's ACL gives least-privilege IPC that Electron n
 
 ## Known risk & mitigation (the one real weakness)
 WebKit (mac/linux) vs Chromium (win) differences, especially big virtualized tables and canvas.
-1. **T000 spike before any feature**: 100k-row virtualized table + scrolling waveform canvas, measured on
+1. **T000 spike before any feature** (done — see ADR-0004 results; Tauri kept, RAC Table replaced): 100k-row virtualized table + scrolling waveform canvas, measured on
    WKWebView, WebView2, WebKitGTK. Pass = 60 fps scroll, < 16 ms input latency on a 2020 MacBook Air M1 / mid Windows laptop.
 2. Use only Baseline-widely-available web features (check MDN Baseline); no Chromium-only APIs.
 3. Audio playback in Rust (cpal), not `<audio>` → identical codec support everywhere.
