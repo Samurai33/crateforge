@@ -118,5 +118,5 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, value JSON);
 Read: MP3, AAC/M4A, ALAC, FLAC, WAV, AIFF, OGG Vorbis, Opus, WMA (tags only, no decode). Write tags: all except WMA.
 
 ## 7. Platform
-macOS 12+ (universal), Windows 10+ x64/arm64. Linux builds for dev only (no DJ app targets there).
+macOS 11+ (universal), Windows 10 1809+ x64/arm64, Linux (WebKitGTK 4.1; Mixxx target). See ADR-0001.
 Detect running DJ apps via `sysinfo` process names (see formats doc for names).

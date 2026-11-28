@@ -1,0 +1,41 @@
+# Security by design
+
+## 1. Threat model (STRIDE-lite)
+| Asset | Threat | Entry point | Control |
+|---|---|---|---|
+| User's audio files & DJ libraries | Corruption / loss | Our own bugs, sync, fixes | SAFE-01..04 (backup → diff → atomic apply → verify → rollback), undo logs |
+| App process | RCE / memory corruption | **Malicious audio file / tags / art / DJ DB / XML / NML** (downloaded music is untrusted input) | Rust only, `#![forbid(unsafe_code)]` in every crate we own; size limits; fuzzing; parse in worker with timeout |
+| Webview | XSS → IPC abuse | Tag text rendered in UI (titles can contain HTML/JS), online lookup responses | React escaping only (no `dangerouslySetInnerHTML`), strict CSP, Tauri capabilities least privilege, isolation pattern |
+| Filesystem | Path traversal / writes outside library | Paths from DJ DBs, playlists, rename templates | All FS ops through `cf-scan::fs_guard`: canonicalize, must be under a user-approved root, reject `..`, NUL, reserved Windows names |
+| Local API (SYS-03) | Drive-by from browser (CSRF, DNS rebinding) | `127.0.0.1:<port>` | Off by default; bearer token (256-bit, OS keychain); strict `Host` header allowlist; no CORS; JSON only |
+| Secrets (Discogs/Spotify tokens) | Leakage | Settings, logs, backups | OS keychain via `keyring` crate; never in SQLite, logs or crash reports |
+| Updates | Malicious update | Updater | Tauri updater signature (minisign) mandatory + HTTPS; pinned public key in binary |
+| Supply chain | Malicious dependency | Cargo / npm | Lockfiles committed, `cargo deny` (advisories, licenses, sources, bans), `cargo audit`, `pnpm audit --prod`, Renovate with 3-day minimum release age, no install scripts (`pnpm` `onlyBuiltDependencies` allowlist) |
+| Privacy | Library data exfiltration | Online lookups, telemetry | No telemetry by default; online lookups send only artist/title/duration; opt-in crash reports with paths redacted |
+
+## 2. Tauri hardening (enforced in `src-tauri/tauri.conf.json` + `capabilities/`)
+- **No** `shell`, generic `fs`, `http` or `opener`-everything plugins exposed to JS. Every native action is one of our typed commands with validated input.
+- Capabilities: one file per window (`main.json`, `player.json`), never `"windows": ["*"]`, list only our command permissions (auto-generated per command via `build.rs` `tauri_build::Attributes` / app manifest).
+- CSP (production): `default-src 'self'; img-src 'self' cfart: data:; media-src 'none'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`. Never `null`. `devCsp` only adds Vite HMR.
+- `app.security.pattern = "isolation"` (inline isolation script; no external modules in the iframe).
+- `freezePrototype: true`. `withGlobalTauri: false`. No remote URLs loaded in any webview; external links open in system browser via our `open_url` command with `https:` allowlist.
+- Album art served through custom protocol `cfart://<sha>` from our cache only (no `file://`, no asset protocol over whole disk).
+
+## 3. Parser safety rules (cf-tags, cf-formats, cf-audio)
+- Max sizes: tag frame 16 MiB, embedded art 20 MiB, XML/NML 512 MiB, any decompressed blob 64 MiB (zip-bomb guard), recursion depth 64.
+- XML: `quick-xml` (no DTD/entity expansion → no XXE/billion-laughs). Reject DOCTYPE.
+- SQLite targets (Engine, Mixxx, rekordbox): open read-only for import (`?mode=ro&immutable=1` on a copy), never `ATTACH` user paths in our DB.
+- Decoders run in rayon tasks with a per-file time budget (30 s) and `catch_unwind`; a bad file marks the track `analysis_error`, never crashes the app.
+- Release gate: `cargo fuzz` targets for Serato TLV, Markers2, NML, rekordbox XML, Engine blobs, ANLZ — 10 min each, zero crashes.
+
+## 4. Code rules
+- `#![forbid(unsafe_code)]` at the top of every crate's `lib.rs` (exception requires an ADR).
+- SQL only with bound parameters; smartlist compiler builds SQL from an enum whitelist of fields/ops.
+- No `std::process::Command` except: the custom ffmpeg sidecar (FILE-03, P2) with an argument array (never a shell string), and "Reveal in Finder/Explorer" via `tauri-plugin-opener` `reveal_item_in_dir`.
+- Errors shown to users never include raw OS error strings with full paths in logs sent out.
+
+## 5. Platform
+Code signing: Apple Developer ID + notarization + hardened runtime (no JIT/unsigned memory entitlements); Windows Authenticode (EV or Azure Trusted Signing). macOS App Sandbox: off (needs arbitrary music folders + DJ app DBs); compensate with fs_guard roots and security-scoped bookmarks later if we ship on the Mac App Store.
+
+## 6. Reporting
+`SECURITY.md` at repo root (to add before first public release) with private disclosure address.
