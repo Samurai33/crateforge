@@ -126,6 +126,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             playlists::lists_deleted,
             playlists::lists_purge,
             playlists::list_duplicate,
+            playlists::list_freeze,
             playlists::list_add_tracks,
             playlists::list_remove_entries,
             playlists::list_move_entries,

@@ -26,6 +26,49 @@ const MAX_REF_DEPTH: usize = 8;
 /// Largest `limit`.
 const MAX_LIMIT: u32 = 100_000;
 const DAY_MS: i64 = 86_400_000;
+/// Longest regular expression a rule may use, and its compiled-size cap.
+const MAX_REGEX: usize = 500;
+const REGEX_SIZE: usize = 1 << 20;
+
+/// Case-insensitive regex with the size caps (the `regex` crate matches in linear time).
+fn build_regex(pattern: &str) -> std::result::Result<regex::Regex, regex::Error> {
+    regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .size_limit(REGEX_SIZE)
+        .build()
+}
+
+/// Registers `regexp(pattern, text)`, which SQLite calls for `text REGEXP pattern`. The pattern
+/// is compiled once per statement. Bad patterns match nothing (they are refused when a rule is
+/// saved; this only guards a hand-edited database).
+pub(crate) fn register_regexp(conn: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    use rusqlite::types::ValueRef;
+    type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
+    conn.create_scalar_function(
+        "regexp",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let re = ctx.get_or_create_aux(
+                0,
+                |v| -> std::result::Result<Option<regex::Regex>, BoxError> {
+                    let pattern = v.as_str()?;
+                    Ok((pattern.len() <= MAX_REGEX)
+                        .then(|| build_regex(pattern).ok())
+                        .flatten())
+                },
+            )?;
+            let Some(re) = re.as_ref() else {
+                return Ok(false);
+            };
+            Ok(match ctx.get_raw(1) {
+                ValueRef::Text(t) => std::str::from_utf8(t).is_ok_and(|s| re.is_match(s)),
+                _ => false,
+            })
+        },
+    )
+}
 
 /// How the rules of a list or group combine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -96,6 +139,8 @@ pub enum SmartField {
     Comment,
     Format,
     Location,
+    /// The file name only (no folders).
+    FileName,
     Bpm,
     Year,
     Rating,
@@ -138,6 +183,8 @@ pub enum SmartOp {
     NotContains,
     StartsWith,
     EndsWith,
+    /// Regular expression, case-insensitive.
+    Matches,
     IsEmpty,
     IsNotEmpty,
     Eq,
@@ -149,6 +196,10 @@ pub enum SmartOp {
     Between,
     InLastDays,
     NotInLastDays,
+    /// Calendar week (Monday first), month or year of today, local time.
+    ThisWeek,
+    ThisMonth,
+    ThisYear,
     CompatibleWith,
     HasAny,
     HasAll,
@@ -181,6 +232,7 @@ const ALL_FIELDS: &[SmartField] = &[
     SmartField::Comment,
     SmartField::Format,
     SmartField::Location,
+    SmartField::FileName,
     SmartField::Bpm,
     SmartField::Year,
     SmartField::Rating,
@@ -212,7 +264,8 @@ impl SmartField {
             | Self::Grouping
             | Self::Comment
             | Self::Format
-            | Self::Location => FieldKind::Text,
+            | Self::Location
+            | Self::FileName => FieldKind::Text,
             Self::Bpm
             | Self::Year
             | Self::Rating
@@ -244,6 +297,8 @@ impl SmartField {
             Self::Comment => "t.comment",
             Self::Format => "t.format",
             Self::Location => "t.path",
+            // Text after the last '/': rtrim removes the name, what's left is the folder.
+            Self::FileName => "substr(t.path, length(rtrim(t.path, replace(t.path, '/', ''))) + 1)",
             Self::Bpm => "t.bpm",
             Self::Year => "t.year",
             Self::Rating => "t.rating",
@@ -273,6 +328,7 @@ impl FieldKind {
                 O::IsNot,
                 O::StartsWith,
                 O::EndsWith,
+                O::Matches,
                 O::IsEmpty,
                 O::IsNotEmpty,
             ],
@@ -287,7 +343,15 @@ impl FieldKind {
                 O::IsEmpty,
                 O::IsNotEmpty,
             ],
-            Self::Date => &[O::InLastDays, O::NotInLastDays, O::IsEmpty, O::IsNotEmpty],
+            Self::Date => &[
+                O::InLastDays,
+                O::NotInLastDays,
+                O::ThisWeek,
+                O::ThisMonth,
+                O::ThisYear,
+                O::IsEmpty,
+                O::IsNotEmpty,
+            ],
             Self::Key => &[
                 O::CompatibleWith,
                 O::Is,
@@ -389,7 +453,12 @@ pub(crate) fn compile_rules(
     validate(rules)?;
     let mut params = Vec::new();
     let mut resolve = |list: i64| resolve_list(conn, list, stack);
-    let sql = compile_group(rules.matching, &rules.rules, &mut params, &mut resolve)?;
+    // A smartlist without rules is empty (not the whole library).
+    let sql = if rules.rules.is_empty() {
+        "0".to_owned()
+    } else {
+        compile_group(rules.matching, &rules.rules, &mut params, &mut resolve)?
+    };
     Ok(match rules.limit {
         None => (sql, params),
         Some(limit) => {
@@ -560,6 +629,15 @@ fn compile_rule(
         (_, SmartOp::IsNotEmpty) => Ok(format!("NOT ({col} IS NULL OR {col} = '')")),
         (FieldKind::Text, op) => text_rule(col, op, first(rule)?, params),
         (FieldKind::Number, op) => number_rule(rule, col, op, params),
+        (FieldKind::Date, op @ (SmartOp::ThisWeek | SmartOp::ThisMonth | SmartOp::ThisYear)) => {
+            // Local midnight at the start of the period, as UTC epoch ms.
+            let start = match op {
+                SmartOp::ThisWeek => "date('now', 'localtime', '-6 days', 'weekday 1')",
+                SmartOp::ThisMonth => "date('now', 'localtime', 'start of month')",
+                _ => "date('now', 'localtime', 'start of year')",
+            };
+            Ok(format!("{col} >= unixepoch({start}, 'utc') * 1000"))
+        }
         (FieldKind::Date, op) => date_rule(col, op, first(rule)?, params),
         (FieldKind::Key, op) => key_rule(col, op, first(rule)?, params),
         (FieldKind::Color, op) => {
@@ -604,6 +682,12 @@ fn text_rule(col: &str, op: SmartOp, v: &str, params: &mut Vec<SqlValue>) -> Res
             format!("%{}%", like_escape(v)),
         ),
         SmartOp::StartsWith => like(format!("{}%", like_escape(v))),
+        SmartOp::Matches => {
+            if v.len() > MAX_REGEX || build_regex(v).is_err() {
+                return Err(DbError::Invalid("invalid regular expression"));
+            }
+            (format!("coalesce({col}, '') REGEXP ?"), v.to_owned())
+        }
         SmartOp::EndsWith => like(format!("%{}", like_escape(v))),
         _ => return Err(DbError::Invalid("unsupported condition")),
     };

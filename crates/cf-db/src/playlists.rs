@@ -601,6 +601,48 @@ impl Db {
         })
     }
 
+    /// Copies a smartlist's current tracks into a new normal playlist next to it ("Duplicate as
+    /// playlist"). Returns the new id.
+    pub fn freeze_list(&self, id: i64, name: &str, now_ms: i64) -> Result<i64> {
+        let name = clean_name(name)?;
+        self.write(|tx| {
+            live(tx, id, Some(ListKind::Smart))?;
+            let (sql, params) = crate::smart::compile_list(tx, id, &mut Vec::new())?;
+            let tracks: Vec<i64> = tx
+                .prepare(&format!(
+                    "SELECT t.id FROM track t WHERE {sql} ORDER BY t.id LIMIT ?"
+                ))?
+                .query_map(
+                    rusqlite::params_from_iter(params.into_iter().chain([
+                        rusqlite::types::Value::Integer(
+                            i64::try_from(MAX_ENTRIES).unwrap_or(i64::MAX),
+                        ),
+                    ])),
+                    |r| r.get(0),
+                )?
+                .collect::<std::result::Result<_, _>>()?;
+            let parent: Option<i64> =
+                tx.query_row("SELECT parent_id FROM playlist WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+            tx.execute(
+                "INSERT INTO playlist (parent_id, name, kind, sort_index, created_at, updated_at)
+                 VALUES (?1, ?2, 'playlist', 0, ?3, ?3)",
+                params![parent, name, now_ms],
+            )?;
+            let copy = tx.last_insert_rowid();
+            let index = siblings(tx, parent, Some(copy))?
+                .iter()
+                .position(|&s| s == id)
+                .map_or(0, |i| i + 1);
+            place(tx, copy, parent, index)?;
+            set_entries(tx, copy, &tracks)?;
+            let batch = Batch::begin(tx, PLAYLIST_LABEL, now_ms)?;
+            batch.log_list(tx, copy, Aspect::Deleted, &Json::from(now_ms), &Json::Null)?;
+            Ok(copy)
+        })
+    }
+
     /// Track ids of a playlist in order.
     pub fn list_entries(&self, id: i64) -> Result<Vec<i64>> {
         self.read(|conn| entries(conn, id))

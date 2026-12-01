@@ -54,6 +54,7 @@
     "allow-lists-deleted",
     "allow-lists-purge",
     "allow-list-duplicate",
+    "allow-list-freeze",
     "allow-list-add-tracks",
     "allow-list-remove-entries",
     "allow-list-move-entries",

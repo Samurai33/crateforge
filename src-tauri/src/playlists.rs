@@ -140,6 +140,22 @@ pub(crate) async fn list_duplicate(
         .map(|id| id as f64)
 }
 
+/// "Duplicate as playlist": a normal playlist with a smartlist's current tracks. Returns its id.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn list_freeze(
+    state: State<'_, AppState>,
+    list: f64,
+    name: String,
+) -> Result<f64, ApiError> {
+    let list = id(list)?;
+    name_ok(&name)?;
+    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+    exclusive(&state, move |db| db.freeze_list(list, &name, now_ms()))
+        .await
+        .map(|id| id as f64)
+}
+
 /// Adds tracks to a playlist before position `at` (end when `None`). Returns how many.
 #[tauri::command]
 #[specta::specta]

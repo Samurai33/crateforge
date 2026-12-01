@@ -129,6 +129,8 @@ export const commands = {
 	listsPurge: (options?: InvokeOptions) => __TAURI_INVOKE<number>("lists_purge", undefined, options),
 	/**  Copies a playlist or smartlist (next to it) under `name`. Returns the new id. */
 	listDuplicate: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_duplicate", { list, name }, options),
+	/**  "Duplicate as playlist": a normal playlist with a smartlist's current tracks. Returns its id. */
+	listFreeze: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_freeze", { list, name }, options),
 	/**  Adds tracks to a playlist before position `at` (end when `None`). Returns how many. */
 	listAddTracks: (list: number | null, trackIds: (number | null)[], at: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("list_add_tracks", { list, trackIds, at }, options),
 	/**  Removes the entries at `positions` (0-based, as in the playlist's own order). */
@@ -556,7 +558,9 @@ export type SavedView = {
 	columns: ColumnLayout,
 };
 
-export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "format" | "location" | "bpm" | "year" | "rating" | "energy" | 
+export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "format" | "location" | 
+/**  The file name only (no folders). */
+"file_name" | "bpm" | "year" | "rating" | "energy" | 
 /**  Seconds. */
 "duration" | "bitrate" | "play_count" | "date_added" | "last_played" | "key" | "color" | "tag" | 
 /**  In / not in other lists (PL-06). */
@@ -604,7 +608,11 @@ export type SmartNode_Serialize = {
 	kind: "group",
 } & SmartGroup_Serialize;
 
-export type SmartOp = "is" | "is_not" | "contains" | "not_contains" | "starts_with" | "ends_with" | "is_empty" | "is_not_empty" | "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "between" | "in_last_days" | "not_in_last_days" | "compatible_with" | "has_any" | "has_all" | "has_none" | "in" | "not_in" | "is_true" | "is_false";
+export type SmartOp = "is" | "is_not" | "contains" | "not_contains" | "starts_with" | "ends_with" | 
+/**  Regular expression, case-insensitive. */
+"matches" | "is_empty" | "is_not_empty" | "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "between" | "in_last_days" | "not_in_last_days" | 
+/**  Calendar week (Monday first), month or year of today, local time. */
+"this_week" | "this_month" | "this_year" | "compatible_with" | "has_any" | "has_all" | "has_none" | "in" | "not_in" | "is_true" | "is_false";
 
 /**
  *  `field op values`. Values are text as typed (numbers, `8A`, color names, list/tag ids) and are

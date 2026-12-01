@@ -133,6 +133,7 @@ fn configure(conn: &Connection, read_only: bool) -> Result<()> {
          PRAGMA mmap_size = 268435456;
          PRAGMA cache_size = -64000;",
     )?;
+    crate::smart::register_regexp(conn)?;
     if read_only {
         conn.execute_batch("PRAGMA query_only = ON;")?;
     } else {

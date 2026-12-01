@@ -53,6 +53,7 @@ const COMMANDS: &[&str] = &[
     "lists_deleted",
     "lists_purge",
     "list_duplicate",
+    "list_freeze",
     "list_add_tracks",
     "list_remove_entries",
     "list_move_entries",
