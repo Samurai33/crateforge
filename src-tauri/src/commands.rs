@@ -551,7 +551,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 
 /// A short synchronous write that must not interleave with a running write job (undo/redo):
 /// takes the global write lock without waiting, or answers `busy`.
-async fn exclusive<T: Send + 'static>(
+pub(crate) async fn exclusive<T: Send + 'static>(
     state: &State<'_, AppState>,
     f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {

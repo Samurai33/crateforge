@@ -13,6 +13,7 @@ pub mod library;
 mod migrate;
 mod pool;
 pub mod query;
+pub mod tags;
 
 use std::{
     path::Path,

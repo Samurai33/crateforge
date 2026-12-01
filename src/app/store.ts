@@ -4,7 +4,7 @@ import type { SortSpec } from '../bindings';
 export type ThemePref = 'system' | 'dark' | 'light';
 export type View = 'library' | 'incoming' | 'quickFixes' | 'duplicates' | 'sync';
 /** App-level dialogs that more than one place can open. */
-export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | null;
+export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | 'manageTags' | null;
 
 interface UiState {
   view: View;

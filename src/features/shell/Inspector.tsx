@@ -14,6 +14,7 @@ import { toApiError } from '../../lib/api';
 import { useArtUrl } from '../../lib/art';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 import { ColorPicker, RatingPicker } from '../edit/quickTags';
+import { TagPanel } from '../tags/TagPanel';
 
 /** DOM id of the first editable field; F2 / "Edit track" focuses it. */
 export const FIRST_FIELD_ID = 'inspector-field-title';
@@ -96,6 +97,7 @@ export function Inspector({
                 ))}
               </form>
               <QuickFields d={d} onEdited={onEdited} />
+              <TagPanel trackId={d.id} trackTags={d.tags} onEdited={onEdited} />
               <FileFacts d={d} locale={locale} />
             </>
           )}

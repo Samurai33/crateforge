@@ -91,6 +91,8 @@ pub struct TrackRow {
     /// SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one.
     pub art: Option<String>,
     pub color: Option<cf_core::color::TrackColor>,
+    /// Custom tags (TAG-03), sorted by name.
+    pub tags: Vec<crate::tags::TagChip>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -141,6 +143,7 @@ pub struct TrackDetails {
     pub date_modified: f64,
     pub missing: bool,
     pub art: Option<String>,
+    pub tags: Vec<crate::tags::TagChip>,
 }
 /// What opening a track's file needs (player, waveform, art).
 #[derive(Debug, Clone)]
@@ -157,14 +160,16 @@ impl Db {
     /// All fields of one track, or `None` if it doesn't exist.
     pub fn track_details(&self, id: i64) -> Result<Option<TrackDetails>> {
         self.read(|conn| {
-            let mut stmt = conn.prepare_cached(
+            let sql = format!(
                 "SELECT id, path, title, artist, remixer, album, album_artist, label, genre, composer,
                         grouping, comment, year, track_no, disc_no, bpm, key_camelot, key_open,
                         key_musical, rating, energy, color, format, bitrate, sample_rate, bit_depth,
                         channels, duration_ms, file_size, date_added, date_modified, missing,
-                        nullif(art_sha, '')
-                 FROM track WHERE id = ?1",
-            )?;
+                        nullif(art_sha, ''), {chips}
+                 FROM track t WHERE id = ?1",
+                chips = crate::tags::CHIPS_SQL
+            );
+            let mut stmt = conn.prepare_cached(&sql)?;
             let mut rows = stmt.query_map([id], |r| {
                 let u = |i: usize| -> rusqlite::Result<Option<u32>> {
                     Ok(r.get::<_, Option<i64>>(i)?
@@ -206,6 +211,7 @@ impl Db {
                     date_modified: f(r.get(30)?),
                     missing: r.get::<_, i64>(31)? != 0,
                     art: r.get(32)?,
+                    tags: crate::tags::parse_chips(r.get(33)?),
                 })
             })?;
             Ok(rows.next().transpose()?)
@@ -286,9 +292,10 @@ fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackR
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
-                nullif(t.art_sha, ''), t.color
+                nullif(t.art_sha, ''), t.color, {chips}
          FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
-        filter.where_clause()
+        filter.where_clause(),
+        chips = crate::tags::CHIPS_SQL
     );
     let mut params: Vec<SqlValue> = filter.params.clone();
     params.push(SqlValue::Integer(i64::from(q.limit.min(MAX_PAGE))));
@@ -319,6 +326,7 @@ fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackR
             missing: r.get::<_, i64>(14)? != 0,
             art: r.get(15)?,
             color: color(r.get(16)?),
+            tags: crate::tags::parse_chips(r.get(17)?),
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

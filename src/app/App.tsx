@@ -23,6 +23,7 @@ import { CommandPalette, type PaletteAction } from '../features/shell/CommandPal
 import { FIRST_FIELD_ID, Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
+import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
 import { toApiError } from '../lib/api';
 import { TRACK_COLORS } from '../lib/colors';
 import { LANGUAGES } from '../lib/i18n';
@@ -185,6 +186,7 @@ export function App() {
         run: () => setDialog('bulkEdit'),
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
+      { id: 'manage-tags', label: t('palette.actions.manageTags'), run: () => setDialog('manageTags') },
       ...[0, 1, 2, 3, 4, 5].map((n) => ({
         id: `rate-${n}`,
         label: n === 0 ? t('palette.actions.unrate') : t('palette.actions.rate', { count: n }),
@@ -298,6 +300,7 @@ export function App() {
       <RelocateDialog />
       <BulkEditDialog />
       <FindReplaceDialog />
+      <ManageTagsDialog onEdited={onEdited} />
       <RemapDialog />
       <p aria-live="polite" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}

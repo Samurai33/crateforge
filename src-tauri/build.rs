@@ -32,6 +32,14 @@ const COMMANDS: &[&str] = &[
     "library_remap_add",
     "library_remap_remove",
     "library_missing_prefix",
+    "tags_list",
+    "tag_category_create",
+    "tag_category_update",
+    "tag_category_delete",
+    "tag_create",
+    "tag_rename",
+    "tag_delete",
+    "tracks_set_tag",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

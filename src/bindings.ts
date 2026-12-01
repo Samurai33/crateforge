@@ -88,6 +88,18 @@ export const commands = {
 	libraryRemapRemove: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remap_remove", { from }, options),
 	/**  The folder all missing tracks share (to prefill "old location"), if any. */
 	libraryMissingPrefix: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("library_missing_prefix", undefined, options),
+	/**  Every category with its tags and track counts. */
+	tagsList: (options?: InvokeOptions) => __TAURI_INVOKE<TagCategory_Serialize[]>("tags_list", undefined, options),
+	tagCategoryCreate: (name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_category_create", { name, color }, options),
+	tagCategoryUpdate: (category: number | null, name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_category_update", { category, name, color }, options),
+	/**  Deletes a category with its tags and their assignments. Not undoable; the UI confirms first. */
+	tagCategoryDelete: (category: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_category_delete", { category }, options),
+	tagCreate: (category: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_create", { category, name }, options),
+	tagRename: (tag: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_rename", { tag, name }, options),
+	/**  Deletes a tag and its assignments. Not undoable; the UI confirms first. */
+	tagDelete: (tag: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_delete", { tag }, options),
+	/**  Adds (`on`) or removes a tag on tracks, as one undoable action. Returns tracks changed. */
+	tracksSetTag: (trackIds: (number | null)[], tag: number | null, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_set_tag", { trackIds, tag, on }, options),
 };
 
 /** Events */
@@ -377,6 +389,48 @@ export type Suggestion = {
 	isField: boolean,
 };
 
+export type TagCategory = TagCategory_Serialize | TagCategory_Deserialize;
+
+export type TagCategory_Deserialize = {
+	id: number | null,
+	name: string,
+	color?: TrackColor | null,
+	tags: TagInfo[],
+};
+
+export type TagCategory_Serialize = {
+	id: number | null,
+	name: string,
+	color: TrackColor | null,
+	tags: TagInfo[],
+};
+
+/**  A tag as shown on a track (grid chips, inspector). */
+export type TagChip = TagChip_Serialize | TagChip_Deserialize;
+
+/**  A tag as shown on a track (grid chips, inspector). */
+export type TagChip_Deserialize = {
+	id: number | null,
+	name: string,
+	/**  The category's color, if it has one. */
+	color?: TrackColor | null,
+};
+
+/**  A tag as shown on a track (grid chips, inspector). */
+export type TagChip_Serialize = {
+	id: number | null,
+	name: string,
+	/**  The category's color, if it has one. */
+	color: TrackColor | null,
+};
+
+export type TagInfo = {
+	id: number | null,
+	name: string,
+	/**  Tracks carrying this tag. */
+	count: number,
+};
+
 export type TrackColor = "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";
 
 /**  Columns the grid can sort by. */
@@ -420,6 +474,7 @@ export type TrackDetails_Deserialize = {
 	dateModified: number | null,
 	missing: boolean,
 	art?: string | null,
+	tags: TagChip_Deserialize[],
 };
 
 /**  Everything the inspector shows and edits for one track (LIB-06). */
@@ -457,6 +512,7 @@ export type TrackDetails_Serialize = {
 	dateModified: number | null,
 	missing: boolean,
 	art: string | null,
+	tags: TagChip_Serialize[],
 };
 
 export type TrackPage = TrackPage_Serialize | TrackPage_Deserialize;
@@ -520,6 +576,8 @@ export type TrackRow_Deserialize = {
 	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
 	art?: string | null,
 	color?: TrackColor | null,
+	/**  Custom tags (TAG-03), sorted by name. */
+	tags: TagChip_Deserialize[],
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -542,6 +600,8 @@ export type TrackRow_Serialize = {
 	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
 	art: string | null,
 	color: TrackColor | null,
+	/**  Custom tags (TAG-03), sorted by name. */
+	tags: TagChip_Serialize[],
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

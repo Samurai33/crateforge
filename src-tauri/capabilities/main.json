@@ -33,6 +33,14 @@
     "allow-library-remap-add",
     "allow-library-remap-remove",
     "allow-library-missing-prefix",
+    "allow-tags-list",
+    "allow-tag-category-create",
+    "allow-tag-category-update",
+    "allow-tag-category-delete",
+    "allow-tag-create",
+    "allow-tag-rename",
+    "allow-tag-delete",
+    "allow-tracks-set-tag",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

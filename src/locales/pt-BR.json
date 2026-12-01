@@ -54,7 +54,8 @@
     "bitrate": "Bitrate",
     "format": "Formato",
     "added": "Adicionada",
-    "color": "Cor"
+    "color": "Cor",
+    "tags": "Tags"
   },
   "rating": {
     "stars_one": "{{count}} estrela",
@@ -165,7 +166,8 @@
       "rate_other": "Nota: {{count}} estrelas",
       "unrate": "Remover nota",
       "color": "Cor: {{color}}",
-      "uncolor": "Remover cor"
+      "uncolor": "Remover cor",
+      "manageTags": "Gerenciar tags…"
     }
   },
   "history": {
@@ -174,7 +176,8 @@
     "nothingToUndo": "Nada para desfazer.",
     "nothingToRedo": "Nada para refazer.",
     "relocate": "Relocalizar arquivos ausentes",
-    "edit": "Editar tags"
+    "edit": "Editar tags",
+    "tag": "Aplicar tags"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -313,5 +316,33 @@
     "aqua": "Água",
     "blue": "Azul",
     "purple": "Roxo"
+  },
+  "tags": {
+    "title": "Tags",
+    "manage": "Gerenciar tags",
+    "empty": "Nenhuma tag ainda. Crie categorias e tags em Gerenciar tags.",
+    "hint": "Vale para todas as faixas selecionadas. As teclas 1–9 alternam as nove primeiras.",
+    "added": "{{tag}} adicionada a {{formatted}} faixas.",
+    "removed": "{{tag}} removida de {{formatted}} faixas.",
+    "manageTitle": "Gerenciar tags",
+    "manageIntro": "Agrupe as tags em categorias, por exemplo Clima (dark, pra cima) ou Momento (aquecimento, pico).",
+    "newCategory": "Nova categoria",
+    "newCategoryHint": "Por exemplo Clima",
+    "addCategory": "Adicionar categoria",
+    "categoryAdded": "Categoria adicionada.",
+    "categoryName": "Nome da categoria",
+    "tagName": "Nome da tag",
+    "newTagIn": "Nova tag em {{category}}",
+    "addTag": "Adicionar tag",
+    "tagAdded": "Tag {{name}} adicionada.",
+    "count_one": "{{formatted}} faixa",
+    "count_other": "{{formatted}} faixas",
+    "deleteCategory": "Excluir a categoria {{name}}",
+    "deleteTag": "Excluir a tag {{name}}",
+    "confirmDeleteCategory": "Excluir? Sai de {{formatted}} faixas",
+    "confirmDeleteTag": "Excluir? Sai de {{formatted}} faixas",
+    "deleted": "{{name}} excluída.",
+    "duplicate": "Esse nome já está em uso aqui.",
+    "badName": "Os nomes precisam ter de 1 a 64 caracteres."
   }
 }

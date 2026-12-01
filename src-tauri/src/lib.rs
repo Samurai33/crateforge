@@ -7,6 +7,7 @@ mod commands;
 mod events;
 mod missing;
 mod state;
+mod tags;
 
 use tauri::Manager as _;
 use tauri_specta::{Builder, collect_commands, collect_events};
@@ -103,6 +104,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             missing::library_remap_add,
             missing::library_remap_remove,
             missing::library_missing_prefix,
+            tags::tags_list,
+            tags::tag_category_create,
+            tags::tag_category_update,
+            tags::tag_category_delete,
+            tags::tag_create,
+            tags::tag_rename,
+            tags::tag_delete,
+            tags::tracks_set_tag,
         ])
         .events(collect_events![
             events::JobUpdated,

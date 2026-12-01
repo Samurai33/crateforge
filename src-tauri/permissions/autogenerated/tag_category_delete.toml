@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tag-category-delete"
+description = "Enables the tag_category_delete command without any pre-configured scope."
+commands.allow = ["tag_category_delete"]
+
+[[permission]]
+identifier = "deny-tag-category-delete"
+description = "Denies the tag_category_delete command without any pre-configured scope."
+commands.deny = ["tag_category_delete"]

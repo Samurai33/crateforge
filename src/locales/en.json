@@ -54,7 +54,8 @@
     "bitrate": "Bitrate",
     "format": "Format",
     "added": "Added",
-    "color": "Color"
+    "color": "Color",
+    "tags": "Tags"
   },
   "rating": {
     "stars_one": "{{count}} star",
@@ -165,7 +166,8 @@
       "rate_other": "Rate: {{count}} stars",
       "unrate": "Remove rating",
       "color": "Color: {{color}}",
-      "uncolor": "Remove color"
+      "uncolor": "Remove color",
+      "manageTags": "Manage tags…"
     }
   },
   "history": {
@@ -174,7 +176,8 @@
     "nothingToUndo": "Nothing to undo.",
     "nothingToRedo": "Nothing to redo.",
     "relocate": "Relocate missing files",
-    "edit": "Edit tags"
+    "edit": "Edit tags",
+    "tag": "Tag tracks"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -313,5 +316,33 @@
     "aqua": "Aqua",
     "blue": "Blue",
     "purple": "Purple"
+  },
+  "tags": {
+    "title": "Tags",
+    "manage": "Manage tags",
+    "empty": "No tags yet. Create categories and tags with Manage tags.",
+    "hint": "Applies to all selected tracks. Number keys 1–9 toggle the first nine.",
+    "added": "{{tag}} added to {{formatted}} tracks.",
+    "removed": "{{tag}} removed from {{formatted}} tracks.",
+    "manageTitle": "Manage tags",
+    "manageIntro": "Group tags in categories, for example Vibe (dark, uplifting) or Situation (warm-up, peak time).",
+    "newCategory": "New category",
+    "newCategoryHint": "For example Vibe",
+    "addCategory": "Add category",
+    "categoryAdded": "Category added.",
+    "categoryName": "Category name",
+    "tagName": "Tag name",
+    "newTagIn": "New tag in {{category}}",
+    "addTag": "Add tag",
+    "tagAdded": "Tag {{name}} added.",
+    "count_one": "{{formatted}} track",
+    "count_other": "{{formatted}} tracks",
+    "deleteCategory": "Delete category {{name}}",
+    "deleteTag": "Delete tag {{name}}",
+    "confirmDeleteCategory": "Delete? Removes it from {{formatted}} tracks",
+    "confirmDeleteTag": "Delete? Removes it from {{formatted}} tracks",
+    "deleted": "{{name}} deleted.",
+    "duplicate": "That name is already used here.",
+    "badName": "Names need 1 to 64 characters."
   }
 }

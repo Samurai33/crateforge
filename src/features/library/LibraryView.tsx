@@ -9,6 +9,7 @@ import { ColorLabel } from '../../lib/colors';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
+import { TagChips } from '../tags/TagChips';
 import { useImportFolder } from './useImport';
 import { useTrackWindow } from './useTrackWindow';
 
@@ -108,6 +109,12 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
         sortable: true,
         cell: (r) =>
           r.rating ? <Stars count={r.rating} label={t('rating.stars', { count: r.rating })} /> : '',
+      },
+      {
+        id: 'tags',
+        header: t('columns.tags'),
+        width: 180,
+        cell: (r) => (r.tags.length > 0 ? <TagChips tags={r.tags} /> : ''),
       },
       {
         id: 'color',
