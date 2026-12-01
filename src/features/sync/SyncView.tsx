@@ -33,6 +33,8 @@ export function SyncView() {
   const resetHints = () => {
     setDismissed([]);
     saveDismissedHints([]);
+    // The "Show hints again" button disappears: move focus to the first card heading.
+    requestAnimationFrame(() => document.getElementById(`sync-card-${CARDS[0]?.app}`)?.focus());
   };
 
   return (
@@ -48,7 +50,7 @@ export function SyncView() {
           </Button>
         )}
       </header>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-3">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
         {CARDS.map(({ app, exports }) => {
           const name = t(`sync.apps.${app}`);
           return (
@@ -59,7 +61,11 @@ export function SyncView() {
               >
                 <div className="flex items-center gap-2">
                   <FileText aria-hidden="true" size={16} className="shrink-0 text-fg-muted" />
-                  <h2 id={`sync-card-${app}`} className="min-w-0 flex-1 truncate font-semibold">
+                  <h2
+                    id={`sync-card-${app}`}
+                    tabIndex={-1}
+                    className="min-w-0 flex-1 truncate font-semibold outline-none focus-visible:outline-2 focus-visible:outline-focus"
+                  >
                     {name}
                   </h2>
                   {!exports && <span className="text-fg-muted text-xs">{t('sync.importOnly')}</span>}

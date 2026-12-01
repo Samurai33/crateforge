@@ -21,7 +21,6 @@ export function WelcomeGuide() {
   const actions = useSyncActions();
   const health = useHealth();
   const shown = useRef(false);
-  const firstRef = useRef<HTMLButtonElement>(null);
 
   // Auto-open once per launch for an empty library.
   const tracks = health.data?.tracks;
@@ -57,17 +56,16 @@ export function WelcomeGuide() {
         value={lang}
         options={LANGUAGES.map((l) => ({ id: l.code, label: l.label }))}
         onChange={(code) => void i18n.changeLanguage(code)}
+        autoFocus
       />
       <section aria-labelledby="welcome-q" className="flex flex-col gap-2">
         <h3 id="welcome-q" className="font-semibold">
           {t('welcome.question')}
         </h3>
         <ul className="flex flex-col gap-2">
-          {CHOICES.map((c, i) => (
+          {CHOICES.map((c) => (
             <li key={c}>
               <Button
-                ref={i === 0 ? firstRef : undefined}
-                autoFocus={i === 0}
                 className={`${btn} w-full flex-col items-start gap-0 py-1.5 text-start`}
                 onPress={() => choose(c)}
               >

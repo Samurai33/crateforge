@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands, events, type JobInfo } from '../../bindings';
@@ -20,6 +20,42 @@ export function jobErrorText(t: TFunction, job: JobInfo): string {
 
 const ENDED = new Set(['done', 'failed', 'cancelled']);
 
+/** Calls `onEnd` once when the job reaches a final state (also if it already had). Returns the stop fn. */
+export function watchJob(jobId: number, onEnd: (job: JobInfo) => void): () => void {
+  let stopped = false;
+  let fired = false;
+  let unlisten: (() => void) | undefined;
+  const fire = (job: JobInfo) => {
+    if (!stopped && !fired && job.id === jobId && ENDED.has(job.state)) {
+      fired = true;
+      onEnd(job);
+    }
+  };
+  void events.jobUpdated
+    .listen((e) => fire(e.payload))
+    .then((fn) => {
+      if (stopped) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    });
+  // The job may have ended before the listener was attached.
+  void commands.jobsList().then(
+    (list) => {
+      const job = list.find((j) => j.id === jobId);
+      if (job) {
+        fire(job);
+      }
+    },
+    () => undefined,
+  );
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
+}
+
 /** Calls `onEnd` once when the job reaches a final state (also if it already had). */
 export function useJobWatch(jobId: number | null, onEnd: (job: JobInfo) => void): void {
   const latest = useRef(onEnd);
@@ -30,39 +66,39 @@ export function useJobWatch(jobId: number | null, onEnd: (job: JobInfo) => void)
     if (jobId === null) {
       return;
     }
-    let cancelled = false;
-    let fired = false;
+    return watchJob(jobId, (job) => latest.current(job));
+  }, [jobId]);
+}
+
+/** Latest `job-updated` snapshot of one job (null until the first event). */
+export function useJobProgress(jobId: number | null): JobInfo | null {
+  const [job, setJob] = useState<JobInfo | null>(null);
+  useEffect(() => {
+    setJob(null);
+    if (jobId === null) {
+      return;
+    }
+    let stopped = false;
     let unlisten: (() => void) | undefined;
-    const fire = (job: JobInfo) => {
-      if (!cancelled && !fired && job.id === jobId && ENDED.has(job.state)) {
-        fired = true;
-        latest.current(job);
-      }
-    };
     void events.jobUpdated
-      .listen((e) => fire(e.payload))
+      .listen((e) => {
+        if (e.payload.id === jobId) {
+          setJob(e.payload);
+        }
+      })
       .then((fn) => {
-        if (cancelled) {
+        if (stopped) {
           fn();
         } else {
           unlisten = fn;
         }
       });
-    // The job may have ended before the listener was attached.
-    void commands.jobsList().then(
-      (list) => {
-        const job = list.find((j) => j.id === jobId);
-        if (job) {
-          fire(job);
-        }
-      },
-      () => undefined,
-    );
     return () => {
-      cancelled = true;
+      stopped = true;
       unlisten?.();
     };
   }, [jobId]);
+  return job;
 }
 
 /** Entry points shared by the Sync view, the palette and the welcome guide. */

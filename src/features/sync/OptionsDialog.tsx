@@ -7,7 +7,7 @@ import { commands } from '../../bindings';
 import { errorText } from './api';
 import { useSyncUi } from './store';
 import type { ExportApp, SyncOptions } from './types';
-import { btn, field, Pick, PrimaryLabel, primary, Shell, Tick, useModEnter } from './ui';
+import { btn, field, MOD_ENTER, Pick, PrimaryLabel, primary, Shell, Tick, useModEnter } from './ui';
 
 const CONFIRM_WORD = 'MIRROR';
 
@@ -40,16 +40,19 @@ function OptionsBody({ app, onClose }: { app: ExportApp; onClose: () => void }) 
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: load once per open
+  const [attempt, setAttempt] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once per open (and per retry)
   useEffect(() => {
     commands.syncOptionsGet(app).then(
       (o) => {
+        setError(undefined);
         setSaved(o);
         setDraft(o);
       },
       (e) => setError(errorText(t, e)),
     );
-  }, [app]);
+  }, [app, attempt]);
 
   const turningMirrorOn = draft?.mirror === true && saved?.mirror !== true;
   const canSave = draft !== null && (!turningMirrorOn || confirm === CONFIRM_WORD);
@@ -134,20 +137,28 @@ function OptionsBody({ app, onClose }: { app: ExportApp; onClose: () => void }) 
         )
       )}
       {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="min-w-0 flex-1 text-danger">
+            {error}
+          </p>
+          {draft === null && (
+            <Button
+              className={btn}
+              onPress={() => {
+                setError(undefined);
+                setAttempt((k) => k + 1);
+              }}
+            >
+              {t('sync.options.retry')}
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex justify-end gap-2">
         <Button className={btn} onPress={onClose}>
           {t('common.cancel')}
         </Button>
-        <Button
-          className={primary}
-          isDisabled={!canSave}
-          onPress={save}
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-        >
+        <Button className={primary} isDisabled={!canSave} onPress={save} aria-keyshortcuts={MOD_ENTER}>
           <PrimaryLabel>{t('sync.options.save')}</PrimaryLabel>
         </Button>
       </div>

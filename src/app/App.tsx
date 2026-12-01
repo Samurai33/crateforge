@@ -74,7 +74,6 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.dupeScan': 'dupes.scanDone',
   'jobs.mergeDuplicates': 'dupes.mergeDone',
   'jobs.syncImport': 'sync.import.done',
-  'jobs.syncExport': 'sync.export.done',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);

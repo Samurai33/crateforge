@@ -1,17 +1,31 @@
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { AlertTriangle, CheckCircle2, ClipboardCopy } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardCopy, Folder, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Radio, RadioGroup } from 'react-aria-components';
+import { Button, Label, Radio, RadioGroup } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
+import type { JobInfo } from '../../bindings';
 import { commands } from '../../bindings';
 import { formatCount } from '../../lib/format';
 import { buildTree, filterTree, type TreeNode, useLists } from '../playlists/api';
-import { errorText, jobErrorText, useJobWatch } from './api';
+import { errorText, jobErrorText, useJobProgress, useJobWatch, watchJob } from './api';
 import { useSyncUi } from './store';
 import type { ExportApp, ExportPreview, ExportReport, TargetInfo } from './types';
-import { btn, Facts, formatDateTime, PrimaryLabel, primary, Shell, Tick, useModEnter } from './ui';
+import {
+  btn,
+  danger,
+  Facts,
+  formatDateTime,
+  GuardButton,
+  JobProgress,
+  MOD_ENTER,
+  PrimaryLabel,
+  primary,
+  Shell,
+  Tick,
+  useModEnter,
+} from './ui';
 
 type Phase = 'setup' | 'exporting' | 'done';
 
@@ -21,7 +35,35 @@ function keyed(t: TFunction, prefix: string, raw: string): string {
   const hasCount = cut > 0 && /^\d+$/.test(raw.slice(cut + 1));
   const key = hasCount ? raw.slice(0, cut) : raw;
   const full = key.startsWith('sync.') ? key : `${prefix}.${key}`;
-  return t(full, { n: hasCount ? raw.slice(cut + 1) : '', defaultValue: raw });
+  const num = hasCount ? raw.slice(cut + 1) : '';
+  // `count` selects the plural form (`_one` / `_other`); `n` stays for the plain `{{n}}` keys.
+  return t(full, { n: num, ...(hasCount ? { count: Number(num) } : {}), defaultValue: raw });
+}
+
+/** Tells the user how a job they sent to the background ended (the dialog is gone by then). */
+function announceOutcome(t: TFunction, job: JobInfo) {
+  const ui = useUi.getState();
+  ui.bumpLibrary();
+  if (job.state === 'failed') {
+    ui.setError(jobErrorText(t, job));
+    return;
+  }
+  if (job.state === 'cancelled') {
+    ui.setStatus(t('sync.export.cancelled'));
+    return;
+  }
+  commands.syncLastReport().then(
+    (r) => {
+      if (r?.rolledBack) {
+        ui.setError(t('sync.export.rolledBack'));
+      } else if (r && !r.verify.ok) {
+        ui.setError(t('sync.export.notVerified'));
+      } else {
+        ui.setStatus(t('sync.export.done'));
+      }
+    },
+    () => ui.setStatus(t('sync.export.done')),
+  );
 }
 
 /** Flat, depth-annotated list of the tree for the playlist chooser. */
@@ -65,10 +107,13 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
   const [job, setJob] = useState<number | null>(null);
   const [report, setReport] = useState<ExportReport | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const chooseRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const options = useQuery({
     queryKey: ['sync', 'options', app],
     queryFn: () => commands.syncOptionsGet(app),
@@ -85,25 +130,51 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
     chooseRef.current?.focus();
   }, []);
 
-  const finish = (failed: string | undefined) => {
-    commands.syncLastReport().then(
-      (r) => {
-        setReport(r);
-      },
-      () => undefined,
-    );
-    if (failed) {
-      setError(failed);
+  // The Export button is replaced while the job runs: keep keyboard focus inside the dialog.
+  useEffect(() => {
+    if (phase === 'exporting') {
+      cancelRef.current?.focus();
+    }
+  }, [phase]);
+  const progress = useJobProgress(phase === 'exporting' ? job : null);
+
+  const finish = (j: JobInfo) => {
+    // Only a finished job has a fresh report; `syncLastReport` would return the previous run's.
+    if (j.state === 'done') {
+      commands.syncLastReport().then(
+        (r) => {
+          setReport(r);
+        },
+        () => undefined,
+      );
+    } else if (j.state === 'failed') {
+      setError(jobErrorText(t, j));
+    } else {
+      setCancelled(true);
     }
     setPhase('done');
     useUi.getState().bumpLibrary();
     requestAnimationFrame(() => closeRef.current?.focus());
   };
-  useJobWatch(phase === 'exporting' ? job : null, (j) =>
-    finish(
-      j.state === 'done' ? undefined : j.state === 'failed' ? jobErrorText(t, j) : t('errors.cancelled'),
-    ),
-  );
+  useJobWatch(phase === 'exporting' ? job : null, finish);
+
+  const cancelJob = () => {
+    if (job === null || cancelling) {
+      return;
+    }
+    setCancelling(true);
+    commands.jobCancel(job).catch((e) => {
+      setCancelling(false);
+      setError(errorText(t, e));
+    });
+  };
+  /** Hides the dialog; the export keeps running and its outcome is announced in the status bar. */
+  const background = () => {
+    if (job !== null) {
+      watchJob(job, (j) => announceOutcome(t, j));
+    }
+    onClose();
+  };
 
   const chooseTarget = () => {
     commands.syncChooseTarget(app).then(
@@ -189,6 +260,48 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
       ]
     : [];
   const changes = planRows.reduce((a, [, v]) => a + v, 0);
+  const removing = plan ? plan.tracksRemoved + plan.playlistsRemoved : 0;
+  // Mirror mode deletes from the target: the button says so, with the number (UX.md section 1).
+  const destructive = options.data?.mirror === true && removing > 0;
+
+  type Tone = 'info' | 'ok' | 'bad';
+  const status: { text: string; tone: Tone } | null = (() => {
+    if (phase === 'exporting') {
+      return { text: cancelling ? t('sync.export.cancelling') : t('sync.export.exporting'), tone: 'info' };
+    }
+    if (phase === 'done') {
+      if (cancelled) {
+        return { text: t('sync.export.cancelled'), tone: 'info' };
+      }
+      if (report) {
+        return report.rolledBack
+          ? { text: t('sync.export.rolledBack'), tone: 'bad' }
+          : report.verify.ok
+            ? { text: t('sync.export.verified'), tone: 'ok' }
+            : { text: t('sync.export.notVerified'), tone: 'bad' };
+      }
+      return error ? null : { text: t('sync.export.done'), tone: 'ok' };
+    }
+    if (busy) {
+      return { text: t('sync.import.checking'), tone: 'info' };
+    }
+    if (preview && plan) {
+      const head =
+        changes === 0
+          ? t('sync.export.nothing')
+          : t('sync.export.summary', {
+              count: plan.tracksAdded,
+              formatted: n(plan.tracksAdded),
+              updated: n(plan.tracksUpdated),
+              removed: n(plan.tracksRemoved),
+            });
+      const tail = blocked
+        ? ` ${t('sync.export.blockers', { count: preview.blockers.length, formatted: n(preview.blockers.length) })}`
+        : '';
+      return { text: head + tail, tone: blocked ? 'bad' : 'info' };
+    }
+    return null;
+  })();
 
   useModEnter(run, canExport);
 
@@ -198,17 +311,16 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
 
       {phase === 'setup' && (
         <>
-          <fieldset className="flex flex-col gap-1 border-0 p-0">
-            <legend className="mb-1 font-semibold">{t('sync.export.what')}</legend>
+          <div className="flex flex-col gap-1">
             <RadioGroup
               value={mode}
               onChange={(v) => {
                 setMode(v === 'some' ? 'some' : 'all');
                 stale();
               }}
-              aria-label={t('sync.export.what')}
               className="flex flex-col gap-1"
             >
+              <Label className="mb-1 font-semibold">{t('sync.export.what')}</Label>
               <Radio
                 value="all"
                 className="flex min-h-6 items-center gap-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
@@ -245,14 +357,21 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
                           stale();
                         }}
                       >
+                        {node.kind === 'folder' && (
+                          <Folder aria-hidden="true" size={14} className="shrink-0 text-fg-muted" />
+                        )}
                         {node.name}
+                        {node.kind === 'folder' && <span className="sr-only">{t('sync.export.folder')}</span>}
                       </Tick>
                     </li>
                   ))}
                 </ul>
               ))}
+            {mode === 'some' && flat.length > 0 && (
+              <p className="text-fg-muted text-xs">{t('sync.export.listsHint')}</p>
+            )}
             {!listsReady && <p className="text-fg-muted">{t('sync.export.pickLists')}</p>}
-          </fieldset>
+          </div>
 
           <section aria-labelledby="sync-target" className="flex flex-col gap-2">
             <h3 id="sync-target" className="font-semibold">
@@ -310,6 +429,12 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
               <h3 id="sync-plan" className="font-semibold">
                 {changes === 0 ? t('sync.export.nothing') : t('sync.export.plan')}
               </h3>
+              {removing > 0 && (
+                <p className="flex items-start gap-2 font-semibold text-danger">
+                  <Trash2 aria-hidden="true" size={14} className="mt-1 shrink-0" />
+                  <span>{t('sync.export.removals', { count: removing, formatted: n(removing) })}</span>
+                </p>
+              )}
               <details open={changes > 0}>
                 <summary className="min-h-6 cursor-default outline-none focus-visible:outline-2 focus-visible:outline-focus">
                   {t('sync.export.planDetails')}
@@ -374,33 +499,32 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
         </>
       )}
 
-      {phase === 'exporting' && (
-        <p role="status" className="text-fg-muted">
-          {t('sync.export.exporting')}
-        </p>
-      )}
+      <div role="status" className="flex flex-col gap-2 empty:hidden">
+        {status && (
+          <p className="flex items-start gap-2">
+            {status.tone === 'ok' && <CheckCircle2 aria-hidden="true" size={14} className="mt-1 shrink-0" />}
+            {status.tone === 'bad' && (
+              <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-danger" />
+            )}
+            <span
+              className={
+                status.tone === 'bad' ? 'text-danger' : status.tone === 'info' ? 'text-fg-muted' : ''
+              }
+            >
+              {status.text}
+            </span>
+          </p>
+        )}
+        {phase === 'exporting' && <JobProgress job={progress} label={t('sync.export.progress')} />}
+      </div>
 
       {phase === 'done' && (
         <section aria-labelledby="sync-result" className="flex flex-col gap-2">
           <h3 id="sync-result" className="font-semibold">
             {t('sync.export.result')}
           </h3>
-          {report ? (
+          {report && (
             <>
-              <p role="status" className="flex items-start gap-2">
-                {report.rolledBack ? (
-                  <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-danger" />
-                ) : (
-                  <CheckCircle2 aria-hidden="true" size={14} className="mt-1 shrink-0" />
-                )}
-                <span>
-                  {report.rolledBack
-                    ? t('sync.export.rolledBack')
-                    : report.verify.ok
-                      ? t('sync.export.verified')
-                      : t('sync.export.notVerified')}
-                </span>
-              </p>
               {report.verify.mismatches.length > 0 && (
                 <ul className="list-disc ps-5">
                   {report.verify.mismatches.map((m) => (
@@ -408,8 +532,15 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
                   ))}
                 </ul>
               )}
-              <p className="break-words text-fg-muted">
-                {t('sync.export.backupFile', { file: report.backupFile })}
+              <p className="flex items-start gap-2 break-words text-fg-muted">
+                {!report.verify.ok && (
+                  <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-danger" />
+                )}
+                <span>
+                  {report.verify.ok
+                    ? t('sync.export.backupFile', { file: report.backupFile })
+                    : t('sync.export.backupWhere', { file: report.backupFile })}
+                </span>
               </p>
               {app === 'rekordbox' && !report.rolledBack && (
                 <section aria-labelledby="sync-rb-steps">
@@ -443,8 +574,6 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
                 </section>
               )}
             </>
-          ) : (
-            !error && <p role="status">{t('sync.export.done')}</p>
           )}
         </section>
       )}
@@ -461,26 +590,39 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
           <Button ref={closeRef} className={primary} onPress={onClose}>
             {t('common.close')}
           </Button>
+        ) : phase === 'exporting' ? (
+          <>
+            <GuardButton ref={cancelRef} className={btn} disabled={cancelling} onPress={cancelJob}>
+              {t('common.cancel')}
+            </GuardButton>
+            <Button className={btn} onPress={background}>
+              {t('sync.export.background')}
+            </Button>
+          </>
         ) : (
           <>
             <Button className={btn} onPress={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button
+            <GuardButton
               className={btn}
-              isDisabled={phase !== 'setup' || target === null || !listsReady || busy}
+              disabled={phase !== 'setup' || target === null || !listsReady || busy}
               onPress={runPreview}
             >
               {busy ? t('sync.import.checking') : t('sync.import.previewButton')}
-            </Button>
-            <Button
-              className={primary}
-              isDisabled={!canExport}
+            </GuardButton>
+            <GuardButton
+              className={destructive ? danger : primary}
+              disabled={!canExport}
               onPress={run}
-              aria-keyshortcuts="Control+Enter Meta+Enter"
+              aria-keyshortcuts={MOD_ENTER}
             >
-              <PrimaryLabel>{t('sync.export.run')}</PrimaryLabel>
-            </Button>
+              <PrimaryLabel danger={destructive}>
+                {destructive
+                  ? t('sync.export.runMirror', { count: removing, formatted: n(removing) })
+                  : t('sync.export.run')}
+              </PrimaryLabel>
+            </GuardButton>
           </>
         )}
       </div>

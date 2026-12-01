@@ -6,7 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands } from '../../bindings';
 import { formatCount } from '../../lib/format';
-import { errorText, jobErrorText, openArgs, useJobWatch } from './api';
+import { OUTSIDE_ROOTS_KEY, OutsideRootsNotice } from '../files/components/OutsideRootsNotice';
+import { errorText, jobErrorText, openArgs, useJobProgress, useJobWatch, watchJob } from './api';
 import { useSyncUi } from './store';
 import type { ImportApp, ImportOptions, ImportReport, OpenedSource } from './types';
 import {
@@ -15,6 +16,9 @@ import {
   field,
   formatBytes,
   formatDateTime,
+  GuardButton,
+  JobProgress,
+  MOD_ENTER,
   PrimaryLabel,
   primary,
   Shell,
@@ -71,9 +75,12 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
   const [report, setReport] = useState<ImportReport | null>(null);
   const [checking, setChecking] = useState(false);
   const [rerun, setRerun] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   const fail = useCallback((e: unknown) => setError(errorText(t, e)), [t]);
 
@@ -94,16 +101,57 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
     }, fail);
   });
   useJobWatch(phase === 'importing' ? importJob : null, (job) => {
+    setCancelling(false);
     if (job.state === 'done') {
       setPhase('done');
       void queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: OUTSIDE_ROOTS_KEY });
       useUi.getState().bumpLibrary();
       requestAnimationFrame(() => doneRef.current?.focus());
     } else {
-      setError(job.state === 'failed' ? jobErrorText(t, job) : t('errors.cancelled'));
+      if (job.state === 'failed') {
+        setError(jobErrorText(t, job));
+      } else {
+        setCancelled(true);
+      }
       setPhase('ready');
     }
   });
+  const progress = useJobProgress(phase === 'importing' ? importJob : null);
+
+  // The Import button is replaced while the job runs: keep keyboard focus inside the dialog.
+  useEffect(() => {
+    if (phase === 'importing') {
+      cancelRef.current?.focus();
+    }
+  }, [phase]);
+
+  const cancelJob = () => {
+    if (importJob === null || cancelling) {
+      return;
+    }
+    setCancelling(true);
+    commands.jobCancel(importJob).catch((e) => {
+      setCancelling(false);
+      fail(e);
+    });
+  };
+  /** Hides the dialog; the import keeps running and refreshes the library when it ends. */
+  const background = () => {
+    if (importJob !== null) {
+      watchJob(importJob, (job) => {
+        void queryClient.invalidateQueries({ queryKey: ['lists'] });
+        const ui = useUi.getState();
+        ui.bumpLibrary();
+        if (job.state === 'failed') {
+          ui.setError(jobErrorText(t, job));
+        } else if (job.state === 'cancelled') {
+          ui.setStatus(t('sync.import.cancelled'));
+        }
+      });
+    }
+    onClose();
+  };
 
   const chooseAgain = () => {
     setError(undefined);
@@ -145,6 +193,7 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
       return;
     }
     setError(undefined);
+    setCancelled(false);
     commands.syncImport({ ...opts, folderName: opts.folderName.trim() }).then((id) => {
       setImportJob(id);
       setPhase('importing');
@@ -155,15 +204,29 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
 
   useModEnter(run, canRun);
 
+  const liveText = (() => {
+    if (cancelled) {
+      return t('sync.import.cancelled');
+    }
+    if (phase === 'reading') {
+      return error ? '' : t('sync.import.reading');
+    }
+    if (phase === 'ready') {
+      return checking
+        ? t('sync.import.checking')
+        : report
+          ? t('sync.import.summary', { count: report.added, formatted: n(report.added) })
+          : '';
+    }
+    if (phase === 'importing') {
+      return cancelling ? t('sync.import.cancelling') : t('sync.import.running');
+    }
+    return t('sync.import.done');
+  })();
+
   return (
     <div className="flex flex-col gap-3">
       <p className="text-fg-muted">{t('sync.import.intro')}</p>
-
-      {phase === 'reading' && !error && (
-        <p role="status" className="text-fg-muted">
-          {t('sync.import.reading')}
-        </p>
-      )}
 
       {source && (
         <section aria-labelledby="sync-source" className="flex flex-col gap-2">
@@ -243,7 +306,7 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
           <h3 id="sync-report" className="font-semibold">
             {t('sync.import.preview')}
           </h3>
-          {report ? (
+          {report && (
             <Facts
               rows={[
                 [t('sync.report.added'), n(report.added)],
@@ -255,24 +318,15 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
                 [t('sync.report.orphans'), n(report.orphans)],
               ]}
             />
-          ) : (
-            <p role="status" className="text-fg-muted">
-              {checking ? t('sync.import.checking') : ''}
-            </p>
           )}
         </section>
       )}
 
-      {phase === 'importing' && (
-        <p role="status" className="text-fg-muted">
-          {t('sync.import.running')}
-        </p>
-      )}
-      {phase === 'done' && (
-        <p role="status" className="font-semibold">
-          {t('sync.import.done')}
-        </p>
-      )}
+      {/* One persistent live region: reading, preview summary, progress, outcome. */}
+      <div role="status" className="flex flex-col gap-2 empty:hidden">
+        {liveText && <p className={phase === 'done' ? 'font-semibold' : 'text-fg-muted'}>{liveText}</p>}
+        {phase === 'importing' && <JobProgress job={progress} label={t('sync.import.progress')} />}
+      </div>
       {error && (
         <p role="alert" className="flex items-start gap-2 text-danger">
           <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0" />
@@ -280,38 +334,42 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
         </p>
       )}
       {phase !== 'done' && source && <p className="text-fg-muted text-xs">{t('sync.import.backupNote')}</p>}
+      {phase === 'done' && <OutsideRootsNotice />}
 
       <div className="flex flex-wrap justify-end gap-2">
         {phase === 'done' ? (
           <Button ref={doneRef} className={primary} onPress={onClose}>
             {t('common.close')}
           </Button>
+        ) : phase === 'importing' ? (
+          <>
+            <GuardButton ref={cancelRef} className={btn} disabled={cancelling} onPress={cancelJob}>
+              {t('common.cancel')}
+            </GuardButton>
+            <Button className={btn} onPress={background}>
+              {t('sync.import.background')}
+            </Button>
+          </>
         ) : (
           <>
             <Button className={btn} onPress={onClose}>
               {t('common.cancel')}
             </Button>
-            {(source !== null || error !== undefined) && phase !== 'importing' && (
+            {(source !== null || error !== undefined) && (
               <Button className={btn} onPress={chooseAgain}>
                 {t('sync.import.chooseAgain')}
               </Button>
             )}
-            <Button
+            <GuardButton
               className={btn}
-              isDisabled={phase !== 'ready' || checking}
+              disabled={phase !== 'ready' || checking}
               onPress={() => setRerun((k) => k + 1)}
-              aria-describedby="sync-report"
             >
               {checking ? t('sync.import.checking') : t('sync.import.previewButton')}
-            </Button>
-            <Button
-              className={primary}
-              isDisabled={!canRun}
-              onPress={run}
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-            >
+            </GuardButton>
+            <GuardButton className={primary} disabled={!canRun} onPress={run} aria-keyshortcuts={MOD_ENTER}>
               <PrimaryLabel>{t('sync.import.run')}</PrimaryLabel>
-            </Button>
+            </GuardButton>
           </>
         )}
       </div>

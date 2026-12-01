@@ -1228,7 +1228,8 @@
       "trackCount": "Track count differs ({{n}})",
       "playlistMissing": "Playlists missing ({{n}})",
       "playlistOrder": "Playlist order differs ({{n}})",
-      "cueCount": "Cue counts differ ({{n}} tracks)"
+      "cueCount": "Cue counts differ ({{n}} tracks)",
+      "unreadable": "The written file could not be read back"
     },
     "import": {
       "button": "Import…",
@@ -1250,7 +1251,13 @@
       "run": "Import",
       "running": "Importing…",
       "done": "Import finished.",
-      "backupNote": "Undo can't reverse an import. A backup of your library is taken first, so you can restore it."
+      "backupNote": "Undo can't reverse an import. A backup of your library is taken first, so you can restore it.",
+      "summary_one": "Preview ready: {{formatted}} new track will be added.",
+      "summary_other": "Preview ready: {{formatted}} new tracks will be added.",
+      "cancelling": "Cancelling…",
+      "cancelled": "Import cancelled. Nothing was written to your library.",
+      "background": "Run in background",
+      "progress": "Import progress"
     },
     "export": {
       "button": "Export…",
@@ -1298,7 +1305,20 @@
       "removeHint": "The XML can't delete tracks. Remove these {{n}} merged duplicates in rekordbox yourself.",
       "copy": "Copy list",
       "copied": "Copied.",
-      "copyFailed": "Couldn't copy to the clipboard."
+      "copyFailed": "Couldn't copy to the clipboard.",
+      "runMirror_one": "Export and remove {{formatted}} item",
+      "runMirror_other": "Export and remove {{formatted}} items",
+      "removals_one": "{{formatted}} item will be removed from the target",
+      "removals_other": "{{formatted}} items will be removed from the target",
+      "summary_one": "Preview ready: {{formatted}} track added, {{updated}} updated, {{removed}} removed.",
+      "summary_other": "Preview ready: {{formatted}} tracks added, {{updated}} updated, {{removed}} removed.",
+      "cancelling": "Cancelling…",
+      "cancelled": "Export cancelled. Nothing was written to the target.",
+      "background": "Run in background",
+      "progress": "Export progress",
+      "folder": "folder",
+      "listsHint": "Ticking a folder includes all the playlists inside it.",
+      "backupWhere": "The target was backed up first as {{file}}, in the CrateForge backups folder."
     },
     "options": {
       "title": "{{app}} sync options",
@@ -1336,7 +1356,26 @@
       "dangerZone": "Danger zone",
       "mirror": "Mirror mode: delete from the target what isn't in your library",
       "mirrorWarn": "Mirror mode removes playlists and tracks from the target. Off by default.",
-      "mirrorConfirm": "Type {{word}} to turn it on"
+      "mirrorConfirm": "Type {{word}} to turn it on",
+      "retry": "Try again"
+    },
+    "progressValue": "{{done}} of {{total}}",
+    "fieldsLost": {
+      "albumArtist": "Album artist",
+      "cues": "Cue points",
+      "grid": "Beat grids"
+    },
+    "cueWarnings": {
+      "hotDropped_one": "{{count}} hot cue beyond the target's limit was dropped",
+      "hotDropped_other": "{{count}} hot cues beyond the target's limit were dropped",
+      "hotToMemory_one": "{{count}} hot cue beyond the target's limit was moved to a memory cue",
+      "hotToMemory_other": "{{count}} hot cues beyond the target's limit were moved to memory cues",
+      "toFreeSlot_one": "{{count}} hot cue was moved to a free hot cue slot",
+      "toFreeSlot_other": "{{count}} hot cues were moved to free hot cue slots",
+      "memoryDropped_one": "{{count}} memory cue the target can't hold was dropped",
+      "memoryDropped_other": "{{count}} memory cues the target can't hold were dropped",
+      "loopsToHot_one": "{{count}} loop was turned into a hot cue",
+      "loopsToHot_other": "{{count}} loops were turned into hot cues"
     }
   },
   "welcome": {
@@ -1364,5 +1403,14 @@
     },
     "skip": "Skip for now",
     "reopen": "You can open this guide again from the command palette."
+  },
+  "outsideRoots": {
+    "text_one": "{{formatted}} track is in a folder CrateForge hasn't been allowed to open yet, so it can't play or be checked.",
+    "text_other": "{{formatted}} tracks are in folders CrateForge hasn't been allowed to open yet, so they can't play or be checked.",
+    "folder": "Shared folder: {{folder}}",
+    "approve": "Allow a music folder…",
+    "allApproved": "All tracks are in allowed folders now.",
+    "stillOutside_one": "Folder allowed. {{formatted}} track is still in another folder.",
+    "stillOutside_other": "Folder allowed. {{formatted}} tracks are still in other folders."
   }
 }
