@@ -1,17 +1,19 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
+/* Aliases only: every --color-* points at a --cf-* token (no self-references). */
 @theme inline {
-  --color-bg: var(--color-bg);
-  --color-surface: var(--color-surface);
-  --color-surface-raised: var(--color-surface-raised);
-  --color-border: var(--color-border);
-  --color-fg: var(--color-text);
-  --color-fg-muted: var(--color-text-muted);
-  --color-accent: var(--color-accent);
-  --color-accent-contrast: var(--color-accent-contrast);
-  --color-focus: var(--color-focus);
-  --color-danger: var(--color-danger);
+  --color-bg: var(--cf-bg);
+  --color-surface: var(--cf-surface);
+  --color-surface-raised: var(--cf-surface-raised);
+  --color-border: var(--cf-border);
+  --color-border-strong: var(--cf-border-strong);
+  --color-fg: var(--cf-text);
+  --color-fg-muted: var(--cf-text-muted);
+  --color-accent: var(--cf-accent);
+  --color-accent-contrast: var(--cf-accent-contrast);
+  --color-focus: var(--cf-focus);
+  --color-danger: var(--cf-danger);
 }
 
 html,
@@ -22,8 +24,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
+  background: var(--cf-bg);
+  color: var(--cf-text);
   font-family: var(--font-sans);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
@@ -31,7 +33,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--cf-focus);
   outline-offset: 2px;
 }
 

@@ -8,6 +8,8 @@ export const LANGUAGES = [
   { code: 'pt-BR', label: 'Português (Brasil)' },
 ] as const;
 
+export type LanguageCode = (typeof LANGUAGES)[number]['code'];
+
 const preferred = navigator.languages.find((l) => l.toLowerCase().startsWith('pt')) ? 'pt-BR' : 'en';
 
 void i18n.use(initReactI18next).init({

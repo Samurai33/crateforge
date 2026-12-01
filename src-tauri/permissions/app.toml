@@ -1,5 +1,0 @@
-# One permission per command; capabilities reference these by identifier (SECURITY.md §2).
-[[permission]]
-identifier = "allow-app-info"
-description = "Read app name, version and platform."
-commands.allow = ["app_info"]
