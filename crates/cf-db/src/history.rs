@@ -1,0 +1,443 @@
+//! Undo/redo for every edit (LIB-12, SAFE-04).
+//!
+//! A user action or mutating job opens one **batch**; each field change inside it is logged with
+//! its old and new value. Undo replays old values of the latest active batch in reverse order;
+//! redo replays new values of the most recently undone one. Starting a new batch discards the
+//! redo stack, like every editor.
+//!
+//! Column names come only from [`TrackField`] (a closed enum), never from user input, so the
+//! dynamic `UPDATE` below cannot be steered into SQL injection (SECURITY.md §4).
+
+use rusqlite::{OptionalExtension, Transaction, params, types::Value as SqlValue};
+use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
+use specta::Type;
+
+use crate::{Db, DbError, Result};
+
+/// Track columns that edits, fixes and merges may change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackField {
+    Title,
+    Artist,
+    Remixer,
+    Album,
+    AlbumArtist,
+    Label,
+    Genre,
+    Composer,
+    Grouping,
+    Comment,
+    Year,
+    TrackNo,
+    DiscNo,
+    Bpm,
+    KeyCamelot,
+    KeyOpen,
+    KeyMusical,
+    Energy,
+    Rating,
+    Color,
+}
+
+impl TrackField {
+    /// The SQL column. `&'static str` from a closed set: safe to interpolate.
+    pub fn column(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Artist => "artist",
+            Self::Remixer => "remixer",
+            Self::Album => "album",
+            Self::AlbumArtist => "album_artist",
+            Self::Label => "label",
+            Self::Genre => "genre",
+            Self::Composer => "composer",
+            Self::Grouping => "grouping",
+            Self::Comment => "comment",
+            Self::Year => "year",
+            Self::TrackNo => "track_no",
+            Self::DiscNo => "disc_no",
+            Self::Bpm => "bpm",
+            Self::KeyCamelot => "key_camelot",
+            Self::KeyOpen => "key_open",
+            Self::KeyMusical => "key_musical",
+            Self::Energy => "energy",
+            Self::Rating => "rating",
+            Self::Color => "color",
+        }
+    }
+
+    fn from_column(column: &str) -> Option<Self> {
+        ALL_FIELDS.iter().copied().find(|f| f.column() == column)
+    }
+}
+
+const ALL_FIELDS: &[TrackField] = &[
+    TrackField::Title,
+    TrackField::Artist,
+    TrackField::Remixer,
+    TrackField::Album,
+    TrackField::AlbumArtist,
+    TrackField::Label,
+    TrackField::Genre,
+    TrackField::Composer,
+    TrackField::Grouping,
+    TrackField::Comment,
+    TrackField::Year,
+    TrackField::TrackNo,
+    TrackField::DiscNo,
+    TrackField::Bpm,
+    TrackField::KeyCamelot,
+    TrackField::KeyOpen,
+    TrackField::KeyMusical,
+    TrackField::Energy,
+    TrackField::Rating,
+    TrackField::Color,
+];
+
+/// One entry of the History panel.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSummary {
+    /// Batch id (fits in JS numbers: SQLite rowids here stay far below 2^53).
+    pub id: f64,
+    /// i18n key of the action, e.g. `history.smartFix`.
+    pub label: String,
+    /// UTC epoch ms.
+    pub at: f64,
+    pub changes: u32,
+    pub undone: bool,
+}
+
+/// Handle to an open batch inside a write transaction.
+#[derive(Debug, Clone, Copy)]
+pub struct Batch {
+    id: i64,
+}
+
+impl Batch {
+    /// Opens a batch and clears the redo stack.
+    pub fn begin(tx: &Transaction<'_>, label: &str, now_ms: i64) -> Result<Self> {
+        tx.execute("DELETE FROM edit_batch WHERE undone = 1", [])?;
+        tx.execute(
+            "INSERT INTO edit_batch (label, at) VALUES (?1, ?2)",
+            params![label, now_ms],
+        )?;
+        Ok(Self {
+            id: tx.last_insert_rowid(),
+        })
+    }
+
+    pub fn id(self) -> i64 {
+        self.id
+    }
+
+    /// Sets one track field and records the change. No-op if the value is unchanged.
+    pub fn set_track_field(
+        self,
+        tx: &Transaction<'_>,
+        track_id: i64,
+        field: TrackField,
+        new: &Json,
+        now_ms: i64,
+    ) -> Result<()> {
+        let undone: bool = tx.query_row(
+            "SELECT undone FROM edit_batch WHERE id = ?1",
+            [self.id],
+            |r| r.get(0),
+        )?;
+        if undone {
+            return Err(DbError::Conflict(
+                "batch was undone while it was still being written",
+            ));
+        }
+        let column = field.column();
+        let old: SqlValue = tx
+            .query_row(
+                &format!("SELECT {column} FROM track WHERE id = ?1"),
+                [track_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(DbError::Invalid("track not found"))?;
+        let old = sql_to_json(old);
+        if &old == new {
+            return Ok(());
+        }
+        write_field(tx, track_id, field, new, now_ms)?;
+        tx.execute(
+            "INSERT INTO edit_log (batch_id, entity, entity_id, field, old, new)
+             VALUES (?1, 'track', ?2, ?3, ?4, ?5)",
+            params![self.id, track_id, column, old.to_string(), new.to_string()],
+        )?;
+        Ok(())
+    }
+}
+
+impl Db {
+    /// Reverts the latest active batch. Returns it, or `None` if there is nothing to undo.
+    pub fn undo(&self, now_ms: i64) -> Result<Option<BatchSummary>> {
+        self.write(|tx| {
+            let id: Option<i64> =
+                tx.query_row("SELECT max(id) FROM edit_batch WHERE undone = 0", [], |r| {
+                    r.get(0)
+                })?;
+            let Some(id) = id else { return Ok(None) };
+            let file_ops: i64 = tx.query_row(
+                "SELECT count(*) FROM file_ops_log WHERE batch_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            if file_ops > 0 {
+                // Until FILE-04 implements file undo, a DB-only undo would desync files and library.
+                return Err(DbError::NotUndoable);
+            }
+            replay(tx, id, Direction::Undo, now_ms)?;
+            tx.execute("UPDATE edit_batch SET undone = 1 WHERE id = ?1", [id])?;
+            summary(tx, id)
+        })
+    }
+
+    /// Re-applies the most recently undone batch.
+    pub fn redo(&self, now_ms: i64) -> Result<Option<BatchSummary>> {
+        self.write(|tx| {
+            let id: Option<i64> =
+                tx.query_row("SELECT min(id) FROM edit_batch WHERE undone = 1", [], |r| {
+                    r.get(0)
+                })?;
+            let Some(id) = id else { return Ok(None) };
+            replay(tx, id, Direction::Redo, now_ms)?;
+            tx.execute("UPDATE edit_batch SET undone = 0 WHERE id = ?1", [id])?;
+            summary(tx, id)
+        })
+    }
+
+    /// Most recent batches first.
+    pub fn history(&self, limit: u32) -> Result<Vec<BatchSummary>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT b.id, b.label, b.at, b.undone, count(l.id)
+                 FROM edit_batch b LEFT JOIN edit_log l ON l.batch_id = b.id
+                 GROUP BY b.id ORDER BY b.id DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map([limit], row_to_summary)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(Into::into)
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Undo,
+    Redo,
+}
+
+fn replay(tx: &Transaction<'_>, batch_id: i64, dir: Direction, now_ms: i64) -> Result<()> {
+    let order = match dir {
+        Direction::Undo => "DESC",
+        Direction::Redo => "ASC",
+    };
+    let mut stmt = tx.prepare(&format!(
+        "SELECT entity_id, field, old, new FROM edit_log WHERE batch_id = ?1 ORDER BY id {order}"
+    ))?;
+    let rows = stmt.query_map([batch_id], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (track_id, column, old, new) = row?;
+        let field =
+            TrackField::from_column(&column).ok_or(DbError::Invalid("unknown field in log"))?;
+        let (expected, value): (Json, Json) = match dir {
+            Direction::Undo => (serde_json::from_str(&new)?, serde_json::from_str(&old)?),
+            Direction::Redo => (serde_json::from_str(&old)?, serde_json::from_str(&new)?),
+        };
+        // Never overwrite a value something else changed after this batch (rescan, import, sync).
+        let current: Option<SqlValue> = tx
+            .query_row(
+                &format!("SELECT {} FROM track WHERE id = ?1", field.column()),
+                [track_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match current {
+            None => return Err(DbError::Conflict("a track in this action no longer exists")),
+            Some(v) if sql_to_json(v.clone()) != expected => {
+                return Err(DbError::Conflict("a value was changed after this action"));
+            }
+            Some(_) => write_field(tx, track_id, field, &value, now_ms)?,
+        }
+    }
+    Ok(())
+}
+
+fn write_field(
+    tx: &Transaction<'_>,
+    track_id: i64,
+    field: TrackField,
+    value: &Json,
+    now_ms: i64,
+) -> Result<()> {
+    let column = field.column();
+    let changed = tx.execute(
+        &format!("UPDATE track SET {column} = ?1, date_modified = ?2 WHERE id = ?3"),
+        params![json_to_sql(value)?, now_ms, track_id],
+    )?;
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(DbError::Conflict("a track in this action no longer exists"))
+    }
+}
+
+fn summary(tx: &Transaction<'_>, id: i64) -> Result<Option<BatchSummary>> {
+    tx.query_row(
+        "SELECT b.id, b.label, b.at, b.undone, count(l.id)
+         FROM edit_batch b LEFT JOIN edit_log l ON l.batch_id = b.id WHERE b.id = ?1 GROUP BY b.id",
+        [id],
+        row_to_summary,
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+#[allow(clippy::cast_precision_loss)] // ids and timestamps are far below 2^53
+fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<BatchSummary> {
+    Ok(BatchSummary {
+        id: r.get::<_, i64>(0)? as f64,
+        label: r.get(1)?,
+        at: r.get::<_, i64>(2)? as f64,
+        undone: r.get::<_, i64>(3)? != 0,
+        changes: u32::try_from(r.get::<_, i64>(4)?).unwrap_or(u32::MAX),
+    })
+}
+
+fn sql_to_json(v: SqlValue) -> Json {
+    match v {
+        SqlValue::Null | SqlValue::Blob(_) => Json::Null,
+        SqlValue::Integer(i) => Json::from(i),
+        SqlValue::Real(f) => serde_json::Number::from_f64(f).map_or(Json::Null, Json::Number),
+        SqlValue::Text(s) => Json::String(s),
+    }
+}
+
+fn json_to_sql(v: &Json) -> Result<SqlValue> {
+    Ok(match v {
+        Json::Null => SqlValue::Null,
+        Json::Bool(b) => SqlValue::Integer(i64::from(*b)),
+        Json::Number(n) => match n.as_i64() {
+            Some(i) => SqlValue::Integer(i),
+            None => SqlValue::Real(n.as_f64().ok_or(DbError::Invalid("number out of range"))?),
+        },
+        Json::String(s) => SqlValue::Text(s.clone()),
+        Json::Array(_) | Json::Object(_) => {
+            return Err(DbError::Invalid("field values must be scalar"));
+        }
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // tests
+mod tests {
+    use super::*;
+
+    fn db() -> Db {
+        let path = std::env::temp_dir().join(format!("cf-db-history-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = Db::open(&path).unwrap();
+        db.write(|tx| {
+            tx.execute(
+                "INSERT INTO track (id, path, path_lc, title, bpm, date_added, date_modified)
+                 VALUES (1, '/m/a.mp3', '/m/a.mp3', 'Old (Original Mix)', 124.0, 0, 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        db
+    }
+
+    fn title(db: &Db) -> String {
+        db.read(|c| Ok(c.query_row("SELECT title FROM track WHERE id = 1", [], |r| r.get(0))?))
+            .unwrap()
+    }
+
+    #[test]
+    fn undo_redo_roundtrip_and_redo_stack_discard() {
+        let db = db();
+        db.write(|tx| {
+            let b = Batch::begin(tx, "history.smartFix", 1)?;
+            b.set_track_field(tx, 1, TrackField::Title, &Json::from("Old"), 1)?;
+            b.set_track_field(tx, 1, TrackField::Bpm, &Json::from(128.0), 1)?;
+            // unchanged value: not logged
+            b.set_track_field(tx, 1, TrackField::Title, &Json::from("Old"), 1)
+        })
+        .unwrap();
+        assert_eq!(title(&db), "Old");
+        assert_eq!(db.history(10).unwrap()[0].changes, 2);
+
+        assert!(db.undo(2).unwrap().is_some());
+        assert_eq!(title(&db), "Old (Original Mix)");
+        assert!(db.undo(2).unwrap().is_none(), "nothing left to undo");
+
+        assert!(db.redo(3).unwrap().is_some());
+        assert_eq!(title(&db), "Old");
+
+        db.undo(4).unwrap();
+        db.write(|tx| {
+            Batch::begin(tx, "history.edit", 5)?.set_track_field(
+                tx,
+                1,
+                TrackField::Title,
+                &Json::from("New"),
+                5,
+            )
+        })
+        .unwrap();
+        assert!(
+            db.redo(6).unwrap().is_none(),
+            "a new edit discards the redo stack"
+        );
+        // A value changed outside the batch: undo must refuse instead of overwriting it.
+        db.write(|tx| {
+            tx.execute("UPDATE track SET title = 'Rescanned' WHERE id = 1", [])?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(db.undo(8), Err(DbError::Conflict(_))));
+        assert_eq!(
+            title(&db),
+            "Rescanned",
+            "conflicting undo must not change anything"
+        );
+
+        // Batches that touched files can't be undone (yet), and stay intact.
+        db.write(|tx| {
+            let b = Batch::begin(tx, "history.merge", 9)?;
+            tx.execute(
+                "INSERT INTO file_ops_log (batch_id, at, op, src, dst) VALUES (?1, 9, 'trash', '/m/x.mp3', NULL)",
+                [b.id()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(db.undo(10), Err(DbError::NotUndoable)));
+
+        assert!(matches!(
+            db.write(|tx| Batch::begin(tx, "x", 7)?.set_track_field(
+                tx,
+                1,
+                TrackField::Title,
+                &serde_json::json!({"a": 1}),
+                7
+            )),
+            Err(DbError::Invalid(_))
+        ));
+    }
+}

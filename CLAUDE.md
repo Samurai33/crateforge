@@ -38,7 +38,7 @@ cargo test --workspace       # ONLY at release gate (see docs/TESTING.md)
 ```
 crates/
   cf-core/      domain types (Track, Cue, Playlist...), errors, no IO
-  cf-db/        SQLite schema, migrations (refinery), repositories
+  cf-db/        SQLite schema, migrations (PRAGMA user_version), repositories, undo history
   cf-scan/      filesystem walk, watch folders, file hashing, hash cache
   cf-tags/      read/write tags via lofty, normalization, smart fixes
   cf-audio/     decode, waveform, BPM/beatgrid, key, energy, cue generator, fingerprint
@@ -67,7 +67,8 @@ docs/           specs (source of truth)
 - New Tauri command ⇒ add its permission to the window's capability file; never widen with wildcards or generic plugins.
 - Errors: `thiserror` in libs, `anyhow` only in `src-tauri`. No `unwrap()` outside tests/`main`.
 - Tauri commands are thin: validate → call crate fn → map error. Business logic lives in crates.
-- Long work (>100 ms) = a job in `cf-jobs` emitting `job://progress`; never block a command.
+- Long work (>100 ms) = a job in `cf-jobs` (emits the typed `job-updated` event); never block a command.
+- Write jobs: `JobMode::Write` (backup first, global lock) and one `cf_db::history::Batch` per user action.
 - DB access through repository fns in `cf-db`; batch writes in a single transaction (`INSERT ... ON CONFLICT`). Prepared statements cached.
 - CPU-heavy loops use `rayon::par_iter`; IO uses `tokio` with bounded concurrency (`num_cpus * 2`).
 - Paths: store as UTF-8 `String` normalized (NFC, forward slashes internally); keep original for OS calls.

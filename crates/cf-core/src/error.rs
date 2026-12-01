@@ -22,6 +22,10 @@ pub enum ErrorCode {
     TargetAppRunning,
     /// Post-write verification failed and the change was rolled back.
     VerificationFailed,
+    /// A write job is running; try again when it finishes.
+    Busy,
+    /// The action conflicts with a newer change (e.g. undo of a value edited since).
+    Conflict,
     /// Unexpected failure; see `detail`.
     Internal,
 }

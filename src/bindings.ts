@@ -4,11 +4,27 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
 	/**  Returns the app name, version and platform. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**  Current and recently finished background jobs, newest first. */
+	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
+	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */
+	jobCancel: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("job_cancel", { id }, options),
+	/**  Undo history, newest first (at most 200 entries). */
+	historyList: (limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary[]>("history_list", { limit }, options),
+	/**  Reverts the latest action. `None` when there is nothing to undo. */
+	historyUndo: (options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary | null>("history_undo", undefined, options),
+	/**  Re-applies the most recently undone action. `None` when there is nothing to redo. */
+	historyRedo: (options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary | null>("history_redo", undefined, options),
+};
+
+/** Events */
+export const events = {
+	jobUpdated: makeEvent<JobUpdated_Serialize, JobUpdated_Deserialize>("job-updated"),
 };
 
 /* Types */
@@ -37,6 +53,18 @@ export type AppInfo = {
 	arch: string,
 };
 
+/**  One entry of the History panel. */
+export type BatchSummary = {
+	/**  Batch id (fits in JS numbers: SQLite rowids here stay far below 2^53). */
+	id: number | null,
+	/**  i18n key of the action, e.g. `history.smartFix`. */
+	label: string,
+	/**  UTC epoch ms. */
+	at: number | null,
+	changes: number,
+	undone: boolean,
+};
+
 /**  Stable, machine-readable error categories. The UI maps each code to an i18n message. */
 export type ErrorCode = 
 /**  Input failed validation (bad argument from the UI). */
@@ -51,5 +79,83 @@ export type ErrorCode =
 "target_app_running" | 
 /**  Post-write verification failed and the change was rolled back. */
 "verification_failed" | 
+/**  A write job is running; try again when it finishes. */
+"busy" | 
+/**  The action conflicts with a newer change (e.g. undo of a value edited since). */
+"conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
+
+/**  Snapshot of a job, sent to the UI. */
+export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;
+
+/**  Snapshot of a job, sent to the UI. */
+export type JobInfo_Deserialize = {
+	id: number,
+	kind: JobKind,
+	/**  i18n key describing the job (e.g. `jobs.import`). */
+	label: string,
+	state: JobState,
+	done: number,
+	total: number,
+	/**  i18n key or short detail for the current step. */
+	message?: string | null,
+	/**  i18n key of the error when `state == failed`. */
+	error?: string | null,
+};
+
+/**  Snapshot of a job, sent to the UI. */
+export type JobInfo_Serialize = {
+	id: number,
+	kind: JobKind,
+	/**  i18n key describing the job (e.g. `jobs.import`). */
+	label: string,
+	state: JobState,
+	done: number,
+	total: number,
+	/**  i18n key or short detail for the current step. */
+	message: string | null,
+	/**  i18n key of the error when `state == failed`. */
+	error: string | null,
+};
+
+export type JobKind = "import" | "scan_folder" | "analyze" | "find_dupes" | "smart_fix" | "sync" | "lookup_tags" | "file_ops" | "backup";
+
+export type JobState = 
+/**  Waiting for the write lock. */
+"queued" | "running" | "done" | "failed" | "cancelled";
+
+/**  A job was queued, made progress or finished (`job://` in the architecture doc). */
+export type JobUpdated = JobUpdated_Serialize | JobUpdated_Deserialize;
+
+/**  A job was queued, made progress or finished (`job://` in the architecture doc). */
+export type JobUpdated_Deserialize = JobInfo_Deserialize;
+
+/**  A job was queued, made progress or finished (`job://` in the architecture doc). */
+export type JobUpdated_Serialize = JobInfo_Serialize;
+
+/* Tauri Specta runtime */
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}

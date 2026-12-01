@@ -20,6 +20,9 @@ tauri-build = { version = "2.8.0", features = ["isolation"] }
 
 [dependencies]
 cf-core.workspace = true
+cf-db = { path = "../crates/cf-db" }
+cf-jobs = { path = "../crates/cf-jobs" }
+cf-scan = { path = "../crates/cf-scan" }
 serde.workspace = true
 specta.workspace = true
 tauri = { version = "2.13.0", features = ["isolation"] }

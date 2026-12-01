@@ -19,9 +19,14 @@ Rule: crates never depend on Tauri. `src-tauri` is the only place that knows abo
   - `library.db` (SQLite, WAL, `synchronous=NORMAL`, `mmap_size=256MB`, `cache_size=-64000`)
   - `cache/waveforms/<track_id>.bin` (zstd), `cache/art/<sha>.jpg` (thumbnails 64/256 px)
   - `backups/` rolling zips of library.db + target DJ DB before sync
-- Connection pool: `r2d2_sqlite`, 1 writer (serialized through a writer task) + N readers.
+- Connections (`crates/cf-db`): 1 writer behind a mutex (every write is a transaction via `Db::write`) + a small pool of
+  read-only connections (`query_only`). No `r2d2_sqlite`/`refinery`: both pin their own `rusqlite`, and two bundled
+  SQLite builds cannot link into one binary (`links = "sqlite3"`).
 
-### 2.1 Schema (v1; migrations in `crates/cf-db/migrations/V{n}__*.sql`, refinery)
+### 2.1 Schema (v1; forward-only migrations `crates/cf-db/migrations/NNNN_*.sql`, tracked by `PRAGMA user_version`)
+
+> NOTE (E03): the shipped schema is `crates/cf-db/migrations/0001_init.sql` — source of truth over this sketch. It adds
+> `edit_batch` (undo labels/state), `playlist.deleted_at`, FTS5 sync triggers, FK indexes and CHECK constraints.
 ```sql
 CREATE TABLE track (
   id INTEGER PRIMARY KEY,
@@ -102,10 +107,25 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, value JSON);
 - Events (backend → UI): `job://progress {job_id, kind, done, total, message}`, `job://done`, `library://changed {track_ids[] | "all"}`, `watch://incoming {count}`.
 
 ## 4. Jobs (`cf-jobs`)
-- `JobManager` holds a `tokio` task per job, a `CancellationToken`, progress throttled to 10 Hz.
+- `JobManager` (`crates/cf-jobs`) runs each job on its own OS thread (jobs are blocking IO/CPU work), cancellation via
+  `JobCtx::checkpoint()`, progress throttled to 10 Hz, updates emitted as the typed event `job-updated` (`JobUpdated`).
 - Kinds: `import`, `scan_folder`, `analyze`, `find_dupes`, `smart_fix`, `sync_<app>`, `lookup_tags`, `file_ops`, `backup`.
 - Mutating jobs take a global `write_lock` (one at a time); read jobs run concurrently.
-- Every mutating job: auto-backup (SYS-01) → run → write `edit_log`/`file_ops_log` with one `batch_id` → emit `library://changed`.
+- Every mutating job: auto-backup (SYS-01, `BeforeWrite` hook; **a failed backup fails the job before it writes**) → run →
+  write `edit_log`/`file_ops_log` with one `batch_id` (`cf_db::history::Batch`) → emit `library://changed`.
+- Undo/redo: `Db::undo`/`redo` replay a batch's old/new values; a new batch discards the redo stack. Columns come only
+  from the closed `TrackField` enum. Replay **aborts with `conflict`** if a field no longer holds the value the batch
+  left (changed since by a rescan/import/sync) or the track is gone — never overwrites silently. Batches with
+  `file_ops_log` rows are not undoable until FILE-04. Undo/redo run under the global write lock
+  (`JobManager::try_exclusive`) and answer `busy` while a write job runs; a batch that was undone refuses more writes.
+- Jobs: a panicking hook/body ends the job as `failed` (`catch_unwind`); the writer connection survives a poisoned mutex
+  (its transaction rolled back on drop).
+- Auto-backups live in `backups/auto/`, named `<ms>-job<id>.db`; pruning only touches that pattern and never the
+  backup just written. Migrations of an existing library first write `<db>.pre-v<N>.bak`.
+- Foreign keys: data the user would miss (playlist membership, play history, file-op records, playlist subtrees) is
+  **not** cascade-deleted — deleting the parent fails until it is transferred (DD-04) or removed explicitly. Data
+  derived from a track (cues, grid, tags, app links) cascades.
+- Never nest `Db::read`/`Db::write` inside each other (small pool, non-reentrant writer).
 
 ## 5. Performance patterns
 - Import: `jwalk` parallel walk → filter by extension → rayon `par_chunks(256)` read tags (lofty, no audio decode) → bounded channel → single writer inserting 1k rows/transaction.

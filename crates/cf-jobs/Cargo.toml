@@ -6,5 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[dependencies]
+serde.workspace = true
+specta.workspace = true
+thiserror.workspace = true
+tracing = "0.1.44"
+
 [lints]
 workspace = true
