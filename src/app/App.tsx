@@ -10,7 +10,7 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
-import { useBackupNow, useSaveDiagnostics } from '../features/backups/api';
+import { BACKUPS_KEY, useBackupNow, useSaveDiagnostics } from '../features/backups/api';
 import { BackupsView } from '../features/backups/BackupsView';
 import { DuplicatesView } from '../features/duplicates/DuplicatesView';
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
@@ -44,7 +44,7 @@ import { SyncView } from '../features/sync/SyncView';
 import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
 import { toApiError } from '../lib/api';
 import { TRACK_COLORS } from '../lib/colors';
-import { formatCount, setDateStyle } from '../lib/format';
+import { formatCount, formatDateTime, setDateStyle } from '../lib/format';
 import { LANGUAGES } from '../lib/i18n';
 import { setKeyNotation } from '../lib/keys';
 import { effectiveKeys, loadLastView, saveLastView, useSettings } from '../lib/settings';
@@ -80,7 +80,6 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.dupeScan': 'dupes.scanDone',
   'jobs.mergeDuplicates': 'dupes.mergeDone',
   'jobs.syncImport': 'sync.import.done',
-  'jobs.restoreBackup': 'backups.restoreDone',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);
@@ -116,6 +115,7 @@ export function App() {
   const backupNow = useBackupNow();
   const saveDiagnostics = useSaveDiagnostics();
   const settings = useSettings();
+  const locale = i18n.resolvedLanguage ?? 'en';
   usePlayerEvents();
   useRelocateEvents();
 
@@ -145,6 +145,20 @@ export function App() {
             // The whole library was replaced: nothing cached is trustworthy.
             useUi.getState().bumpLibrary();
             void queryClient.invalidateQueries();
+            // The restore backed up the old library first: name that backup so the user can undo.
+            void queryClient
+              .fetchQuery({ queryKey: BACKUPS_KEY, queryFn: () => commands.backupsList(), staleTime: 0 })
+              .then(
+                (list) => list.find((b) => b.kind === 'beforeChange' && b.at !== null)?.at ?? null,
+                () => null,
+              )
+              .then((at) =>
+                setStatus(
+                  at === null
+                    ? t('backups.restoreDone')
+                    : t('backups.restoreDoneUndo', { date: formatDateTime(at, locale) }),
+                ),
+              );
           }
           if (job.label === 'jobs.fixApply') {
             // Counts are stale after a fix: rescan in the background.
@@ -167,7 +181,7 @@ export function App() {
         unlisten = fn;
       });
     return () => unlisten?.();
-  }, [queryClient, setError, setStatus, t]);
+  }, [queryClient, setError, setStatus, t, locale]);
 
   // F2 / "Edit track": open the inspector if needed and put the cursor in the first tag field.
   const focusedTrackId = selected.track?.id ?? null;
@@ -475,6 +489,41 @@ export function App() {
     () => baseActions.map((a) => ({ ...a, shortcut: effectiveKeys(a.id, a.shortcut, overrides ?? [])[0] })),
     [baseActions, overrides],
   );
+  // Stable catalog for the shortcut editor: every bindable action, without the ones that exist
+  // only while some context is active (sort, relocate review, playlist entries), unless the user
+  // already gave them a shortcut: those stay listed (and removable) even when absent right now.
+  const catalogActions = useMemo<PaletteAction[]>(() => {
+    const contextOnly = (id: string) =>
+      id.startsWith('sort-') ||
+      id === 'relocate-review' ||
+      id.startsWith('list-move-') ||
+      id === 'list-remove-entries';
+    const contextLabel: Record<string, string> = {
+      'sort-reverse': t('palette.actions.reverseSort'),
+      'relocate-review': t('palette.actions.relocateReview'),
+      'list-remove-entries': t('palette.actions.removeFromPlaylist'),
+      'list-move-up': t('palette.actions.moveEntriesUp'),
+      'list-move-down': t('palette.actions.moveEntriesDown'),
+      ...Object.fromEntries(
+        SORTABLE.map((column) => [
+          `sort-${column}`,
+          t('palette.actions.sortBy', { column: t(`columns.${COLUMN_LABEL[column]}`) }),
+        ]),
+      ),
+    };
+    const hasOverride = (id: string) => (overrides ?? []).some((o) => o.action === id);
+    const list = baseActions.filter((a) => !contextOnly(a.id) || hasOverride(a.id));
+    const missing = (overrides ?? [])
+      .filter((o) => !list.some((a) => a.id === o.action))
+      .map(
+        (o): PaletteAction => ({
+          id: o.action,
+          label: contextLabel[o.action] ?? o.action,
+          run: () => undefined,
+        }),
+      );
+    return [...list, ...missing];
+  }, [baseActions, overrides, t]);
   const bindings = useMemo<ShortcutBinding[]>(
     () => [
       { keys: 'mod+k', run: () => setPaletteOpen(true) },
@@ -487,7 +536,8 @@ export function App() {
           (keys): ShortcutBinding => ({
             keys,
             run: a.run,
-            skipTyping: onLibrary,
+            // Alt combos type characters (Option / AltGr): never steal them from a text field.
+            skipTyping: onLibrary || keys.split('+').includes('alt'),
             skipDialog: onLibrary || a.id === 'edit',
           }),
         );
@@ -566,7 +616,7 @@ export function App() {
           ) : view === 'backups' ? (
             <BackupsView />
           ) : view === 'settings' ? (
-            <SettingsView actions={baseActions} />
+            <SettingsView actions={catalogActions} />
           ) : (
             <ComingSoon />
           )}

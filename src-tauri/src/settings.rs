@@ -191,26 +191,34 @@ fn validate(input: &AppSettingsInput) -> Result<(), ApiError> {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn settings_get(state: State<'_, AppState>) -> AppSettings {
-    load(&state.db)
+pub(crate) async fn settings_get(state: State<'_, AppState>) -> Result<AppSettings, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || load(&db))
+        .await
+        .map_err(crate::commands::join_error)
 }
 
 /// Saves everything except the DJ-app folders, which are kept as they are.
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn settings_set(
+pub(crate) async fn settings_set(
     state: State<'_, AppState>,
     settings: AppSettingsInput,
 ) -> Result<AppSettings, ApiError> {
     validate(&settings)?;
-    let mut saved = load(&state.db);
-    saved.start_screen = settings.start_screen;
-    saved.date_format = settings.date_format;
-    saved.key_notation = settings.key_notation;
-    saved.mixing = settings.mixing;
-    saved.shortcuts = settings.shortcuts;
-    store(&state.db, &saved)?;
-    Ok(saved)
+    let db = std::sync::Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut saved = load(&db);
+        saved.start_screen = settings.start_screen;
+        saved.date_format = settings.date_format;
+        saved.key_notation = settings.key_notation;
+        saved.mixing = settings.mixing;
+        saved.shortcuts = settings.shortcuts;
+        store(&db, &saved)?;
+        Ok(saved)
+    })
+    .await
+    .map_err(crate::commands::join_error)?
 }
 
 /// UNC paths (`\\host\share`, `//host/share`): opening one can send NTLM credentials.
@@ -243,14 +251,19 @@ pub(crate) async fn settings_pick_app_path(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn settings_clear_app_path(
+pub(crate) async fn settings_clear_app_path(
     state: State<'_, AppState>,
     app: DjApp,
 ) -> Result<AppSettings, ApiError> {
-    let mut saved = load(&state.db);
-    saved.app_paths.retain(|p| p.app != app);
-    store(&state.db, &saved)?;
-    Ok(saved)
+    let db = std::sync::Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut saved = load(&db);
+        saved.app_paths.retain(|p| p.app != app);
+        store(&db, &saved)?;
+        Ok(saved)
+    })
+    .await
+    .map_err(crate::commands::join_error)?
 }
 
 /// Where a file dialog for `app` should start: the saved folder if it still exists. Never a UNC

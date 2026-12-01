@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Button, Input, Label, SearchField, TextField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
+import { useUi } from '../../app/store';
 import type { ShortcutOverride } from '../../bindings';
 import { effectiveKeys, RESERVED_KEYS } from '../../lib/settings';
 import { comboFromEvent, comboProblem, formatShortcut } from '../../lib/shortcuts';
@@ -31,6 +32,8 @@ export function ShortcutsSection({ actions, overrides, onChange }: Props) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<PaletteAction | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const setStatus = useUi((s) => s.setStatus);
   const overridden = new Set(overrides.map((o) => o.action));
   const needle = filter.trim().toLowerCase();
   const shown = needle ? actions.filter((a) => a.label.toLowerCase().includes(needle)) : actions;
@@ -50,7 +53,7 @@ export function ShortcutsSection({ actions, overrides, onChange }: Props) {
         >
           <Input placeholder={t('settings.shortcuts.filterPlaceholder')} className={field} />
         </SearchField>
-        <GuardButton className={btn} disabled={overrides.length === 0} onPress={() => void onChange([])}>
+        <GuardButton className={btn} disabled={overrides.length === 0} onPress={() => setConfirmReset(true)}>
           {t('settings.shortcuts.resetAll')}
         </GuardButton>
       </div>
@@ -68,10 +71,17 @@ export function ShortcutsSection({ actions, overrides, onChange }: Props) {
               <span className="min-w-0 flex-1">{a.label}</span>
               <span className="min-w-20 text-end">
                 {keys.length > 0 ? (
-                  keys.map((k) => (
-                    <kbd key={k} className="rounded border border-border-strong px-1 text-xs">
-                      {formatShortcut(k)}
-                    </kbd>
+                  keys.map((k, i) => (
+                    <Fragment key={k}>
+                      {i > 0 && (
+                        <span className="px-1 text-fg-muted text-xs">
+                          {t('settings.shortcuts.keySeparator')}
+                        </span>
+                      )}
+                      <kbd className="rounded border border-border-strong px-1 text-xs">
+                        {formatShortcut(k)}
+                      </kbd>
+                    </Fragment>
                   ))
                 ) : (
                   <span className="text-fg-muted text-xs">{t('settings.shortcuts.none')}</span>
@@ -105,6 +115,32 @@ export function ShortcutsSection({ actions, overrides, onChange }: Props) {
         })}
       </ul>
       {shown.length === 0 && <p className="text-fg-muted">{t('settings.shortcuts.noMatch')}</p>}
+      <Shell
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        alert
+        title={t('settings.shortcuts.resetAllTitle')}
+      >
+        <p>{t('settings.shortcuts.resetAllBody', { count: overrides.length })}</p>
+        <div className="flex justify-end gap-2">
+          <Button autoFocus className={btn} onPress={() => setConfirmReset(false)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            className={btn}
+            onPress={() => {
+              void onChange([]).then((ok) => {
+                if (ok) {
+                  setStatus(t('settings.shortcuts.resetAllDone'));
+                }
+              });
+              setConfirmReset(false);
+            }}
+          >
+            {t('settings.shortcuts.resetAllConfirm', { count: overrides.length })}
+          </Button>
+        </div>
+      </Shell>
       <Recorder
         key={editing?.id ?? ''}
         action={editing}

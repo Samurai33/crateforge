@@ -72,16 +72,46 @@ export function comboProblem(combo: string): 'grammar' | 'needsModifier' | null 
   return hasMod || free ? null : 'needsModifier';
 }
 
+const CODE_PUNCTUATION: Record<string, string> = {
+  Slash: '/',
+  Comma: ',',
+  Period: '.',
+  Semicolon: ';',
+  Quote: "'",
+  BracketLeft: '[',
+  BracketRight: ']',
+  Minus: '-',
+  Equal: '=',
+  Backquote: '`',
+  Backslash: '\\',
+};
+
+/**
+ * The key of a press by physical position (digits, letters, punctuation), so Option+letter on a
+ * Mac (`å`), Shift+/ (`?`) and non-US layouts resolve the same combo. Other keys use `e.key`.
+ */
+function keyOfEvent(e: KeyboardEvent): string {
+  const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+  if (digit?.[1]) {
+    return digit[1];
+  }
+  const letter = /^Key([A-Z])$/.exec(e.code);
+  if (letter?.[1]) {
+    return letter[1].toLowerCase();
+  }
+  const punct = CODE_PUNCTUATION[e.code];
+  if (punct) {
+    return punct;
+  }
+  return e.key === ' ' ? 'space' : e.key.toLowerCase();
+}
+
 /** Canonical combo for a key press (`mod+shift+z`); `null` for a lone modifier key. */
 export function comboFromEvent(e: KeyboardEvent): string | null {
   if (['Control', 'Meta', 'Alt', 'Shift', 'AltGraph'].includes(e.key)) {
     return null;
   }
-  const key = /^(Digit|Numpad)\d$/.test(e.code)
-    ? e.code.replace(/^(Digit|Numpad)/, '')
-    : e.key === ' '
-      ? 'space'
-      : e.key.toLowerCase();
+  const key = keyOfEvent(e);
   const mods = [isModKey(e) ? 'mod' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : ''].filter(Boolean);
   return [...mods, key].join('+');
 }
@@ -161,12 +191,8 @@ function matches(combo: string, e: KeyboardEvent): boolean {
   if (!parsed) {
     return false;
   }
-  // Digits by physical key: Alt+1 types "¡" on a Mac keyboard, Shift+1 types "!".
-  const pressed = /^\d$/.test(parsed.key)
-    ? e.code.replace(/^(Digit|Numpad)/, '')
-    : e.key === ' '
-      ? 'space'
-      : e.key.toLowerCase();
+  // Letters, digits and punctuation by physical key: Alt+1 types "¡" and Alt+A "å" on a Mac.
+  const pressed = keyOfEvent(e);
   return (
     isModKey(e) === parsed.mods.includes('mod') &&
     e.shiftKey === parsed.mods.includes('shift') &&

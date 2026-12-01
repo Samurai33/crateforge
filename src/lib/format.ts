@@ -84,8 +84,8 @@ export function formatAge(ms: number, now: number, locale: string): string {
 
 /** Bytes as KB / MB / GB, locale-formatted. */
 export function formatBytes(n: number, locale: string): string {
-  const f = (v: number, unit: string) =>
-    `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(v)} ${unit}`;
+  const f = (v: number, unit: 'kilobyte' | 'megabyte' | 'gigabyte') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: 1 }).format(v);
   const mb = n / (1024 * 1024);
-  return mb >= 1024 ? f(mb / 1024, 'GB') : mb >= 1 ? f(mb, 'MB') : f(n / 1024, 'KB');
+  return mb >= 1024 ? f(mb / 1024, 'gigabyte') : mb >= 1 ? f(mb, 'megabyte') : f(n / 1024, 'kilobyte');
 }

@@ -24,10 +24,7 @@ use serde::Serialize;
 use specta::Type;
 use tauri::State;
 
-use crate::{
-    commands::{db_error, join_error},
-    state::AppState,
-};
+use crate::{commands::join_error, state::AppState};
 
 /// Automatic backups (before-change + daily) always kept, newest first.
 const KEEP_NEWEST: usize = 20;
@@ -35,8 +32,12 @@ const KEEP_NEWEST: usize = 20;
 const KEEP_WEEKS: i64 = 13;
 const DAY_MS: i64 = 86_400_000;
 const WEEK_MS: i64 = 7 * DAY_MS;
-/// Zip-bomb guard: a restored backup may not decompress to more than this.
-const RESTORE_CAP: u64 = 4 * 1024 * 1024 * 1024;
+/// Zip-bomb guard: a restored backup may not decompress to more than
+/// `max(RESTORE_FLOOR, 4 x the current library)`, bounded by [`RESTORE_CEILING`].
+const RESTORE_FLOOR: u64 = 1024 * 1024 * 1024;
+const RESTORE_CEILING: u64 = 4 * 1024 * 1024 * 1024;
+/// Copy chunk while extracting; the job checks for cancellation every few chunks.
+const CHUNK: usize = 1024 * 1024;
 const ZSTD_LEVEL: i32 = 3;
 
 /// Why a backup exists; shown in the restore list.
@@ -282,6 +283,19 @@ fn prune(dir: &Path, policy: &PathPolicy, just_written: &str) {
     }
 }
 
+/// Removes `.part` leftovers of an interrupted backup or restore. Caller holds the write lock.
+fn remove_leftovers(dir: &Path, policy: &PathPolicy) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.filter_map(Result::ok) {
+        let leftover = e.path().extension().is_some_and(|x| x == "part");
+        if leftover && let Ok(g) = policy.check(e.path()) {
+            let _ = std::fs::remove_file(g.as_path());
+        }
+    }
+}
+
 /// On startup (SYS-01): removes leftovers of an interrupted backup or restore, then takes a
 /// `daily` backup if the newest backup is over 24 h old and the library has tracks. Runs on its
 /// own thread; skips quietly while a write job holds the lock (that job takes its own snapshot).
@@ -292,21 +306,18 @@ pub(crate) fn spawn_daily(db: std::sync::Arc<Db>, jobs: JobManager, dir: PathBuf
             let Ok(policy) = policy_for(&dir) else {
                 return;
             };
-            if let Ok(entries) = std::fs::read_dir(&dir) {
-                for e in entries.filter_map(Result::ok) {
-                    let leftover = e.path().extension().is_some_and(|x| x == "part");
-                    if leftover && let Ok(g) = policy.check(e.path()) {
-                        let _ = std::fs::remove_file(g.as_path());
-                    }
-                }
-            }
             if newest_ts(&dir).is_some_and(|t| now_ms() - t < DAY_MS) {
                 return;
             }
             if !db.has_tracks().unwrap_or(false) {
                 return;
             }
-            let done = jobs.try_exclusive(|| write_backup(&db, &dir, &policy, Tag::Daily));
+            // Under the write lock, so the `.part` cleanup can't delete the scratch file of a
+            // backup or restore that is running right now.
+            let done = jobs.try_exclusive(|| {
+                remove_leftovers(&dir, &policy);
+                write_backup(&db, &dir, &policy, Tag::Daily)
+            });
             if let Some(Err(e)) = done {
                 tracing::warn!(error = %format!("{e:#}"), "daily backup failed");
             }
@@ -353,33 +364,76 @@ fn resolve(dir: &Path, id: &str) -> Result<(cf_scan::GuardedPath, Parsed), ApiEr
     Ok((path, parsed))
 }
 
-/// Copies/decompresses the backup into a temp file in the backups folder (size-capped).
-fn extract(dir: &Path, src: &Path, compressed: bool) -> anyhow::Result<TempFile> {
-    let policy = policy_for(dir)?;
+/// The most a restored backup may expand to: 4 x the current library, within the floor/ceiling.
+fn restore_cap(db: &Db) -> u64 {
+    let bytes = db
+        .read(|c| {
+            let pages: i64 = c.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+            let size: i64 = c.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+            Ok(u64::try_from(pages.saturating_mul(size)).unwrap_or(0))
+        })
+        .unwrap_or(0);
+    bytes
+        .saturating_mul(4)
+        .clamp(RESTORE_FLOOR, RESTORE_CEILING)
+}
+
+/// Copies/decompresses the backup into a temp file in the backups folder (size-capped), checking
+/// for cancellation as it goes. The temp file is removed on every error path.
+fn extract(
+    ctx: &cf_jobs::JobCtx,
+    dir: &Path,
+    src: &Path,
+    compressed: bool,
+    cap: u64,
+) -> Result<TempFile, JobError> {
+    let invalid = |e: &dyn std::fmt::Display| {
+        tracing::info!(error = %e, "backup could not be read");
+        JobError::failed("errors.backup_invalid", e)
+    };
+    let policy = policy_for(dir).map_err(|e| invalid(&format!("{e:#}")))?;
     let target = policy
         .check_new(dir.join(temp_name("restore")))
-        .map_err(|e| anyhow::anyhow!("restore target refused: {e}"))?;
+        .map_err(|e| invalid(&e))?;
     let mut out = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(target.as_path())?;
+        .open(target.as_path())
+        .map_err(|e| invalid(&e))?;
     let temp = TempFile(target.as_path().to_path_buf());
-    let file = std::fs::File::open(src)?;
+    let mut file = std::fs::File::open(src).map_err(|e| invalid(&e))?;
+    if compressed {
+        // A frame that declares its size is refused before a byte is decompressed.
+        let mut head = [0_u8; 18];
+        let n = file.read(&mut head).map_err(|e| invalid(&e))?;
+        if let Ok(Some(declared)) = zstd::zstd_safe::get_frame_content_size(&head[..n])
+            && declared > cap
+        {
+            return Err(invalid(&"backup is larger than the restore limit"));
+        }
+        std::io::Seek::rewind(&mut file).map_err(|e| invalid(&e))?;
+    }
     let reader: Box<dyn std::io::Read> = if compressed {
-        Box::new(zstd::stream::read::Decoder::new(file)?)
+        Box::new(zstd::stream::read::Decoder::new(file).map_err(|e| invalid(&e))?)
     } else {
         Box::new(std::io::BufReader::new(file))
     };
-    let mut limited = reader.take(RESTORE_CAP + 1);
-    let mut w = std::io::BufWriter::new(&mut out);
-    let copied = std::io::copy(&mut limited, &mut w)?;
-    w.flush()?;
-    drop(w);
-    anyhow::ensure!(
-        copied <= RESTORE_CAP,
-        "backup is larger than the restore limit"
-    );
-    out.sync_all()?;
+    let mut limited = reader.take(cap + 1);
+    let mut buf = vec![0_u8; CHUNK];
+    let mut copied: u64 = 0;
+    loop {
+        ctx.checkpoint()?;
+        let n = limited.read(&mut buf).map_err(|e| invalid(&e))?;
+        if n == 0 {
+            break;
+        }
+        copied += n as u64;
+        if copied > cap {
+            return Err(invalid(&"backup is larger than the restore limit"));
+        }
+        out.write_all(&buf[..n]).map_err(|e| invalid(&e))?;
+    }
+    out.sync_all().map_err(|e| invalid(&e))?;
     Ok(temp)
 }
 
@@ -409,27 +463,14 @@ pub(crate) async fn backups_restore(
     id: String,
 ) -> Result<u32, ApiError> {
     let dir = state.backup_dir.clone();
-    let temp = tauri::async_runtime::spawn_blocking(move || {
-        let (path, parsed) = resolve(&dir, &id)?;
-        let temp = extract(&dir, path.as_path(), parsed.compressed).map_err(|e| {
-            tracing::info!(error = %format!("{e:#}"), "backup could not be read");
-            ApiError::new(ErrorCode::BackupInvalid, "The backup can't be read.")
-        })?;
-        match Db::validate_backup(temp.path()) {
-            Ok(_) => Ok(temp),
-            Err(cf_db::DbError::TooNew { .. }) => Err(ApiError::new(
-                ErrorCode::BackupTooNew,
-                "This backup was made by a newer version of CrateForge.",
-            )),
-            Err(cf_db::DbError::Corrupt) => Err(ApiError::new(
-                ErrorCode::BackupInvalid,
-                "The backup is damaged.",
-            )),
-            Err(e) => Err(db_error(e)),
-        }
+    // Only the name is checked here; reading, decompressing and validating the backup happens in
+    // the job, under the write lock, where it can be cancelled.
+    let (src, compressed) = tauri::async_runtime::spawn_blocking(move || {
+        resolve(&dir, &id).map(|(path, parsed)| (path.as_path().to_path_buf(), parsed.compressed))
     })
     .await
     .map_err(join_error)??;
+    let dir = state.backup_dir.clone();
     let db = std::sync::Arc::clone(&state.db);
     // Results computed from the library being replaced; the DJ-app sync state describes files
     // outside the library and stays.
@@ -442,8 +483,24 @@ pub(crate) async fn backups_restore(
             JobKind::Backup,
             JobMode::Write,
             "jobs.restoreBackup",
-            move |_ctx| {
-                // `temp` is removed when this closure ends, whether or not it ran.
+            move |ctx| {
+                let cap = restore_cap(&db);
+                // `temp` is removed when this closure ends, on every path.
+                let temp = extract(ctx, &dir, &src, compressed, cap)?;
+                match Db::validate_backup(temp.path()) {
+                    Ok(_) => {}
+                    Err(cf_db::DbError::TooNew { found, supported }) => {
+                        return Err(JobError::failed(
+                            "errors.backup_too_new",
+                            format!("schema {found} > {supported}"),
+                        ));
+                    }
+                    Err(cf_db::DbError::Corrupt) => {
+                        return Err(JobError::failed("errors.backup_invalid", "damaged backup"));
+                    }
+                    Err(other) => return Err(JobError::failed("errors.restore_failed", other)),
+                }
+                ctx.checkpoint()?;
                 db.restore_from(temp.path()).map_err(|e| match e {
                     cf_db::DbError::Cancelled => JobError::Cancelled,
                     other => JobError::failed("errors.restore_failed", other),

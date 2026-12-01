@@ -58,15 +58,20 @@ export function SettingsView({ actions }: { actions: PaletteAction[] }) {
   const s = settings.data;
 
   // "Keyboard shortcuts" from the palette / Help menu lands on that section.
+  // The sections render once the settings arrive: wait for the heading, then clear the request.
+  const loaded = s !== undefined;
   useEffect(() => {
-    if (section === null) {
+    if (section === null || !loaded) {
       return;
     }
     const heading = document.getElementById(`settings-${section}`);
-    heading?.scrollIntoView({ block: 'start' });
-    heading?.focus();
+    if (!heading) {
+      return;
+    }
+    heading.scrollIntoView({ block: 'start' });
+    heading.focus();
     useUi.setState({ settingsSection: null });
-  }, [section]);
+  }, [section, loaded]);
 
   const change = async (patch: Parameters<typeof save>[0]) => {
     setError(null);
@@ -155,7 +160,7 @@ export function SettingsView({ actions }: { actions: PaletteAction[] }) {
                 <Pick<LanguageCode>
                   label={t('settings.general.language')}
                   value={lang}
-                  options={LANGUAGES.map((l) => ({ id: l.code, label: l.label }))}
+                  options={LANGUAGES.map((l) => ({ id: l.code, label: l.label, lang: l.code }))}
                   onChange={(code) => void i18n.changeLanguage(code)}
                 />
               </div>

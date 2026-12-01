@@ -12,6 +12,9 @@ export function useBackups() {
   return useQuery({ queryKey: BACKUPS_KEY, queryFn: () => commands.backupsList() });
 }
 
+/** One manual backup at a time, across every trigger (button, palette, menu). */
+let backupRunning = false;
+
 /** "Back up now" (manual backup), shared by the Backups view and the palette / menu. */
 export function useBackupNow() {
   const { t } = useTranslation();
@@ -19,6 +22,11 @@ export function useBackupNow() {
   const setStatus = useUi((s) => s.setStatus);
   const setError = useUi((s) => s.setError);
   return useCallback(async (): Promise<BackupInfo | null> => {
+    if (backupRunning) {
+      return null;
+    }
+    backupRunning = true;
+    setStatus(t('backups.creating'));
     try {
       const made = await commands.backupsCreate();
       setStatus(t('backups.created'));
@@ -28,6 +36,8 @@ export function useBackupNow() {
     } catch (e) {
       setError(errorText(t, e));
       return null;
+    } finally {
+      backupRunning = false;
     }
   }, [queryClient, setError, setStatus, t]);
 }

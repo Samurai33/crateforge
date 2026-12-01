@@ -83,6 +83,12 @@ Sessions list (date, app, location, rating, notes); open session = playlist view
 
 ## SYS-01 Backups
 Rolling: before every mutating job + daily; keep last 20 + 1/week for 3 months. Restore UI (Time Machine list). Backup = SQLite `VACUUM INTO` + zstd.
+> NOTE (E11): files `<ms>-<job<id>|daily|manual>.db.zst` in `backups/auto/`; retention = newest 20 automatic +
+> newest per ISO week for 13 weeks; manual backups are never pruned. The daily backup runs at startup when the newest
+> backup is > 24 h old. Restore is a write job (so the current library is backed up first = undo): decompress with a
+> cap of max(1 GiB, 4 × library size) ≤ 4 GiB, open untrusted (`trusted_schema=OFF`, defensive), schema must equal
+> what our migrations build for that `user_version`, `integrity_check`, then SQLite online backup into the live DB and
+> migrate. The diagnostic bundle (SYS-10) keeps no folders or track file names (`<file>.mp3`), only counts of track lists.
 
 ## SYS-03 Local API (P1)
 `axum` on `127.0.0.1:<port>`, bearer token shown in settings. REST: `/tracks?q=`, `/tracks/:id`, `/playlists`, `/playlists/:id/tracks`, `PATCH /tracks/:id`, `/player/{play,pause,load}`. OpenAPI generated (`utoipa`).

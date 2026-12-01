@@ -36,6 +36,7 @@ export function BackupsView() {
   const [pending, setPending] = useState<Pending>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [submitting, setSubmitting] = useState<'restore' | 'delete' | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const now = Date.now();
   const busy = restoreJob !== null || creating;
@@ -69,8 +70,12 @@ export function BackupsView() {
     if (pending === null) {
       return;
     }
+    if (submitting !== null) {
+      return;
+    }
     const { kind, backup } = pending;
     setError(null);
+    setSubmitting(kind);
     try {
       if (kind === 'restore') {
         setRestoreJob(await commands.backupsRestore(backup.id));
@@ -85,6 +90,8 @@ export function BackupsView() {
     } catch (e) {
       setError(errorText(t, e));
       setPending(null);
+    } finally {
+      setSubmitting(null);
     }
   };
 
@@ -176,7 +183,8 @@ export function BackupsView() {
       </div>
       <Shell
         open={pending !== null}
-        onClose={() => setPending(null)}
+        onClose={() => submitting === null && setPending(null)}
+        alert
         title={pending?.kind === 'delete' ? t('backups.deleteTitle') : t('backups.restoreTitle')}
       >
         {pending && (
@@ -186,15 +194,27 @@ export function BackupsView() {
                 ? t('backups.deleteBody', { date: when(pending.backup) })
                 : t('backups.restoreBody', { date: when(pending.backup) })}
             </p>
+            <p role="status" className="text-fg-muted">
+              {submitting === 'restore'
+                ? t('backups.restoreStarting')
+                : submitting === 'delete'
+                  ? t('backups.deleting')
+                  : ''}
+            </p>
             <div className="flex justify-end gap-2">
-              <Button autoFocus className={btn} onPress={() => setPending(null)}>
+              <GuardButton
+                autoFocus
+                className={btn}
+                disabled={submitting !== null}
+                onPress={() => setPending(null)}
+              >
                 {t('common.cancel')}
-              </Button>
-              <Button className={danger} onPress={() => void confirm()}>
+              </GuardButton>
+              <GuardButton className={danger} disabled={submitting !== null} onPress={() => void confirm()}>
                 {pending.kind === 'delete'
                   ? t('backups.deleteConfirm', { date: when(pending.backup) })
                   : t('backups.restoreConfirm', { date: when(pending.backup) })}
-              </Button>
+              </GuardButton>
             </div>
           </>
         )}

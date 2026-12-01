@@ -103,7 +103,8 @@ impl Redactor {
     }
 
     fn redact(&self, text: &str) -> String {
-        let mut out = text.to_owned();
+        // Paths first: once the home folder became `~`, the folders below it would be kept.
+        let mut out = strip_paths(text);
         if let Some(home) = &self.home {
             // Both slash styles: logs and settings may hold either.
             for variant in [
@@ -117,7 +118,7 @@ impl Redactor {
         if let Some(user) = &self.user {
             out = replace_ci(&out, user, "<user>", true);
         }
-        strip_paths(&out)
+        out
     }
 
     fn value(&self, v: &mut Value) {
@@ -163,8 +164,10 @@ fn path_starts(c: &[char], i: usize) -> bool {
     let boundary = i == 0
         || matches!(
             c[i - 1],
-            ' ' | '\t' | '\n' | '"' | '\'' | '=' | '(' | '[' | ',' | '<'
-        );
+            ' ' | '\t' | '\n' | '"' | '\'' | '=' | '(' | '[' | '{' | ',' | '<'
+        )
+        // `key:/path` is a path, `https://x` is not.
+        || (c[i - 1] == ':' && c[i] == '/' && c.get(i + 1) != Some(&'/'));
     if !boundary {
         return false;
     }
@@ -172,13 +175,29 @@ fn path_starts(c: &[char], i: usize) -> bool {
     match c[i] {
         '/' => at(1).is_some_and(|n| n.is_alphanumeric() || matches!(n, '.' | '_' | '/')),
         '\\' => at(1) == Some('\\'),
+        '~' => matches!(at(1), Some('/' | '\\')),
         l if l.is_ascii_alphabetic() => at(1) == Some(':') && matches!(at(2), Some('\\' | '/')),
         _ => false,
     }
 }
 
-/// Keeps only the file name of every absolute path; the path runs to the next quote or the end of
-/// the line, so names with spaces don't leak their folders.
+/// `<file>.<ext>` (extension lowercased, at most 8 chars) or `<file>`.
+fn anon_name(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext))
+            if !stem.is_empty()
+                && !ext.is_empty()
+                && ext.len() <= 8
+                && ext.chars().all(|ch| ch.is_ascii_alphanumeric()) =>
+        {
+            format!("<file>.{}", ext.to_ascii_lowercase())
+        }
+        _ => "<file>".to_owned(),
+    }
+}
+
+/// Replaces every absolute path with `<file>.<ext>` (a file name is often "Artist - Title", so only
+/// the extension survives); the path runs to the next quote or the end of the line, so names with spaces don't leak their folders.
 fn strip_paths(text: &str) -> String {
     let c: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -194,7 +213,8 @@ fn strip_paths(text: &str) -> String {
                 .iter()
                 .rposition(|ch| matches!(ch, '/' | '\\'))
                 .map_or(0, |p| p + 1);
-            out.extend(&path[name_at..]);
+            let name: String = path[name_at..].iter().collect();
+            out.push_str(&anon_name(&name));
             i = end;
         } else {
             out.push(c[i]);
@@ -231,6 +251,24 @@ fn counts(db: &cf_db::Db) -> cf_db::Result<Value> {
     })
 }
 
+/// The last sync report without the track names of `remove_in_rekordbox` (only their count).
+fn last_report(app: &tauri::AppHandle) -> Value {
+    let mut v = serde_json::to_value(crate::sync::sync_last_report(app.state::<AppState>()))
+        .unwrap_or_default();
+    if let Some(o) = v.as_object_mut() {
+        let key = ["remove_in_rekordbox", "removeInRekordbox"]
+            .into_iter()
+            .find(|k| o.contains_key(*k));
+        if let Some(k) = key
+            && let Some(list) = o.remove(k)
+        {
+            let n = list.as_array().map_or(0, Vec::len);
+            o.insert("removeInRekordboxCount".into(), json!(n));
+        }
+    }
+    v
+}
+
 fn bundle(app: &tauri::AppHandle) -> Value {
     let state = app.state::<AppState>();
     let info = crate::commands::app_info();
@@ -256,7 +294,7 @@ fn bundle(app: &tauri::AppHandle) -> Value {
         .collect();
     let sync = json!({
         "source": crate::sync::sync_source(app.state::<AppState>()),
-        "lastReport": crate::sync::sync_last_report(app.state::<AppState>()),
+        "lastReport": last_report(app),
         "targets": crate::sync::sync_targets(&app.state::<AppState>()),
     });
     let mut doc = json!({
@@ -274,6 +312,8 @@ fn bundle(app: &tauri::AppHandle) -> Value {
 }
 
 /// Writes `doc` to a temp file next to `target`, then renames it into place.
+// No `fs_guard` here: `target` comes from the native save dialog, never from the webview, and
+// the regular-file check plus temp file + rename below keep the write safe.
 fn write_atomic(target: &Path, doc: &Value) -> Result<(), ApiError> {
     let fail = |e: &dyn std::fmt::Display| {
         tracing::warn!(error = %e, "diagnostics: could not save");
@@ -348,14 +388,18 @@ mod tests {
             home: Some("C:\\Users\\Dj Bob".into()),
             user: Some("Dj Bob".into()),
         };
-        assert_eq!(r.redact("open C:\\Users\\Dj Bob\\x"), "open ~\\x");
+        assert_eq!(r.redact("open C:\\Users\\Dj Bob\\x"), "open <file>");
         assert_eq!(
             r.redact("failed D:\\Music\\My Songs\\a.mp3"),
-            "failed a.mp3"
+            "failed <file>.mp3"
         );
         assert_eq!(
             r.redact("path=\"/mnt/data/b.flac\" ok"),
-            "path=\"b.flac\" ok"
+            "path=\"<file>.flac\" ok"
+        );
+        assert_eq!(
+            r.redact(r#"C:\Users\Dj Bob\Music\Artist\Album\Artist - Song.MP3" "~/Music/x.flac""#),
+            r#"<file>.mp3" "<file>.flac""#
         );
         assert_eq!(
             r.redact("and/or https://x.test 1/2"),

@@ -62,8 +62,20 @@ export function effectiveKeys(
   return hit ? hit.keys : fallback ? [fallback] : [];
 }
 
-/** Keys the app reserves (not rebindable, not assignable): palette, bar seek, dialog confirm. */
-export const RESERVED_KEYS = ['mod+k', 'arrowleft', 'arrowright', 'mod+enter'] as const;
+/** Keys the app reserves (not rebindable, not assignable): palette, bar seek, dialog confirm, OS editing. */
+export const RESERVED_KEYS = [
+  'mod+k',
+  'arrowleft',
+  'arrowright',
+  'mod+enter',
+  // Clipboard, select-all, quit and close-window belong to the OS and the focused field.
+  'mod+a',
+  'mod+c',
+  'mod+v',
+  'mod+x',
+  'mod+q',
+  'mod+w',
+] as const;
 
 const LAST_VIEW_KEY = 'cf.lastView';
 

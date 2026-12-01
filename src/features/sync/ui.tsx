@@ -37,12 +37,15 @@ export function Shell({
   onClose,
   title,
   wide,
+  alert,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   wide?: boolean;
+  /** A confirmation of a consequential action: announced as an alert dialog. */
+  alert?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -55,7 +58,7 @@ export function Shell({
       <Modal
         className={`max-h-full w-full overflow-y-auto rounded-lg border border-border-strong bg-surface-raised shadow-xl ${wide ? 'max-w-3xl' : 'max-w-xl'}`}
       >
-        <Dialog className="flex flex-col gap-3 p-4 outline-none">
+        <Dialog role={alert ? 'alertdialog' : 'dialog'} className="flex flex-col gap-3 p-4 outline-none">
           <Heading slot="title" className="font-semibold text-base">
             {title}
           </Heading>
@@ -188,6 +191,8 @@ export function Tick({
 export interface Opt<T extends string = string> {
   id: T;
   label: string;
+  /** Language of the label when it differs from the UI (a language's own name). */
+  lang?: string;
 }
 
 /** Labelled RAC Select over plain options. */
@@ -229,6 +234,7 @@ export function Pick<T extends string>({
               key={o.id}
               id={o.id}
               textValue={o.label}
+              {...(o.lang ? { lang: o.lang } : {})}
               className="cursor-default rounded px-2 py-1 outline-none data-[focused]:bg-selection data-[focused]:text-selection-fg"
             >
               {o.label}

@@ -604,7 +604,8 @@ pub(crate) fn sync_targets(state: &AppState) -> Vec<TargetInfo> {
         .collect()
 }
 
-/// A target the user picked: absent (a new Rekordbox XML) or a regular file (Serato: the `_Serato_` folder) — never a symlink.
+/// A target the user picked: absent (a new Rekordbox XML), a regular file, or (Serato) the
+/// `_Serato_` folder — never a symlink.
 fn target_info(app: DjApp, path: &Path) -> Result<TargetInfo, ApiError> {
     if app == DjApp::Serato {
         return serato_target_info(path);
