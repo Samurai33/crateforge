@@ -15,7 +15,9 @@ use specta::Type;
 
 use crate::{Db, DbError, Result};
 
-/// Track columns that edits, fixes and merges may change.
+/// Track columns that edits, fixes and merges may change. `Path` and `Missing` exist for the
+/// undo log of Relocate only: an IPC command that takes a `TrackField` from the webview must refuse
+/// them (paths never come from the UI; SECURITY.md §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TrackField {

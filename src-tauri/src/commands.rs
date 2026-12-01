@@ -293,10 +293,19 @@ fn start_waveform_job(
         return Ok(());
     }
     let guard = Running(running, id);
+    // Bounded: only the latest track's waveform matters; the previous job stops at its next
+    // packet, so skimming through tracks never piles up full-file decodes.
+    let mut current = state
+        .waveform_job
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(previous) = current.take() {
+        state.jobs.cancel(previous);
+    }
     let files = state.files();
     let cache = std::sync::Arc::clone(&state.cache);
     let app = app.clone();
-    state
+    let job = state
         .jobs
         .spawn(
             cf_jobs::JobKind::Analyze,
@@ -336,6 +345,7 @@ fn start_waveform_job(
             },
         )
         .map_err(|e| ApiError::internal(e.to_string()))?;
+    *current = Some(job);
     Ok(())
 }
 

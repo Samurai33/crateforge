@@ -52,13 +52,8 @@ pub(crate) fn library_check_missing(state: State<'_, AppState>) -> Result<u32, A
 }
 
 pub(crate) fn start_check(state: &AppState) -> Result<u32, ApiError> {
-    state.refresh_roots();
     let db = Arc::clone(&state.db);
-    let policy = state
-        .roots
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
+    let roots = Arc::clone(&state.roots);
     let rules = state
         .remaps
         .read()
@@ -71,6 +66,11 @@ pub(crate) fn start_check(state: &AppState) -> Result<u32, ApiError> {
             JobMode::Write,
             "jobs.checkMissing",
             move |ctx| {
+                crate::state::refresh_roots(&db, &roots);
+                let policy = roots
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
                 let tracks = db
                     .track_paths(false)
                     .map_err(|e| JobError::failed("errors.internal", e))?;

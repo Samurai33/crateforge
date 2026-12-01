@@ -24,6 +24,8 @@ pub(crate) struct AppState {
     pub(crate) cache: Arc<crate::cache::Cache>,
     /// Tracks whose overview waveform is being computed (one job per track at a time).
     pub(crate) waveforms_running: Arc<std::sync::Mutex<std::collections::HashSet<i64>>>,
+    /// The latest waveform job; starting another cancels it.
+    pub(crate) waveform_job: std::sync::Mutex<Option<u32>>,
     /// Drive remap rules (LIB-14), persisted in `setting`; applied whenever a stored path is opened.
     pub(crate) remaps: Arc<std::sync::RwLock<Vec<RemapRule>>>,
     /// The last Relocate scan's proposals, until applied or replaced (LIB-08). Kept here so the
@@ -74,6 +76,7 @@ impl AppState {
             player,
             cache,
             waveforms_running: Arc::default(),
+            waveform_job: std::sync::Mutex::default(),
             remaps,
             relocate_plan: Arc::default(),
         })
@@ -155,17 +158,6 @@ impl AppState {
         save_setting(&self.db, ROOTS_KEY, &list)
     }
 
-    /// Re-approves saved roots that became available since startup (a drive was plugged in).
-    pub(crate) fn refresh_roots(&self) {
-        let mut roots = self
-            .roots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for root in saved_list::<String>(&self.db, ROOTS_KEY) {
-            let _ = roots.add_root(cf_scan::walk::strip_verbatim(&root).as_ref());
-        }
-    }
-
     /// Replaces the drive remap rules and persists them.
     pub(crate) fn set_remaps(&self, rules: Vec<RemapRule>) -> anyhow::Result<()> {
         let pairs: Vec<(&str, &str)> = rules
@@ -207,6 +199,20 @@ fn save_setting(db: &Db, key: &str, value: &impl serde::Serialize) -> anyhow::Re
         Ok(())
     })?;
     Ok(())
+}
+
+/// Re-approves saved roots that became available since startup (a drive was plugged in). Resolving
+/// them can wait on a sleeping disk or an offline share, so call it from a job thread: the lock is
+/// held only for the in-memory merge.
+pub(crate) fn refresh_roots(db: &Db, roots: &std::sync::Mutex<PathPolicy>) {
+    let mut found = PathPolicy::new();
+    for root in saved_list::<String>(db, ROOTS_KEY) {
+        let _ = found.add_root(cf_scan::walk::strip_verbatim(&root).as_ref());
+    }
+    roots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .merge(&found);
 }
 
 /// Saved remap rules; malformed entries are dropped.

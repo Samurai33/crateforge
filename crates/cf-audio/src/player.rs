@@ -36,6 +36,8 @@ const TICK: Duration = Duration::from_millis(30);
 const BUFFER_SECS: f64 = 0.5;
 /// Resampler block (frames in).
 const RESAMPLE_CHUNK: usize = 1024;
+/// Packets decoded (or skipped) per engine-loop turn before commands are checked again.
+const MAX_DECODES_PER_FILL: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -316,10 +318,16 @@ impl Engine {
             self.fail(key);
             return;
         }
-        let source = match Source::open(file, extension) {
-            Ok(s) => s,
-            Err(e) => {
+        // Probing parses hostile headers: a panic there must not take the engine thread down.
+        let source = match guarded(|| Source::open(file, extension)) {
+            Some(Ok(s)) => s,
+            Some(Err(e)) => {
                 tracing::info!(error = %e, "cannot play file");
+                self.fail("player.errors.unsupported");
+                return;
+            }
+            None => {
+                tracing::warn!("decoder panicked while opening a file");
                 self.fail("player.errors.unsupported");
                 return;
             }
@@ -444,12 +452,13 @@ impl Engine {
         }
     }
 
-    /// Decodes until the ring buffer is full (or the file ends).
+    /// Decodes until the ring buffer is full (or the file ends). Bounded per call, so commands
+    /// (stop, seek, load) are handled between bursts even for a file full of undecodable packets.
     fn fill(&mut self) {
         let (Some(session), Some(out)) = (&mut self.session, &mut self.output) else {
             return;
         };
-        loop {
+        for _ in 0..MAX_DECODES_PER_FILL {
             push_ready(&mut session.out, &mut out.producer, out.channels);
             if !session.out.is_empty() || session.eof {
                 return;
@@ -532,13 +541,17 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Option<T> {
 fn decode_some(session: &mut Session, device_channels: usize) -> bool {
     let src_ch = session.source.channels;
     session.scratch.clear();
-    let ended = loop {
+    let mut ended = false;
+    for _ in 0..MAX_DECODES_PER_FILL {
         match session.source.next(&mut session.scratch) {
-            Next::Audio => break false,
+            Next::Audio => break,
             Next::Skip => {}
-            Next::End => break true,
+            Next::End => {
+                ended = true;
+                break;
+            }
         }
-    };
+    }
     if session.skip > 0 {
         let frames = session.scratch.len() / src_ch;
         let drop = session.skip.min(frames);
