@@ -4,6 +4,7 @@
 pub mod color;
 pub mod error;
 pub mod key;
+pub mod snapshot;
 pub mod time;
 
 pub use error::{ApiError, ErrorCode};

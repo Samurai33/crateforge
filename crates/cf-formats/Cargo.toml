@@ -6,5 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[dependencies]
+# All three are already in the tree via Tauri (no new packages): quick-xml for Rekordbox XML and
+# Traktor NML (event reader: no DTD/entity expansion, SECURITY.md §3), plist for Apple Music XML,
+# percent-encoding for Rekordbox `file://localhost/` locations.
+cf-core.workspace = true
+percent-encoding = "2.3.2"
+plist = "1.10.5"
+quick-xml = "0.42.0"
+thiserror.workspace = true
+
 [lints]
 workspace = true
