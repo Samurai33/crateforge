@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Plus, ScanSearch, X } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -38,6 +38,8 @@ export function ScanPanel({
   onChange,
   onScan,
   scanning,
+  scanRef,
+  onCancel,
   progress,
   onQuickFixes,
 }: {
@@ -45,6 +47,8 @@ export function ScanPanel({
   onChange: (form: ScanForm) => void;
   onScan: () => void;
   scanning: boolean;
+  scanRef: RefObject<HTMLButtonElement | null>;
+  onCancel: () => void;
   progress: string;
   onQuickFixes: () => void;
 }) {
@@ -58,7 +62,6 @@ export function ScanPanel({
       </summary>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3 pt-2">
         <Select
-          aria-label={t('dupes.scan.kind')}
           selectedKey={form.kind}
           onSelectionChange={(k) => {
             const kind = String(k) as ScanKind;
@@ -66,9 +69,7 @@ export function ScanPanel({
           }}
           className="flex flex-col gap-1"
         >
-          <span aria-hidden="true" className="font-semibold">
-            {t('dupes.scan.kind')}
-          </span>
+          <Label className="font-semibold">{t('dupes.scan.kind')}</Label>
           <Button className="flex min-h-8 min-w-48 items-center justify-between gap-1 rounded-md border border-border-strong bg-bg px-2 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus">
             <SelectValue className="truncate" />
             <ChevronDown aria-hidden="true" size={14} className="shrink-0" />
@@ -88,7 +89,7 @@ export function ScanPanel({
             <NumberField
               value={form.threshold}
               onChange={(v) => set({ threshold: Number.isNaN(v) ? defaultThreshold(form.kind) : v })}
-              minValue={1}
+              minValue={50}
               maxValue={100}
               className="flex flex-col gap-1"
             >
@@ -115,10 +116,15 @@ export function ScanPanel({
             </div>
           </>
         )}
-        <Button className={primary} onPress={onScan}>
+        <Button ref={scanRef} className={primary} onPress={onScan}>
           <ScanSearch aria-hidden="true" size={14} />
           {scanning ? t('dupes.scan.scanning') : t('dupes.scan.start')}
         </Button>
+        {scanning && (
+          <Button className={btn} onPress={onCancel}>
+            {t('dupes.scan.cancel')}
+          </Button>
+        )}
         <Button className={btn} onPress={onQuickFixes}>
           {t('dupes.scan.openFixes')}
         </Button>
@@ -134,14 +140,11 @@ export function ScanPanel({
       </p>
       {form.kind === 'tags' && (
         <CheckboxGroup
-          aria-label={t('dupes.scan.tagFields')}
           value={form.tags}
           onChange={(v) => set({ tags: v as EditField[] })}
           className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2"
         >
-          <span aria-hidden="true" className="font-semibold">
-            {t('dupes.scan.tagFields')}
-          </span>
+          <Label className="font-semibold">{t('dupes.scan.tagFields')}</Label>
           {TAG_FIELDS.map((f) => (
             <Checkbox key={f} value={f} className="group flex items-center gap-2">
               <span className={box}>

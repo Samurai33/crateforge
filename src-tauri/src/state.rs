@@ -145,6 +145,11 @@ impl TrackFiles {
                 tracing::info!(error = %e, "track file not available");
                 ApiError::new(ErrorCode::NotFound, "The file is missing.")
             })?;
+        // Only regular files: opening a FIFO or device would block a worker forever.
+        let regular = std::fs::metadata(guarded.as_path()).is_ok_and(|m| m.file_type().is_file());
+        if !regular {
+            return Err(ApiError::new(ErrorCode::NotFound, "The file is missing."));
+        }
         let file = std::fs::File::open(guarded.as_path()).map_err(|e| {
             tracing::info!(error = %e, "track file could not be opened");
             ApiError::new(ErrorCode::NotFound, "The file is missing.")

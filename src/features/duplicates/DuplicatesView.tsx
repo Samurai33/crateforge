@@ -104,6 +104,9 @@ export function DuplicatesView() {
   const [criteria, setCriteria] = useState<Criterion[]>(loadCriteria);
   const [scanning, setScanning] = useState(false);
   const [progress, setProgress] = useState('');
+  const [scanJob, setScanJob] = useState<number | null>(null);
+  const lastBucket = useRef(-1);
+  const scanBtnRef = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState('');
   const [dupesOnly, setDupesOnly] = useState(false);
   const [delta, setDelta] = useState(false);
@@ -140,11 +143,21 @@ export function DuplicatesView() {
         }
         const running = job.state === 'queued' || job.state === 'running';
         setScanning(running);
-        setProgress(
-          running && job.total > 0
-            ? t('dupes.scan.progress', { done: fmt(job.done), total: fmt(job.total) })
-            : '',
-        );
+        setScanJob(running ? job.id : null);
+        if (!running) {
+          lastBucket.current = -1;
+          setProgress('');
+          if (job.state === 'cancelled') {
+            useUi.getState().setStatus(t('dupes.scan.cancelled'));
+          }
+        } else if (job.total > 0) {
+          // The progress text sits in a live region: update it every ~10 % only.
+          const bucket = Math.floor((job.done / job.total) * 10);
+          if (bucket !== lastBucket.current) {
+            lastBucket.current = bucket;
+            setProgress(t('dupes.scan.progress', { done: fmt(job.done), total: fmt(job.total) }));
+          }
+        }
       })
       .then((fn) => {
         unlisten = fn;
@@ -202,10 +215,24 @@ export function DuplicatesView() {
     }
     setScanning(true);
     setStatus(t('dupes.scan.started'));
-    commands.dupesScan(toOptions(form)).catch((e: unknown) => {
+    commands.dupesScan(toOptions(form)).then(setScanJob, (e: unknown) => {
       setScanning(false);
       report(e);
     });
+  };
+
+  const cancelScan = () => {
+    if (scanJob !== null) {
+      void commands.jobCancel(scanJob);
+    }
+    requestAnimationFrame(() => scanBtnRef.current?.focus());
+  };
+
+  const clearIgnores = () => {
+    commands.dupesClearIgnores().then((n) => {
+      setStatus(t('dupes.ignoresCleared', { count: n, formatted: fmt(n) }));
+      void queryClient.invalidateQueries({ queryKey: ['dupes'] });
+    }, report);
   };
 
   const makeKeeper = () => {
@@ -217,7 +244,13 @@ export function DuplicatesView() {
     }
     setOverrides(next);
     setTicked(new Set());
-    setStatus(t('dupes.keeperChanged', { count: selectedRows.length, formatted: fmt(selectedRows.length) }));
+    setStatus(
+      t('dupes.keeperChanged', {
+        count: selectedRows.length,
+        formatted: fmt(selectedRows.length),
+        files: selectedRows.map((r) => baseName(r.member.facts.path)).join(', '),
+      }),
+    );
     focusFilter();
   };
 
@@ -231,6 +264,9 @@ export function DuplicatesView() {
       focusFilter();
     }, report);
   };
+
+  const oneMarkPerGroup =
+    selectedRows.length > 0 && new Set(selectedRows.map((r) => r.group)).size === selectedRows.length;
 
   const mergeGroups = useMemo(() => {
     const byGroup = new Map<number, [number, number[]]>();
@@ -310,11 +346,34 @@ export function DuplicatesView() {
     });
     return [
       {
+        id: 'mark',
+        header: t('dupes.col.mark'),
+        width: 56,
+        cell: (r) =>
+          r.markable ? (
+            r.id !== null && ticked.has(r.id) ? (
+              <span className="flex items-center">
+                <Check aria-hidden="true" size={14} />
+                <span className="sr-only">{t('dupes.marked')}</span>
+              </span>
+            ) : (
+              <span className="sr-only">{t('dupes.notMarked')}</span>
+            )
+          ) : (
+            <span className="flex items-center">
+              <Lock aria-hidden="true" size={14} />
+              <span className="sr-only">{t('dupes.locked')}</span>
+            </span>
+          ),
+      },
+      {
         id: 'group',
         header: t('dupes.col.group'),
         width: 64,
         cell: (r) => (
-          <span className={r.isKeeper ? 'font-semibold' : undefined}>{`#${fmt(r.group + 1)}`}</span>
+          <span className={r.isKeeper ? 'font-semibold' : undefined}>
+            {t('dupes.groupNumber', { n: fmt(r.group + 1) })}
+          </span>
         ),
       },
       {
@@ -334,7 +393,11 @@ export function DuplicatesView() {
                 {t('dupes.reference')}
               </span>
             ) : null}
-            {!r.isKeeper && <span>{`${fmt(Math.round(r.member.score))}%`}</span>}
+            {!r.isKeeper && (
+              <span>
+                {new Intl.NumberFormat(locale, { style: 'percent' }).format(Math.round(r.member.score) / 100)}
+              </span>
+            )}
           </span>
         ),
       },
@@ -378,7 +441,7 @@ export function DuplicatesView() {
         cell: (r) => formatDate(r.member.facts.dateAdded, locale),
       },
     ];
-  }, [t, fmt, locale, delta]);
+  }, [t, fmt, locale, delta, ticked]);
 
   const getRow = useCallback((i: number) => rows[i], [rows]);
   const noop = useCallback(() => {}, []);
@@ -407,6 +470,8 @@ export function DuplicatesView() {
         onChange={updateForm}
         onScan={scan}
         scanning={scanning}
+        scanRef={scanBtnRef}
+        onCancel={cancelScan}
         progress={progress}
         onQuickFixes={() => useUi.getState().setView('quickFixes')}
       />
@@ -439,7 +504,7 @@ export function DuplicatesView() {
         <Button className={btn} isDisabled={rows.length === 0} onPress={() => setTicked(new Set())}>
           {t('dupes.markNone')}
         </Button>
-        <Button className={btn} isDisabled={selectedRows.length === 0} onPress={makeKeeper}>
+        <Button className={btn} isDisabled={!oneMarkPerGroup} onPress={makeKeeper}>
           <Crown aria-hidden="true" size={14} />
           {t('dupes.makeKeeper')}
         </Button>
@@ -447,7 +512,13 @@ export function DuplicatesView() {
           <EyeOff aria-hidden="true" size={14} />
           {t('dupes.ignore')}
         </Button>
+        <Button className={btn} onPress={clearIgnores}>
+          {t('dupes.clearIgnores')}
+        </Button>
       </div>
+      {selectedRows.length > 0 && !oneMarkPerGroup && (
+        <p className="px-3 pb-1 text-fg-muted text-xs">{t('dupes.oneKeeperPerGroup')}</p>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 pb-2">
         <Tick selected={copyCues} onChange={setCopyCues}>
           {t('dupes.copyCues')}
@@ -494,6 +565,9 @@ export function DuplicatesView() {
           columns={columns}
           getRow={getRow}
           onRangeChange={noop}
+          selectionMode="toggle"
+          isRowDisabled={(r) => !r.markable}
+          onDisabledPress={() => setStatus(t('dupes.cannotMark'))}
           selection={selection}
           onSelectionChange={onSelectionChange}
           loadingLabel={t('app.loading')}

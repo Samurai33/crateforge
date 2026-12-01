@@ -13,7 +13,10 @@ use cf_db::{
     dupes::{DupeRow, FactsRow, Hash, MergeOptions},
     edit::{EditField, MAX_EDIT_TRACKS},
 };
-use cf_dedupe::{Criterion, Facts, Group, Item, MatchOptions, ScanKind, exact_groups, match_items};
+use cf_dedupe::{
+    Criterion, Facts, Group, Item, MIN_THRESHOLD, MatchError, MatchOptions, ScanKind, exact_groups,
+    match_items,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
@@ -142,32 +145,46 @@ fn stem(path: &str) -> String {
 /// `(partial, full)` hashes of one file.
 type HashPair = (Option<Hash>, Option<Hash>);
 
-/// Hashes for an exact scan: cached ones from the row, missing ones computed (and saved after).
-struct Hasher {
-    files: TrackFiles,
-    cached: HashMap<i64, (Option<Hash>, Option<Hash>, u64)>,
-    computed: Mutex<HashMap<i64, HashPair>>,
+/// What the scan saw for one file: cached hashes, size and mtime (the cache is only saved for
+/// the file it was computed from).
+#[derive(Clone, Copy)]
+struct Seen {
+    partial: Option<Hash>,
+    full: Option<Hash>,
+    size: u64,
+    mtime: Option<i64>,
 }
 
-impl Hasher {
+/// Hashes for an exact scan: cached ones from the row, missing ones computed (and saved after).
+struct Hasher<'a> {
+    files: TrackFiles,
+    seen: HashMap<i64, Seen>,
+    computed: Mutex<HashMap<i64, HashPair>>,
+    cancelled: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl Hasher<'_> {
     fn get(&self, id: i64, full: bool) -> Option<Hash> {
-        let (cp, cf, size) = self.cached.get(&id).copied()?;
-        let have = if full { cf } else { cp };
+        if (self.cancelled)() {
+            return None;
+        }
+        let seen = self.seen.get(&id).copied()?;
+        let have = if full { seen.full } else { seen.partial };
         if have.is_some() {
             return have;
         }
-        let mut done = self.computed.lock().unwrap_or_else(PoisonError::into_inner);
-        let entry = done.entry(id).or_insert((None, None));
-        let slot = if full { entry.1 } else { entry.0 };
-        if slot.is_some() {
-            return slot;
+        {
+            let done = self.computed.lock().unwrap_or_else(PoisonError::into_inner);
+            let slot = done.get(&id).and_then(|e| if full { e.1 } else { e.0 });
+            if slot.is_some() {
+                return slot;
+            }
         }
-        drop(done);
         let (mut file, _) = self.files.open(id).ok()?;
         let hash = if full {
-            cf_scan::hash::full_hash(&mut file).ok()?
+            cf_scan::hash::full_hash(&mut file, self.cancelled).ok()??
         } else {
-            cf_scan::hash::partial_hash(&mut file, size).ok()?
+            cf_scan::hash::partial_hash(&mut file, seen.size).ok()?
         };
         let mut done = self.computed.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = done.entry(id).or_insert((None, None));
@@ -178,6 +195,74 @@ impl Hasher {
         }
         Some(hash)
     }
+}
+
+fn match_error(e: MatchError) -> cf_jobs::JobError {
+    match e {
+        MatchError::Cancelled => cf_jobs::JobError::Cancelled,
+        MatchError::TooManyMatches => cf_jobs::JobError::failed("errors.dupes_too_many", e),
+        MatchError::ThresholdTooLow => cf_jobs::JobError::failed("errors.invalid_input", e),
+    }
+}
+
+/// Exact-file scan: size → partial hash → full hash; newly computed hashes go to the cache.
+fn exact_scan(
+    db: &cf_db::Db,
+    files: &TrackFiles,
+    rows: &[DupeRow],
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<Group>, cf_jobs::JobError> {
+    let items: Vec<(i64, u64)> = rows
+        .iter()
+        .filter(|r| !r.missing)
+        .filter_map(|r| Some((r.id, u64::try_from(r.file_size?).ok()?)))
+        .collect();
+    let hasher = Hasher {
+        files: files.clone(),
+        seen: rows
+            .iter()
+            .filter_map(|r| {
+                Some((
+                    r.id,
+                    Seen {
+                        partial: r.hash_partial,
+                        full: r.file_hash,
+                        size: u64::try_from(r.file_size?).ok()?,
+                        mtime: r.file_mtime,
+                    },
+                ))
+            })
+            .collect(),
+        computed: Mutex::default(),
+        cancelled,
+    };
+    let groups = exact_groups(
+        &items,
+        &|id| hasher.get(id, false),
+        &|id| hasher.get(id, true),
+        cancelled,
+    );
+    let fresh: Vec<_> = {
+        let computed = hasher
+            .computed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        computed
+            .iter()
+            .filter_map(|(id, (p, f))| {
+                let seen = hasher.seen.get(id)?;
+                Some((*id, i64::try_from(seen.size).ok(), seen.mtime, *p, *f))
+            })
+            .collect()
+    };
+    // Hashes computed before a cancel are still right: keep them.
+    if !fresh.is_empty() {
+        // A cache: failing to save it doesn't fail the scan.
+        if let Err(e) = db.set_hashes(&fresh) {
+            tracing::warn!(error = %e, "failed to cache file hashes");
+        }
+    }
+    groups.map_err(match_error)
 }
 
 /// Runs a scan (in a read job). Returns the groups found.
@@ -198,47 +283,7 @@ fn run_scan(
     ctx.checkpoint()?;
     let cancelled = || ctx.checkpoint().is_err();
     let groups = match opts.kind {
-        ScanKind::Exact => {
-            let items: Vec<(i64, u64)> = rows
-                .iter()
-                .filter(|r| !r.missing)
-                .filter_map(|r| Some((r.id, u64::try_from(r.file_size?).ok()?)))
-                .collect();
-            let hasher = Hasher {
-                files: files.clone(),
-                cached: rows
-                    .iter()
-                    .filter_map(|r| {
-                        Some((
-                            r.id,
-                            (
-                                r.hash_partial,
-                                r.file_hash,
-                                u64::try_from(r.file_size?).ok()?,
-                            ),
-                        ))
-                    })
-                    .collect(),
-                computed: Mutex::default(),
-            };
-            let groups = exact_groups(&items, &|id| hasher.get(id, false), &|id| {
-                hasher.get(id, true)
-            });
-            let fresh: Vec<(i64, Option<Hash>, Option<Hash>)> = hasher
-                .computed
-                .into_inner()
-                .unwrap_or_else(PoisonError::into_inner)
-                .into_iter()
-                .map(|(id, (p, f))| (id, p, f))
-                .collect();
-            if !fresh.is_empty() {
-                // A cache: failing to save it doesn't fail the scan.
-                if let Err(e) = db.set_hashes(&fresh) {
-                    tracing::warn!(error = %e, "failed to cache file hashes");
-                }
-            }
-            groups
-        }
+        ScanKind::Exact => exact_scan(db, files, &rows, &cancelled)?,
         kind => {
             let fields: Vec<EditField> = if opts.tags.is_empty() {
                 vec![EditField::Artist, EditField::Title, EditField::Remixer]
@@ -257,8 +302,7 @@ fn run_scan(
                     duration_ms: r.duration_ms,
                 })
                 .collect();
-            match_items(kind, &items, &opts.matching, &cancelled)
-                .map_err(|_| cf_jobs::JobError::Cancelled)?
+            match_items(kind, &items, &opts.matching, &cancelled).map_err(match_error)?
         }
     };
     ctx.checkpoint()?;
@@ -290,7 +334,7 @@ pub(crate) fn dupes_scan(
     state: State<'_, AppState>,
     options: DupeScanOptions,
 ) -> Result<u32, ApiError> {
-    if !(1..=100).contains(&options.matching.threshold)
+    if !(MIN_THRESHOLD..=100).contains(&options.matching.threshold)
         || options.tags.len() > TAG_FIELDS.len()
         || options.tags.iter().any(|f| !TAG_FIELDS.contains(f))
     {
@@ -367,7 +411,18 @@ pub(crate) async fn dupes_results(
             )
         };
         let total = u32::try_from(groups.len()).unwrap_or(u32::MAX);
-        let groups: Vec<Group> = groups.into_iter().take(MAX_GROUPS).collect();
+        // At most MAX_GROUPS groups and MAX_EDIT_TRACKS tracks (facts are read in one query).
+        let mut budget = MAX_EDIT_TRACKS;
+        let groups: Vec<Group> = groups
+            .into_iter()
+            .take(MAX_GROUPS)
+            .take_while(|g| {
+                let n = 1 + g.members.len();
+                let fits = n <= budget;
+                budget = budget.saturating_sub(n);
+                fits
+            })
+            .collect();
         #[allow(clippy::cast_possible_truncation)]
         let ids: Vec<i64> = groups
             .iter()
@@ -458,6 +513,27 @@ pub(crate) fn dupes_merge(
             cf_jobs::JobMode::Write,
             "jobs.mergeDuplicates",
             move |ctx| {
+                // Reference folders are never merged away (DD-06), whatever the webview sent.
+                let reference = cell
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .reference_folders
+                    .clone();
+                if !reference.is_empty() {
+                    let dupes: Vec<i64> =
+                        parsed.iter().flat_map(|(_, d)| d.iter().copied()).collect();
+                    let protected = db
+                        .tracks_under(&dupes, &reference)
+                        .map_err(|e| cf_jobs::JobError::failed("errors.internal", e))?;
+                    if !protected.is_empty() {
+                        return Err(cf_jobs::JobError::failed(
+                            "errors.dupes_reference",
+                            cf_db::DbError::Invalid(
+                                "a reference-folder track can't be merged away",
+                            ),
+                        ));
+                    }
+                }
                 let report = db
                     .merge_duplicates(&parsed, &options, now_ms(), &|| ctx.checkpoint().is_err())
                     .map_err(|e| match e {
@@ -535,7 +611,7 @@ pub(crate) async fn dupes_ignore(
 pub(crate) async fn dupes_clear_ignores(state: State<'_, AppState>) -> Result<u32, ApiError> {
     exclusive(&state, cf_db::Db::clear_dupe_ignores)
         .await
-        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+        .map(|pairs| u32::try_from(pairs.len()).unwrap_or(u32::MAX))
 }
 
 /// Archives (or brings back) tracks: hidden from lists without deleting anything (LIB-16).

@@ -1,17 +1,23 @@
 //! Candidate generation (inverted index), pair scoring and dupeGuru-style grouping.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use rayon::prelude::*;
 
 use crate::words::{Dict, score_ids, tokenize};
-use crate::{Cancelled, Group, MatchOptions, Member, ScanKind};
+use crate::{Group, MIN_THRESHOLD, MatchError, MatchOptions, Member, ScanKind};
 
 /// Words appearing in more than this share of items are skipped for candidate generation...
 const STOPWORD_DF_DIVISOR: usize = 50; // 2 %
 /// ...but only on corpora at least this big.
 const STOPWORD_MIN_CORPUS: usize = 200;
 const POLL_EVERY: usize = 64;
+/// Cancellation poll interval inside one item's candidate loop.
+const POLL_COMPARISONS: u32 = 4096;
+/// Best matches kept per item.
+const MAX_MATCHES_PER_ITEM: usize = 200;
+/// Total matches kept across the corpus before the scan gives up.
+const MAX_TOTAL_EDGES: usize = 2_000_000;
 
 /// One thing to compare. `fields` meaning depends on [`ScanKind`]:
 /// Tags = one entry per selected tag; the filename kinds = `[stem]`.
@@ -36,7 +42,10 @@ pub fn match_items(
     items: &[Item],
     opts: &MatchOptions,
     cancelled: &(dyn Fn() -> bool + Sync),
-) -> Result<Vec<Group>, Cancelled> {
+) -> Result<Vec<Group>, MatchError> {
+    if opts.threshold < MIN_THRESHOLD {
+        return Err(MatchError::ThresholdTooLow);
+    }
     if kind == ScanKind::Exact || items.len() < 2 {
         return Ok(Vec::new());
     }
@@ -44,25 +53,7 @@ pub fn match_items(
     let n = preps.len();
     let no_order = kind == ScanKind::FieldsNoOrder;
 
-    // Inverted index: word -> ascending item indexes. Fielded kinds index field 0 only.
-    let mut postings: Vec<Vec<u32>> = vec![Vec::new(); dict.len()];
-    for (i, p) in preps.iter().enumerate() {
-        let idx = u32::try_from(i).map_err(|_| Cancelled)?;
-        let fields = if no_order {
-            &p.fields[..]
-        } else {
-            &p.fields[..p.fields.len().min(1)]
-        };
-        for f in fields {
-            for &w in f {
-                if let Some(list) = postings.get_mut(w as usize)
-                    && list.last() != Some(&idx)
-                {
-                    list.push(idx);
-                }
-            }
-        }
-    }
+    let postings = build_postings(&preps, dict.len(), no_order)?;
     let df_cap = if n >= STOPWORD_MIN_CORPUS {
         n / STOPWORD_DF_DIVISOR
     } else {
@@ -70,18 +61,21 @@ pub fn match_items(
     };
 
     let stop = AtomicBool::new(false);
+    let overflow = AtomicBool::new(false);
+    let edges = AtomicUsize::new(0);
     let rows: Vec<Vec<(u32, u8)>> = (0..n)
         .into_par_iter()
         .map_init(
             || vec![0u32; n],
             |stamp, i| {
-                if i % POLL_EVERY == 0 && (stop.load(Ordering::Relaxed) || cancelled()) {
+                if stop.load(Ordering::Relaxed) || (i % POLL_EVERY == 0 && cancelled()) {
                     stop.store(true, Ordering::Relaxed);
                     return Vec::new();
                 }
                 let a = &preps[i];
                 let mark = u32::try_from(i + 1).unwrap_or(u32::MAX);
                 let mut out = Vec::new();
+                let mut compared = 0u32;
                 let fields = if no_order {
                     &a.fields[..]
                 } else {
@@ -101,6 +95,13 @@ pub fn match_items(
                             continue;
                         }
                         *slot = mark;
+                        compared += 1;
+                        if compared.is_multiple_of(POLL_COMPARISONS)
+                            && (stop.load(Ordering::Relaxed) || cancelled())
+                        {
+                            stop.store(true, Ordering::Relaxed);
+                            return Vec::new();
+                        }
                         let b = &preps[j as usize];
                         if !duration_ok(a.duration_ms, b.duration_ms, opts) {
                             continue;
@@ -108,17 +109,60 @@ pub fn match_items(
                         let s = pair_score(no_order, &a.fields, &b.fields, &dict, opts);
                         if s >= opts.threshold {
                             out.push((j, s));
+                            if out.len() >= 2 * MAX_MATCHES_PER_ITEM {
+                                trim(&mut out);
+                            }
                         }
                     }
+                }
+                trim(&mut out);
+                if edges.fetch_add(out.len(), Ordering::Relaxed) + out.len() > MAX_TOTAL_EDGES {
+                    overflow.store(true, Ordering::Relaxed);
+                    stop.store(true, Ordering::Relaxed);
+                    return Vec::new();
                 }
                 out
             },
         )
         .collect();
+    if overflow.load(Ordering::Relaxed) {
+        return Err(MatchError::TooManyMatches);
+    }
     if stop.load(Ordering::Relaxed) || cancelled() {
-        return Err(Cancelled);
+        return Err(MatchError::Cancelled);
     }
     Ok(build_groups(&preps, &rows))
+}
+
+/// Keeps the best `MAX_MATCHES_PER_ITEM` matches (highest score, then lowest index).
+fn trim(out: &mut Vec<(u32, u8)>) {
+    out.sort_unstable_by_key(|&(j, s)| (std::cmp::Reverse(s), j));
+    out.truncate(MAX_MATCHES_PER_ITEM);
+}
+
+/// Inverted index: word -> ascending item indexes. Fielded kinds index field 0 only.
+fn build_postings(
+    preps: &[Prep],
+    words: usize,
+    no_order: bool,
+) -> Result<Vec<Vec<u32>>, MatchError> {
+    let mut postings: Vec<Vec<u32>> = vec![Vec::new(); words];
+    for (i, p) in preps.iter().enumerate() {
+        let idx = u32::try_from(i).map_err(|_| MatchError::TooManyMatches)?;
+        let fields = if no_order {
+            &p.fields[..]
+        } else {
+            &p.fields[..p.fields.len().min(1)]
+        };
+        for &w in fields.iter().flatten() {
+            if let Some(list) = postings.get_mut(w as usize)
+                && list.last() != Some(&idx)
+            {
+                list.push(idx);
+            }
+        }
+    }
+    Ok(postings)
 }
 
 fn prepare(kind: ScanKind, items: &[Item]) -> (Vec<Prep>, Dict) {
@@ -289,7 +333,8 @@ mod tests {
             item(1, &["Dolly Parton - I Will Always Love You"], None),
             item(2, &["Whitney Houston - I Will Always Love You"], None),
         ];
-        let g = match_items(ScanKind::FilenameFields, &items, &opts(1), &never).unwrap_or_default();
+        let g =
+            match_items(ScanKind::FilenameFields, &items, &opts(50), &never).unwrap_or_default();
         assert!(g.is_empty());
         let g = match_items(ScanKind::Filename, &items, &opts(60), &never).unwrap_or_default();
         assert_eq!(g.len(), 1); // naive whole-name score is 71
@@ -346,11 +391,20 @@ mod tests {
     }
 
     #[test]
+    fn low_threshold_rejected() {
+        let items = [item(1, &["a"], None), item(2, &["a"], None)];
+        assert_eq!(
+            match_items(ScanKind::Filename, &items, &opts(10), &never),
+            Err(MatchError::ThresholdTooLow)
+        );
+    }
+
+    #[test]
     fn cancel() {
         let items = [item(1, &["a b"], None), item(2, &["a b"], None)];
         assert_eq!(
             match_items(ScanKind::Filename, &items, &opts(50), &|| true),
-            Err(Cancelled)
+            Err(MatchError::Cancelled)
         );
     }
 }

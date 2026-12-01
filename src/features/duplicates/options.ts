@@ -74,7 +74,7 @@ export function loadForm(): ScanForm {
     const tags = TAG_FIELDS.filter((f) => saved.includes(f));
     return {
       kind,
-      threshold: num(o.threshold, 1, 100, defaultThreshold(kind)),
+      threshold: num(o.threshold, 50, 100, defaultThreshold(kind)),
       wordWeighting: typeof o.wordWeighting === 'boolean' ? o.wordWeighting : true,
       similarWords: typeof o.similarWords === 'boolean' ? o.similarWords : false,
       toleranceSec: num(o.toleranceSec, 0, 3600, 3),

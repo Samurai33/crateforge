@@ -25,7 +25,9 @@
     "import_failed": "A importação parou por causa de um erro. Nada foi perdido; tente de novo.",
     "waveform_failed": "Não foi possível desenhar a forma de onda: o arquivo está danificado ou não é suportado.",
     "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado.",
-    "edit_failed": "As alterações pararam por causa de um erro. Nada foi alterado."
+    "edit_failed": "As alterações pararam por causa de um erro. Nada foi alterado.",
+    "dupes_too_many": "Correspondências demais. Aumente o limite de semelhança ou restrinja a busca.",
+    "dupes_reference": "Faixas de uma pasta de referência nunca são removidas na mesclagem."
   },
   "nav": {
     "label": "Navegação",
@@ -1038,22 +1040,23 @@
     "markHint": "Marque as duplicatas a mesclar. Faixas principais e de pastas de referência nunca são removidas.",
     "mergePreview_one": "{{formatted}} duplicata em {{groups}} vai para o Arquivo; playlists, cues e tags passam para a principal; desfaça com Ctrl/⌘+Z.",
     "mergePreview_other": "{{formatted}} duplicatas em {{groups}} vão para o Arquivo; playlists, cues e tags passam para a principal; desfaça com Ctrl/⌘+Z.",
-    "keeperChanged_one": "{{formatted}} faixa agora é a principal.",
-    "keeperChanged_other": "{{formatted}} faixas agora são principais.",
-    "ignored_one": "{{formatted}} par ignorado. Não será sugerido de novo.",
-    "ignored_other": "{{formatted}} pares ignorados. Não serão sugeridos de novo.",
+    "keeperChanged_one": "Agora é a principal: {{files}}.",
+    "keeperChanged_other": "Agora são as principais: {{files}}.",
+    "ignored_one": "{{formatted}} par ignorado. Use Limpar lista de ignorados para desfazer.",
+    "ignored_other": "{{formatted}} pares ignorados. Use Limpar lista de ignorados para desfazer.",
     "noSelection": "Selecione faixas na biblioteca primeiro.",
-    "archived_one": "{{formatted}} faixa arquivada.",
-    "archived_other": "{{formatted}} faixas arquivadas.",
-    "unarchived_one": "{{formatted}} faixa trazida de volta do Arquivo.",
-    "unarchived_other": "{{formatted}} faixas trazidas de volta do Arquivo.",
+    "archived_one": "{{formatted}} faixa arquivada. Desfaça com Ctrl/⌘+Z.",
+    "archived_other": "{{formatted}} faixas arquivadas. Desfaça com Ctrl/⌘+Z.",
+    "unarchived_one": "{{formatted}} faixa trazida de volta do Arquivo. Desfaça com Ctrl/⌘+Z.",
+    "unarchived_other": "{{formatted}} faixas trazidas de volta do Arquivo. Desfaça com Ctrl/⌘+Z.",
     "col": {
       "group": "Grupo",
       "match": "Correspondência",
       "file": "Nome do arquivo",
       "size": "Tamanho",
       "cues": "Cues",
-      "playlists": "Playlists"
+      "playlists": "Playlists",
+      "mark": "Marca"
     },
     "kind": {
       "exact": "Arquivo exato",
@@ -1084,7 +1087,9 @@
       "excludedHint": "Faixas aqui ficam fora da busca.",
       "folderPlaceholder": "Caminho da pasta",
       "add": "Adicionar",
-      "remove": "Remover {{folder}}"
+      "remove": "Remover {{folder}}",
+      "cancel": "Cancelar busca",
+      "cancelled": "Busca cancelada."
     },
     "criteria": {
       "title": "Critérios da principal",
@@ -1092,7 +1097,8 @@
       "up": "Mover {{criterion}} para cima",
       "down": "Mover {{criterion}} para baixo",
       "moved": "{{criterion}} movido para a posição {{position}} de {{total}}.",
-      "reset": "Restaurar ordem"
+      "reset": "Restaurar ordem",
+      "position": "{{n}}."
     },
     "criterion": {
       "inReferenceFolder": "Em pasta de referência",
@@ -1107,6 +1113,15 @@
       "playCount": "Mais reproduções",
       "oldestAdded": "Adicionada primeiro",
       "cleanPath": "Caminho sem marcas de cópia ou (1)"
-    }
+    },
+    "groupNumber": "#{{n}}",
+    "marked": "marcada",
+    "notMarked": "não marcada",
+    "locked": "principal ou referência: não pode ser marcada",
+    "cannotMark": "Faixas principais e de referência não podem ser marcadas.",
+    "oneKeeperPerGroup": "Tornar principal precisa de exatamente uma faixa marcada por grupo.",
+    "clearIgnores": "Limpar lista de ignorados",
+    "ignoresCleared_one": "Lista de ignorados limpa ({{formatted}} par). Podem ser sugeridos de novo.",
+    "ignoresCleared_other": "Lista de ignorados limpa ({{formatted}} pares). Podem ser sugeridos de novo."
   }
 }

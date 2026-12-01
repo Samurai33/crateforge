@@ -62,7 +62,9 @@ export function CriteriaList({
         {criteria.map((c, i) => (
           <li key={c} className="flex items-center gap-2">
             <span className="w-6 text-right text-fg-muted tabular-nums">
-              {`${new Intl.NumberFormat(i18n.resolvedLanguage ?? 'en').format(i + 1)}.`}
+              {t('dupes.criteria.position', {
+                n: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'en').format(i + 1),
+              })}
             </span>
             <span className="min-w-0 flex-1">{t(`dupes.criterion.${c}`)}</span>
             <Button

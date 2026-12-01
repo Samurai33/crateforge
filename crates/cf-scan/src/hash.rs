@@ -21,7 +21,7 @@ const STREAM_BUF: usize = 64 * 1024;
 /// size and mtime).
 pub fn partial_hash(f: &mut File, size: u64) -> io::Result<[u8; 16]> {
     if size < 3 * SAMPLE {
-        return full_hash(f);
+        return Ok(full_hash(f, &|| false)?.unwrap_or_default());
     }
     let mut buf = vec![0u8; usize::try_from(SAMPLE).unwrap_or(1 << 20)];
     let mut hasher = Xxh3::new();
@@ -33,17 +33,20 @@ pub fn partial_hash(f: &mut File, size: u64) -> io::Result<[u8; 16]> {
     Ok(hasher.digest128().to_be_bytes())
 }
 
-/// xxh3-128 over the whole file, streamed.
-pub fn full_hash(f: &mut File) -> io::Result<[u8; 16]> {
+/// xxh3-128 over the whole file, streamed. `cancelled` is checked every chunk; `None` = cancelled.
+pub fn full_hash(f: &mut File, cancelled: &dyn Fn() -> bool) -> io::Result<Option<[u8; 16]>> {
     f.seek(SeekFrom::Start(0))?;
     let mut hasher = Xxh3::new();
     let mut buf = vec![0u8; STREAM_BUF];
     loop {
+        if cancelled() {
+            return Ok(None);
+        }
         let n = f.read(&mut buf)?;
         if n == 0 {
             break;
         }
         hasher.update(buf.get(..n).unwrap_or_default());
     }
-    Ok(hasher.digest128().to_be_bytes())
+    Ok(Some(hasher.digest128().to_be_bytes()))
 }

@@ -160,22 +160,54 @@ impl Db {
         })
     }
 
-    /// Stores computed hashes (a cache: no history entry, `date_modified` untouched). A `None`
-    /// keeps what is stored; a changed file loses its hashes on re-import (`upsert_tracks`).
-    pub fn set_hashes(&self, hashes: &[(i64, Option<Hash>, Option<Hash>)]) -> Result<()> {
+    /// Stores computed hashes (a cache: no history entry, `date_modified` untouched). Each entry
+    /// carries the `(size, mtime)` the file had when hashed and is written only if the row still
+    /// has them (a concurrent import may have changed the file). A `None` hash keeps what is stored.
+    #[allow(clippy::type_complexity)] // one-off tuple, named in the doc above
+    pub fn set_hashes(
+        &self,
+        hashes: &[(i64, Option<i64>, Option<i64>, Option<Hash>, Option<Hash>)],
+    ) -> Result<()> {
         self.write(|tx| {
             let mut stmt = tx.prepare_cached(
-                "UPDATE track SET hash_partial = coalesce(?2, hash_partial),
-                                  file_hash = coalesce(?3, file_hash) WHERE id = ?1",
+                "UPDATE track SET hash_partial = coalesce(?4, hash_partial),
+                                  file_hash = coalesce(?5, file_hash)
+                 WHERE id = ?1 AND file_size IS ?2 AND file_mtime IS ?3",
             )?;
-            for (id, partial, full) in hashes {
+            for (id, size, mtime, partial, full) in hashes {
                 stmt.execute(params![
                     id,
+                    size,
+                    mtime,
                     partial.as_ref().map(<[u8; 16]>::as_slice),
                     full.as_ref().map(<[u8; 16]>::as_slice)
                 ])?;
             }
             Ok(())
+        })
+    }
+
+    /// Ids among `ids` whose path starts with one of `folders` (lowercase, `/` separators,
+    /// trailing `/`; compared case-insensitively).
+    pub fn tracks_under(&self, ids: &[i64], folders: &[String]) -> Result<Vec<i64>> {
+        if ids.len() > MAX_EDIT_TRACKS {
+            return Err(DbError::Invalid("track count out of range"));
+        }
+        let json = serde_json::to_string(ids)?;
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, path_lc FROM track WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+            )?;
+            let rows = stmt.query_map([&json], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (id, path) = row?;
+                let path = path.replace('\\', "/");
+                if folders.iter().any(|f| path.starts_with(f.as_str())) {
+                    out.push(id);
+                }
+            }
+            Ok(out)
         })
     }
 
@@ -266,9 +298,19 @@ impl Db {
         })
     }
 
-    /// Forgets every ignored pair. Returns how many there were.
-    pub fn clear_dupe_ignores(&self) -> Result<usize> {
-        self.write(|tx| Ok(tx.execute("DELETE FROM dupe_ignore_pair", [])?))
+    /// Forgets every ignored pair and returns them (so they can be restored with
+    /// [`Db::add_dupe_ignores`]).
+    pub fn clear_dupe_ignores(&self) -> Result<Vec<(i64, i64)>> {
+        self.write(|tx| {
+            let pairs: Vec<(i64, i64)> = {
+                let mut stmt =
+                    tx.prepare_cached("SELECT a, b FROM dupe_ignore_pair ORDER BY a, b")?;
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<std::result::Result<_, _>>()?
+            };
+            tx.execute("DELETE FROM dupe_ignore_pair", [])?;
+            Ok(pairs)
+        })
     }
 
     /// Archives (`archived`) or restores tracks as one undoable action. Returns how many
@@ -318,6 +360,15 @@ impl Db {
             )?;
             if usize::try_from(live).ok() != Some(all.len()) {
                 return Err(DbError::Invalid("track not found"));
+            }
+            let archived: i64 = tx.query_row(
+                "SELECT count(*) FROM track
+                 WHERE id IN (SELECT value FROM json_each(?1)) AND date_archived IS NOT NULL",
+                [&all_json],
+                |r| r.get(0),
+            )?;
+            if archived > 0 {
+                return Err(DbError::Invalid("an archived track can't be merged"));
             }
             let batch = Batch::begin(tx, MERGE_LABEL, now_ms)?;
             let mut report = MergeReport::default();

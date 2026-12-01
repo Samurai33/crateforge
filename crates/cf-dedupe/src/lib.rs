@@ -54,7 +54,16 @@ pub struct Member {
     pub score: u8,
 }
 
-/// The scan was cancelled by the caller.
+/// Lowest threshold accepted by [`match_items`]; below it nearly everything matches.
+pub const MIN_THRESHOLD: u8 = 50;
+
+/// Why a scan produced no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("scan cancelled")]
-pub struct Cancelled;
+pub enum MatchError {
+    #[error("scan cancelled")]
+    Cancelled,
+    #[error("too many matches; raise the threshold")]
+    TooManyMatches,
+    #[error("threshold is below the minimum")]
+    ThresholdTooLow,
+}

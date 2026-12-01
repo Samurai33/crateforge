@@ -59,6 +59,13 @@ export interface GridProps<R> {
   /** Commit an in-place edit (F2 on an editable cell). Resolves to an error message (translated)
    *  to keep the editor open and show it next to the cell, or `undefined` when saved. */
   onCellEdit?: (index: number, columnId: string, value: string) => Promise<string | undefined>;
+  /** 'replace' (default): focus moves select, Esc clears. 'toggle': only Space/click toggle marks,
+   *  Shift+click/arrow extend them, and moving focus never changes the selection. */
+  selectionMode?: 'replace' | 'toggle';
+  /** Rows that can't be selected (shown with aria-disabled). */
+  isRowDisabled?: (row: R) => boolean;
+  /** Space or click on a disabled row (e.g. announce why it can't be marked). */
+  onDisabledPress?: (index: number) => void;
   selection: ReadonlySet<number>;
   onSelectionChange: (selection: Set<number>, activeIndex: number) => void;
   /** The focused (active) row changed — e.g. Mod+arrow moves focus without selecting. */
@@ -121,6 +128,9 @@ export function Grid<R>({
   sortLevelLabel,
   onColumnResize,
   onCellEdit,
+  selectionMode = 'replace',
+  isRowDisabled,
+  onDisabledPress,
   selection,
   onSelectionChange,
   onActiveChange,
@@ -233,6 +243,7 @@ export function Grid<R>({
     }
   }, [focusRow?.nonce]);
 
+  const toggle = selectionMode === 'toggle';
   const moveTo = useCallback(
     (index: number, mode: 'replace' | 'extend' | 'keep') => {
       if (rowCount === 0) {
@@ -242,19 +253,21 @@ export function Grid<R>({
       touched.current = true;
       setActive(next);
       virtualizer.scrollToIndex(next, { align: 'auto' });
-      if (mode === 'replace') {
+      if (toggle && mode === 'replace') {
+        anchor.current = next;
+      } else if (mode === 'replace') {
         anchor.current = next;
         onSelectionChange(new Set([next]), next);
       } else if (mode === 'extend') {
         const [a, b] = anchor.current < next ? [anchor.current, next] : [next, anchor.current];
-        const span = new Set<number>();
+        const span = new Set<number>(toggle ? selection : []);
         for (let i = a; i <= b; i++) {
           span.add(i);
         }
         onSelectionChange(span, next);
       }
     },
-    [rowCount, virtualizer, onSelectionChange],
+    [rowCount, virtualizer, onSelectionChange, toggle, selection],
   );
 
   /** Plain: sort by this column only (toggling direction). Additive: add/toggle a sort level. */
@@ -414,6 +427,11 @@ export function Grid<R>({
         moveTo(e.key === 'Home' ? 0 : rowCount - 1, mode);
       } else if (e.key === ' ') {
         e.preventDefault();
+        const activeRow = getRow(active);
+        if (activeRow !== undefined && isRowDisabled?.(activeRow)) {
+          onDisabledPress?.(active);
+          return;
+        }
         const next = new Set(selection);
         if (next.has(active)) {
           next.delete(active);
@@ -425,7 +443,7 @@ export function Grid<R>({
       } else if (e.key === 'a' && isModKey(e)) {
         e.preventDefault();
         onSelectionChange(new Set(Array.from({ length: rowCount }, (_, i) => i)), active);
-      } else if (e.key === 'Escape' && selection.size > 0) {
+      } else if (e.key === 'Escape' && !toggle && selection.size > 0) {
         e.preventDefault();
         onSelectionChange(new Set(), active);
       } else if (e.key === 'Enter' && onActivate && rowCount > 0) {
@@ -438,8 +456,11 @@ export function Grid<R>({
       col,
       columns.length,
       editing,
+      getRow,
       headerHeight,
+      isRowDisabled,
       moveTo,
+      onDisabledPress,
       onActivate,
       onHeaderKeyDown,
       onSelectionChange,
@@ -448,6 +469,7 @@ export function Grid<R>({
       rowHeight,
       selection,
       startEdit,
+      toggle,
     ],
   );
 
@@ -455,9 +477,13 @@ export function Grid<R>({
     (index: number, colIndex: number, e: MouseEvent) => {
       touched.current = true;
       setActiveCol(colIndex);
-      if (e.shiftKey) {
+      const clicked = getRow(index);
+      if (toggle && !e.shiftKey && clicked !== undefined && isRowDisabled?.(clicked)) {
+        setActive(index);
+        onDisabledPress?.(index);
+      } else if (e.shiftKey) {
         moveTo(index, 'extend');
-      } else if (isModKey(e)) {
+      } else if (isModKey(e) || toggle) {
         const next = new Set(selection);
         if (next.has(index)) {
           next.delete(index);
@@ -472,7 +498,7 @@ export function Grid<R>({
       }
       scrollRef.current?.focus({ preventScroll: true });
     },
-    [moveTo, onSelectionChange, selection],
+    [moveTo, onSelectionChange, selection, toggle, getRow, isRowDisabled, onDisabledPress],
   );
 
   /** Drag the header's right edge to resize (keyboard: Mod+←/→ in the header). */
@@ -611,6 +637,10 @@ export function Grid<R>({
               active={item.index === active}
               activeCol={item.index === active ? col : -1}
               selected={selection.has(item.index)}
+              disabled={(() => {
+                const r = getRow(item.index);
+                return r !== undefined && isRowDisabled?.(r) === true;
+              })()}
               editing={editing && editing.row === item.index ? editing : null}
               onEditChange={(value) => setEditing((ed) => (ed ? { ...ed, value, error: null } : ed))}
               onEditCommit={commitEdit}
@@ -638,6 +668,7 @@ interface GridRowProps<R> {
   active: boolean;
   activeCol: number;
   selected: boolean;
+  disabled: boolean;
   editing: Editing | null;
   onEditChange: (value: string) => void;
   onEditCommit: (next?: 1 | -1) => void;
@@ -659,6 +690,7 @@ function GridRowInner<R>({
   active,
   activeCol,
   selected,
+  disabled,
   editing,
   onEditChange,
   onEditCommit,
@@ -673,7 +705,8 @@ function GridRowInner<R>({
       id={id}
       role="row"
       aria-rowindex={index + 2}
-      aria-selected={selected}
+      aria-selected={disabled ? undefined : selected}
+      aria-disabled={disabled || undefined}
       data-active={active || undefined}
       data-editing={editing ? true : undefined}
       onDoubleClick={() => onDoubleClick?.(index)}

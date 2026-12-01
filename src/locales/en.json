@@ -25,7 +25,9 @@
     "import_failed": "The import stopped because of an error. Nothing was lost; try again.",
     "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported.",
     "relocate_failed": "Relocating stopped because of an error. Nothing was changed.",
-    "edit_failed": "The changes stopped because of an error. Nothing was changed."
+    "edit_failed": "The changes stopped because of an error. Nothing was changed.",
+    "dupes_too_many": "Too many matches. Raise the match threshold or narrow the scan.",
+    "dupes_reference": "Tracks in a reference folder are never merged away."
   },
   "nav": {
     "label": "Navigation",
@@ -1038,22 +1040,23 @@
     "markHint": "Mark the duplicates to merge. Keepers and reference-folder tracks are never merged away.",
     "mergePreview_one": "{{formatted}} duplicate in {{groups}} goes to Archive; playlists, cues and tags move to the keeper; undo with Ctrl/⌘+Z.",
     "mergePreview_other": "{{formatted}} duplicates in {{groups}} go to Archive; playlists, cues and tags move to the keeper; undo with Ctrl/⌘+Z.",
-    "keeperChanged_one": "{{formatted}} track is now the keeper.",
-    "keeperChanged_other": "{{formatted}} tracks are now keepers.",
-    "ignored_one": "{{formatted}} pair ignored. It will not be suggested again.",
-    "ignored_other": "{{formatted}} pairs ignored. They will not be suggested again.",
+    "keeperChanged_one": "Now the keeper: {{files}}.",
+    "keeperChanged_other": "Now the keepers: {{files}}.",
+    "ignored_one": "{{formatted}} pair ignored. Use Clear ignore list to undo.",
+    "ignored_other": "{{formatted}} pairs ignored. Use Clear ignore list to undo.",
     "noSelection": "Select tracks in the library first.",
-    "archived_one": "{{formatted}} track archived.",
-    "archived_other": "{{formatted}} tracks archived.",
-    "unarchived_one": "{{formatted}} track brought back from Archive.",
-    "unarchived_other": "{{formatted}} tracks brought back from Archive.",
+    "archived_one": "{{formatted}} track archived. Undo with Ctrl/⌘+Z.",
+    "archived_other": "{{formatted}} tracks archived. Undo with Ctrl/⌘+Z.",
+    "unarchived_one": "{{formatted}} track brought back from Archive. Undo with Ctrl/⌘+Z.",
+    "unarchived_other": "{{formatted}} tracks brought back from Archive. Undo with Ctrl/⌘+Z.",
     "col": {
       "group": "Group",
       "match": "Match",
       "file": "File name",
       "size": "Size",
       "cues": "Cues",
-      "playlists": "Playlists"
+      "playlists": "Playlists",
+      "mark": "Mark"
     },
     "kind": {
       "exact": "Exact file",
@@ -1084,7 +1087,9 @@
       "excludedHint": "Tracks here are left out of the scan.",
       "folderPlaceholder": "Folder path",
       "add": "Add",
-      "remove": "Remove {{folder}}"
+      "remove": "Remove {{folder}}",
+      "cancel": "Cancel scan",
+      "cancelled": "Scan cancelled."
     },
     "criteria": {
       "title": "Keeper criteria",
@@ -1092,7 +1097,8 @@
       "up": "Move {{criterion}} up",
       "down": "Move {{criterion}} down",
       "moved": "{{criterion}} moved to position {{position}} of {{total}}.",
-      "reset": "Reset order"
+      "reset": "Reset order",
+      "position": "{{n}}."
     },
     "criterion": {
       "inReferenceFolder": "In a reference folder",
@@ -1107,6 +1113,15 @@
       "playCount": "Higher play count",
       "oldestAdded": "Added earliest",
       "cleanPath": "Path without copy or (1) markers"
-    }
+    },
+    "groupNumber": "#{{n}}",
+    "marked": "marked",
+    "notMarked": "not marked",
+    "locked": "keeper or reference: cannot be marked",
+    "cannotMark": "Keepers and reference tracks cannot be marked.",
+    "oneKeeperPerGroup": "Make keeper needs exactly one marked track per group.",
+    "clearIgnores": "Clear ignore list",
+    "ignoresCleared_one": "Ignore list cleared ({{formatted}} pair). They can be suggested again.",
+    "ignoresCleared_other": "Ignore list cleared ({{formatted}} pairs). They can be suggested again."
   }
 }
