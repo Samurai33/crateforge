@@ -14,6 +14,8 @@
     "target_app_running": "Feche o app de DJ e tente de novo.",
     "verification_failed": "A alteração não pôde ser verificada e foi desfeita.",
     "internal": "Algo deu errado.",
-    "backup_failed": "O backup automático falhou, então nada foi alterado."
+    "backup_failed": "O backup automático falhou, então nada foi alterado.",
+    "busy": "Uma tarefa em segundo plano está alterando sua biblioteca. Tente de novo quando ela terminar.",
+    "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança."
   }
 }

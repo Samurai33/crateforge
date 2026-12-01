@@ -272,6 +272,20 @@ impl JobManager {
         })
     }
 
+    /// Runs `f` while holding the global write lock, without blocking: returns `None` if a write
+    /// job is running. Used for short synchronous writes such as undo/redo, which must never
+    /// interleave with a write job's batches.
+    pub fn try_exclusive<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        let guard = match self.shared.write_lock.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let out = f();
+        drop(guard);
+        Some(out)
+    }
+
     /// Current and recently finished jobs, newest first.
     pub fn list(&self) -> Vec<JobInfo> {
         let jobs = self
@@ -309,15 +323,20 @@ fn run<F>(
         cancel,
         last_emit: Mutex::new(None),
     };
-    let result = ctx.checkpoint().and_then(|()| {
-        shared.update(id, |j| j.state = JobState::Running);
-        if mode == JobMode::Write
-            && let Some(hook) = &shared.before_write
-        {
-            hook.before_write(info)?;
-        }
-        body(&ctx)
-    });
+    // A panicking hook or body (e.g. on a hostile file) must still end as `Failed`, never leave a
+    // job stuck as `Running` (SECURITY.md §3).
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ctx.checkpoint().and_then(|()| {
+            shared.update(id, |j| j.state = JobState::Running);
+            if mode == JobMode::Write
+                && let Some(hook) = &shared.before_write
+            {
+                hook.before_write(info)?;
+            }
+            body(&ctx)
+        })
+    }))
+    .unwrap_or_else(|_| Err(JobError::failed("errors.internal", "job panicked")));
 
     shared.update(id, |j| match &result {
         Ok(()) => j.state = JobState::Done,
@@ -331,7 +350,7 @@ fn run<F>(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)] // tests
+#[allow(clippy::unwrap_used, clippy::panic)] // tests (one simulates a panicking job)
 mod tests {
     use std::sync::mpsc;
 
@@ -405,6 +424,26 @@ mod tests {
             wait(&rx, id);
             assert_eq!(hook.0.lock().unwrap().len(), 1, "read jobs don't back up");
         }
+    }
+
+    #[test]
+    fn panicking_job_ends_failed_and_frees_the_lock() {
+        let (tx, rx) = mpsc::channel();
+        let jobs = JobManager::new(Arc::new(Sink(Mutex::new(tx))), None);
+        let id = jobs
+            .spawn(
+                JobKind::Import,
+                JobMode::Write,
+                "boom",
+                |_| -> Result<(), JobError> { std::panic::panic_any("hostile file") },
+            )
+            .unwrap();
+        assert_eq!(wait(&rx, id).state, JobState::Failed);
+        assert_eq!(
+            jobs.try_exclusive(|| 1),
+            Some(1),
+            "write lock usable after a panic"
+        );
     }
 
     #[test]

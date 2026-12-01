@@ -1,5 +1,9 @@
 -- Schema V1 (ARCHITECTURE.md §2.1). Applied once; PRAGMA user_version tracks the version.
 -- JSON columns are TEXT holding JSON. Times are UTC epoch milliseconds.
+-- Foreign keys: data the user would miss (playlist membership, play history, file-op records,
+-- playlist subtrees) is NOT cascade-deleted; deleting its parent fails until the data is
+-- transferred or removed explicitly. Data derived from a track (cues, grid, tags, app links)
+-- cascades with it.
 
 CREATE TABLE track (
   id INTEGER PRIMARY KEY,
@@ -76,7 +80,7 @@ CREATE TABLE beatgrid_marker (
 
 CREATE TABLE playlist (
   id INTEGER PRIMARY KEY,
-  parent_id INTEGER REFERENCES playlist(id) ON DELETE CASCADE,
+  parent_id INTEGER REFERENCES playlist(id),                 -- no cascade: "Recently deleted" uses deleted_at
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('folder', 'playlist', 'smart')),
   sort_index INTEGER NOT NULL DEFAULT 0,
@@ -89,7 +93,7 @@ CREATE INDEX playlist_parent ON playlist(parent_id, sort_index);
 
 CREATE TABLE playlist_track (
   playlist_id INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE,
-  track_id INTEGER NOT NULL REFERENCES track(id) ON DELETE CASCADE,
+  track_id INTEGER NOT NULL REFERENCES track(id),  -- no cascade: membership must be transferred (DD-04) or removed explicitly
   position INTEGER NOT NULL,
   PRIMARY KEY (playlist_id, position)
 );
@@ -127,7 +131,7 @@ CREATE TABLE history_session (
 );
 CREATE TABLE history_entry (
   session_id INTEGER NOT NULL REFERENCES history_session(id) ON DELETE CASCADE,
-  track_id INTEGER NOT NULL REFERENCES track(id) ON DELETE CASCADE,
+  track_id INTEGER NOT NULL REFERENCES track(id),  -- no cascade: play history must be transferred, never lost
   played_at INTEGER NOT NULL,
   position INTEGER NOT NULL,
   PRIMARY KEY (session_id, position)
@@ -162,7 +166,7 @@ CREATE INDEX edit_log_batch ON edit_log(batch_id);
 
 CREATE TABLE file_ops_log (
   id INTEGER PRIMARY KEY,
-  batch_id INTEGER NOT NULL REFERENCES edit_batch(id) ON DELETE CASCADE,
+  batch_id INTEGER NOT NULL REFERENCES edit_batch(id),  -- no cascade: the only record of moved files
   at INTEGER NOT NULL,
   op TEXT NOT NULL,
   src TEXT NOT NULL,

@@ -142,6 +142,16 @@ impl Batch {
         new: &Json,
         now_ms: i64,
     ) -> Result<()> {
+        let undone: bool = tx.query_row(
+            "SELECT undone FROM edit_batch WHERE id = ?1",
+            [self.id],
+            |r| r.get(0),
+        )?;
+        if undone {
+            return Err(DbError::Conflict(
+                "batch was undone while it was still being written",
+            ));
+        }
         let column = field.column();
         let old: SqlValue = tx
             .query_row(
@@ -174,6 +184,15 @@ impl Db {
                     r.get(0)
                 })?;
             let Some(id) = id else { return Ok(None) };
+            let file_ops: i64 = tx.query_row(
+                "SELECT count(*) FROM file_ops_log WHERE batch_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            if file_ops > 0 {
+                // Until FILE-04 implements file undo, a DB-only undo would desync files and library.
+                return Err(DbError::NotUndoable);
+            }
             replay(tx, id, Direction::Undo, now_ms)?;
             tx.execute("UPDATE edit_batch SET undone = 1 WHERE id = ?1", [id])?;
             summary(tx, id)
@@ -235,11 +254,25 @@ fn replay(tx: &Transaction<'_>, batch_id: i64, dir: Direction, now_ms: i64) -> R
         let (track_id, column, old, new) = row?;
         let field =
             TrackField::from_column(&column).ok_or(DbError::Invalid("unknown field in log"))?;
-        let value: Json = serde_json::from_str(match dir {
-            Direction::Undo => &old,
-            Direction::Redo => &new,
-        })?;
-        write_field(tx, track_id, field, &value, now_ms)?;
+        let (expected, value): (Json, Json) = match dir {
+            Direction::Undo => (serde_json::from_str(&new)?, serde_json::from_str(&old)?),
+            Direction::Redo => (serde_json::from_str(&old)?, serde_json::from_str(&new)?),
+        };
+        // Never overwrite a value something else changed after this batch (rescan, import, sync).
+        let current: Option<SqlValue> = tx
+            .query_row(
+                &format!("SELECT {} FROM track WHERE id = ?1", field.column()),
+                [track_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match current {
+            None => return Err(DbError::Conflict("a track in this action no longer exists")),
+            Some(v) if sql_to_json(v.clone()) != expected => {
+                return Err(DbError::Conflict("a value was changed after this action"));
+            }
+            Some(_) => write_field(tx, track_id, field, &value, now_ms)?,
+        }
     }
     Ok(())
 }
@@ -252,11 +285,15 @@ fn write_field(
     now_ms: i64,
 ) -> Result<()> {
     let column = field.column();
-    tx.execute(
+    let changed = tx.execute(
         &format!("UPDATE track SET {column} = ?1, date_modified = ?2 WHERE id = ?3"),
         params![json_to_sql(value)?, now_ms, track_id],
     )?;
-    Ok(())
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(DbError::Conflict("a track in this action no longer exists"))
+    }
 }
 
 fn summary(tx: &Transaction<'_>, id: i64) -> Result<Option<BatchSummary>> {
@@ -367,6 +404,31 @@ mod tests {
             db.redo(6).unwrap().is_none(),
             "a new edit discards the redo stack"
         );
+        // A value changed outside the batch: undo must refuse instead of overwriting it.
+        db.write(|tx| {
+            tx.execute("UPDATE track SET title = 'Rescanned' WHERE id = 1", [])?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(db.undo(8), Err(DbError::Conflict(_))));
+        assert_eq!(
+            title(&db),
+            "Rescanned",
+            "conflicting undo must not change anything"
+        );
+
+        // Batches that touched files can't be undone (yet), and stay intact.
+        db.write(|tx| {
+            let b = Batch::begin(tx, "history.merge", 9)?;
+            tx.execute(
+                "INSERT INTO file_ops_log (batch_id, at, op, src, dst) VALUES (?1, 9, 'trash', '/m/x.mp3', NULL)",
+                [b.id()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(db.undo(10), Err(DbError::NotUndoable)));
+
         assert!(matches!(
             db.write(|tx| Batch::begin(tx, "x", 7)?.set_track_field(
                 tx,

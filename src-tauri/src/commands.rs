@@ -67,8 +67,7 @@ pub(crate) async fn history_list(
 pub(crate) async fn history_undo(
     state: State<'_, AppState>,
 ) -> Result<Option<BatchSummary>, ApiError> {
-    let db = std::sync::Arc::clone(&state.db);
-    blocking(move || db.undo(now_ms())).await
+    exclusive(&state, |db| db.undo(now_ms())).await
 }
 
 /// Re-applies the most recently undone action. `None` when there is nothing to redo.
@@ -77,8 +76,7 @@ pub(crate) async fn history_undo(
 pub(crate) async fn history_redo(
     state: State<'_, AppState>,
 ) -> Result<Option<BatchSummary>, ApiError> {
-    let db = std::sync::Arc::clone(&state.db);
-    blocking(move || db.redo(now_ms())).await
+    exclusive(&state, |db| db.redo(now_ms())).await
 }
 
 /// Runs database work off the IPC thread and maps errors to the public contract.
@@ -87,13 +85,43 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, ApiError> {
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| ApiError::internal(e.to_string()))?
+        .map_err(join_error)?
         .map_err(db_error)
+}
+
+/// A short synchronous write that must not interleave with a running write job (undo/redo):
+/// takes the global write lock without waiting, or answers `busy`.
+async fn exclusive<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    let jobs = state.jobs.clone();
+    tauri::async_runtime::spawn_blocking(move || jobs.try_exclusive(|| f(&db)))
+        .await
+        .map_err(join_error)?
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Busy,
+                "A background task is changing the library.",
+            )
+        })?
+        .map_err(db_error)
+}
+
+fn join_error(e: tauri::Error) -> ApiError {
+    // Panic payloads can contain paths or user data: log them, don't send them.
+    tracing::error!(error = %e, "background task failed");
+    ApiError::internal("background task failed")
 }
 
 fn db_error(e: cf_db::DbError) -> ApiError {
     match e {
         cf_db::DbError::Invalid(what) => ApiError::new(ErrorCode::InvalidInput, what),
+        cf_db::DbError::Conflict(what) => ApiError::new(ErrorCode::Conflict, what),
+        cf_db::DbError::NotUndoable => {
+            ApiError::new(ErrorCode::Conflict, "This action can't be undone.")
+        }
         other => ApiError::internal(other.to_string()),
     }
 }

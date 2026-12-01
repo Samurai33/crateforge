@@ -30,6 +30,12 @@ pub enum DbError {
     Poisoned,
     #[error("{0}")]
     Invalid(&'static str),
+    /// Undo/redo or a batch write would overwrite something that changed meanwhile.
+    #[error("{0}")]
+    Conflict(&'static str),
+    /// The action moved or deleted files; undoing it is not supported yet (FILE-04).
+    #[error("this action can't be undone")]
+    NotUndoable,
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;
@@ -49,7 +55,7 @@ impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let mut writer = Connection::open(path)?;
         configure(&writer, false)?;
-        migrate::run(&mut writer)?;
+        migrate::run(&mut writer, path)?;
         let readers = (0..READERS)
             .map(|_| {
                 let conn = Connection::open_with_flags(
@@ -67,14 +73,18 @@ impl Db {
     }
 
     /// Runs `f` on a read-only connection.
+    ///
+    /// Never call `read` or `write` from inside `f`: the pool is small and the writer is not
+    /// re-entrant, so nesting can deadlock.
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let conn = self.readers.get()?;
         f(&conn)
     }
 
-    /// Runs `f` inside a write transaction; commits on `Ok`, rolls back on `Err`.
+    /// Runs `f` inside a write transaction; commits on `Ok`, rolls back on `Err` (or panic).
+    /// Never nest `read`/`write` inside `f` (see [`Db::read`]).
     pub fn write<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        let mut conn = self.lock_writer()?;
+        let mut conn = self.lock_writer();
         let tx = conn.transaction()?;
         let out = f(&tx)?;
         tx.commit()?;
@@ -87,12 +97,16 @@ impl Db {
         let dest = dest
             .to_str()
             .ok_or(DbError::Invalid("backup path is not UTF-8"))?;
-        self.lock_writer()?.execute("VACUUM INTO ?1", [dest])?;
+        self.lock_writer().execute("VACUUM INTO ?1", [dest])?;
         Ok(())
     }
 
-    fn lock_writer(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.writer.lock().map_err(|_| DbError::Poisoned)
+    fn lock_writer(&self) -> MutexGuard<'_, Connection> {
+        // A panic inside a write closure poisons the mutex, but its transaction was rolled back
+        // on drop, so the connection is consistent and safe to keep using.
+        self.writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

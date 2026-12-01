@@ -26,7 +26,8 @@ impl AppState {
             .path()
             .app_data_dir()
             .context("resolving app data dir")?;
-        let backups = data.join("backups");
+        // Own subfolder: target DJ-app backups (sync) live elsewhere and are never pruned here.
+        let backups = data.join("backups").join("auto");
         std::fs::create_dir_all(&backups).context("creating data dirs")?;
 
         let db = Arc::new(Db::open(&data.join("library.db")).context("opening library database")?);
@@ -75,25 +76,28 @@ impl BeforeWrite for AutoBackup {
         self.db
             .backup_to(target.as_path())
             .map_err(|e| JobError::failed("errors.backup_failed", e))?;
-        self.prune();
+        self.prune(target.as_path());
         Ok(())
     }
 }
 
 impl AutoBackup {
-    fn prune(&self) {
+    /// Keeps the newest `KEEP_BACKUPS` auto-backups. Only files named `<ms>-job<id>.db` count,
+    /// ordered by their parsed timestamp; `just_written` is never deleted.
+    fn prune(&self, just_written: &std::path::Path) {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return;
         };
-        let mut files: Vec<PathBuf> = entries
+        let mut backups: Vec<(i64, PathBuf)> = entries
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "db"))
+            .filter_map(|p| auto_backup_ts(&p).map(|ts| (ts, p)))
             .collect();
-        // Names start with a millisecond timestamp, so lexical order is chronological.
-        files.sort_unstable();
-        let excess = files.len().saturating_sub(KEEP_BACKUPS);
-        for old in files.into_iter().take(excess) {
+        backups.sort_unstable_by_key(|(ts, _)| std::cmp::Reverse(*ts));
+        for (_, old) in backups.into_iter().skip(KEEP_BACKUPS) {
+            if old == just_written {
+                continue;
+            }
             if let Ok(guarded) = self.policy.check(&old)
                 && !guarded.is_root()
                 && let Err(e) = std::fs::remove_file(guarded.as_path())
@@ -102,4 +106,15 @@ impl AutoBackup {
             }
         }
     }
+}
+
+/// Parses `<ms>-job<id>.db`; anything else is not ours to prune.
+fn auto_backup_ts(path: &std::path::Path) -> Option<i64> {
+    let name = path.file_name()?.to_str()?;
+    let (ts, rest) = name.split_once("-job")?;
+    let id = rest.strip_suffix(".db")?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (digits(ts) && digits(id))
+        .then(|| ts.parse().ok())
+        .flatten()
 }

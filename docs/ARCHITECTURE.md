@@ -114,7 +114,18 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, value JSON);
 - Every mutating job: auto-backup (SYS-01, `BeforeWrite` hook; **a failed backup fails the job before it writes**) → run →
   write `edit_log`/`file_ops_log` with one `batch_id` (`cf_db::history::Batch`) → emit `library://changed`.
 - Undo/redo: `Db::undo`/`redo` replay a batch's old/new values; a new batch discards the redo stack. Columns come only
-  from the closed `TrackField` enum.
+  from the closed `TrackField` enum. Replay **aborts with `conflict`** if a field no longer holds the value the batch
+  left (changed since by a rescan/import/sync) or the track is gone — never overwrites silently. Batches with
+  `file_ops_log` rows are not undoable until FILE-04. Undo/redo run under the global write lock
+  (`JobManager::try_exclusive`) and answer `busy` while a write job runs; a batch that was undone refuses more writes.
+- Jobs: a panicking hook/body ends the job as `failed` (`catch_unwind`); the writer connection survives a poisoned mutex
+  (its transaction rolled back on drop).
+- Auto-backups live in `backups/auto/`, named `<ms>-job<id>.db`; pruning only touches that pattern and never the
+  backup just written. Migrations of an existing library first write `<db>.pre-v<N>.bak`.
+- Foreign keys: data the user would miss (playlist membership, play history, file-op records, playlist subtrees) is
+  **not** cascade-deleted — deleting the parent fails until it is transferred (DD-04) or removed explicitly. Data
+  derived from a track (cues, grid, tags, app links) cascades.
+- Never nest `Db::read`/`Db::write` inside each other (small pool, non-reentrant writer).
 
 ## 5. Performance patterns
 - Import: `jwalk` parallel walk → filter by extension → rayon `par_chunks(256)` read tags (lofty, no audio decode) → bounded channel → single writer inserting 1k rows/transaction.

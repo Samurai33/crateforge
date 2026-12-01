@@ -7,6 +7,8 @@ const CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'cancelled',
   'target_app_running',
   'verification_failed',
+  'busy',
+  'conflict',
   'internal',
 ]);
 

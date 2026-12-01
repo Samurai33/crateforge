@@ -79,6 +79,10 @@ export type ErrorCode =
 "target_app_running" | 
 /**  Post-write verification failed and the change was rolled back. */
 "verification_failed" | 
+/**  A write job is running; try again when it finishes. */
+"busy" | 
+/**  The action conflicts with a newer change (e.g. undo of a value edited since). */
+"conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
 

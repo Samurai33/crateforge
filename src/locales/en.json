@@ -14,6 +14,8 @@
     "target_app_running": "Close the DJ app first, then try again.",
     "verification_failed": "The change could not be verified and was rolled back.",
     "internal": "Something went wrong.",
-    "backup_failed": "The automatic backup failed, so nothing was changed."
+    "backup_failed": "The automatic backup failed, so nothing was changed.",
+    "busy": "A background task is changing your library. Try again when it finishes.",
+    "conflict": "Something changed since then, so this can't be undone safely."
   }
 }
