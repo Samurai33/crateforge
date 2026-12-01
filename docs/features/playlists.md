@@ -25,6 +25,12 @@
 - Compile to SQL in `cf-db::smart` (parameterized; never string-concat user values). Cycle detection for playlist refs (error in editor).
 - Live update: re-evaluate on `library://changed`, debounce 300 ms.
 
+## PL-08 Starter smartlists & rule chips
+- "New smartlist" offers templates besides an empty one: *Best of a genre tag* (custom tag + rating 5),
+  *Mixes with a key* (harmonically compatible), *Recently added* (last 30 days), *Most played* (top 50 by plays).
+- Each smartlist in the sidebar shows its rules as short chips (e.g. `BPM 120–128` `+` `Key ≈ 8A`); the chips
+  are text, not color alone.
+
 ## PL-03 Smartlist Generator
 Wizard: pick dimension A (e.g. genre values present in library) × optional B (BPM buckets, energy, key, custom tag category) → preview list of N smartlists → create in a folder. Re-run updates existing ones.
 

@@ -34,6 +34,7 @@ Source: Lexicon official features page / manual index / changelog / press (see �
 | LIB-10 | Track Timeline (visual overview of a playlist: BPM/key/energy flow, click to select) | V1 |
 | LIB-11 | Statistics page (genres, BPM/key distribution, growth, file formats, most played) | V1 |
 | LIB-12 | Undo/redo for all edits + action history log | B1 |
+| LIB-15 | Library health home page: missing files, duplicates, tracks without BPM/key/genre, Quick Fix counts — each with a "fix" action | B1 |
 
 ### TAG — Metadata & editing → `features/tags.md`
 | ID | Feature | Rel |
@@ -64,6 +65,7 @@ Source: Lexicon official features page / manual index / changelog / press (see �
 | PL-03 | Smartlist Generator (wizard: build many smartlists from a template, e.g. per genre × BPM range) | V1 |
 | PL-04 | Playlist tools: merge, split, intersect, export M3U8/CSV/TXT, print | V1 |
 | PL-05 | Harmonic sort / energy sort of a playlist | P2 |
+| PL-08 | Starter smartlists (templates: best of a genre tag, harmonically compatible, recently added, most played) + rule summary chips next to each smartlist | B1 |
 
 ### ANA — Analysis & performance data → `features/analysis.md`
 | ID | Feature | Rel |
@@ -132,6 +134,8 @@ Source: Lexicon official features page / manual index / changelog / press (see �
 | SYS-03 | Local HTTP API (localhost, token) for scripts/controllers | V1 |
 | SYS-04 | Plugins (JS sandbox over Local API) | P2 |
 | SYS-05 | Settings, keyboard shortcuts editor, command palette | B1 |
+| SYS-08 | First-run guide (no account): language, "which DJ app do you come from?" → the right import, with counts before importing | B1 |
+| SYS-09 | Native menu bar (File, Edit, Library, View, Go, Backup, Help) per UX.md §3, every item also in the command palette | B1 |
 | SYS-06 | Auto-update (Tauri updater), crash reporting opt-in | V1 |
 | SYS-07 | Mobile companion | P2 |
 
