@@ -100,9 +100,10 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     (s: GridSort) => {
       setSort({ column: s.columnId as TrackColumn, descending: s.descending });
       const col = columns.find((c) => c.id === s.columnId);
-      setStatus(t(s.descending ? 'grid.sortedDesc' : 'grid.sortedAsc', { column: col?.header ?? '' }));
+      const count = formatCount(data.total ?? 0, locale);
+      setStatus(t(s.descending ? 'grid.sortedDesc' : 'grid.sortedAsc', { column: col?.header ?? '', count }));
     },
-    [columns, setSort, setStatus, t],
+    [columns, data.total, locale, setSort, setStatus, t],
   );
 
   const onSelectionChange = useCallback((next: Set<number>, index: number) => {
@@ -123,9 +124,13 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           {data.total === undefined
             ? t('app.loading')
             : t('library.count', { count: total, formatted: formatCount(total, locale) })}
-          {selection.size > 1 &&
-            ` ${t('library.selected', { count: selection.size, formatted: formatCount(selection.size, locale) })}`}
         </p>
+        {/* not live: the grid already announces selection changes per row */}
+        {selection.size > 1 && (
+          <p className="text-fg-muted">
+            {t('library.selected', { count: selection.size, formatted: formatCount(selection.size, locale) })}
+          </p>
+        )}
       </header>
       {data.error && (
         <p role="alert" className="mx-3 mb-2 rounded-md border border-danger px-3 py-2 text-danger">
@@ -145,7 +150,14 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onSelectionChange={onSelectionChange}
           onActiveChange={setActiveIndex}
           loadingLabel={t('app.loading')}
-          empty={<EmptyLibrary searching={search.trim() !== ''} />}
+          resetKey={`${search}\u0000${sort?.column ?? ''}\u0000${String(sort?.descending ?? '')}`}
+          empty={
+            data.total === undefined ? (
+              <p className="px-3 py-4 text-fg-muted">{t('app.loading')}</p>
+            ) : (
+              <EmptyLibrary searching={search.trim() !== ''} />
+            )
+          }
         />
       </div>
     </section>

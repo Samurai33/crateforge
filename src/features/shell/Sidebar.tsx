@@ -31,14 +31,14 @@ export function Sidebar() {
   return (
     <nav aria-label={t('nav.label')} className="h-full overflow-auto border-border border-r bg-surface p-2">
       <ListBox
-        aria-label={t('nav.label')}
+        aria-label={t('nav.views')}
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[view]}
         onSelectionChange={onSelectionChange}
         className="flex flex-col gap-0.5 outline-none"
       >
-        <ListBoxSection>
+        <ListBoxSection aria-label={t('nav.libraryGroup')}>
           <Item id="library" icon={<Library aria-hidden="true" size={16} />} label={t('nav.library')} />
           <Item id="incoming" icon={<Inbox aria-hidden="true" size={16} />} label={t('nav.incoming')} />
         </ListBoxSection>

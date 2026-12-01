@@ -12,7 +12,8 @@ interface UiState {
   paletteOpen: boolean;
   theme: ThemePref;
   /** Message for the global polite live region (undo/redo results, errors). */
-  status: string;
+  /** Message + nonce for the live region, so repeating the same message is re-announced. */
+  status: { text: string; nonce: number };
   setView: (view: View) => void;
   setSearch: (search: string) => void;
   setSort: (sort: SortSpec | null) => void;
@@ -49,7 +50,7 @@ export const useUi = create<UiState>()((set) => ({
   inspectorOpen: true,
   paletteOpen: false,
   theme: storedTheme(),
-  status: '',
+  status: { text: '', nonce: 0 },
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
   setSort: (sort) => set({ sort }),
@@ -64,5 +65,5 @@ export const useUi = create<UiState>()((set) => ({
     applyTheme(theme);
     set({ theme });
   },
-  setStatus: (status) => set({ status }),
+  setStatus: (text) => set((s) => ({ status: { text, nonce: s.status.nonce + 1 } })),
 }));

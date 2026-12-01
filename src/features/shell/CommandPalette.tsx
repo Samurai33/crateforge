@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   Autocomplete,
   Dialog,
@@ -26,12 +27,22 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
   const { contains } = useFilter({ sensitivity: 'base' });
+  // Run the chosen action only after the modal has closed and restored focus; running it inside
+  // the modal's focus scope would pull focus back (e.g. "Search the library").
+  const pending = useRef<PaletteAction | undefined>(undefined);
+  useEffect(() => {
+    if (!open && pending.current) {
+      const action = pending.current;
+      pending.current = undefined;
+      requestAnimationFrame(() => action.run());
+    }
+  }, [open]);
   return (
     <ModalOverlay
       isOpen={open}
       onOpenChange={setOpen}
       isDismissable
-      className="fixed inset-0 z-50 flex justify-center bg-black/40 pt-[15vh]"
+      className="fixed inset-0 z-50 flex justify-center bg-scrim pt-[15vh]"
     >
       <Modal className="h-fit w-full max-w-lg rounded-lg border border-border-strong bg-surface-raised shadow-xl">
         <Dialog aria-label={t('palette.title')} className="outline-none">
@@ -45,8 +56,8 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
             <Menu
               items={actions}
               onAction={(key) => {
+                pending.current = actions.find((a) => a.id === key);
                 setOpen(false);
-                actions.find((a) => a.id === key)?.run();
               }}
               renderEmptyState={() => <p className="p-3 text-fg-muted">{t('palette.empty')}</p>}
               className="max-h-80 overflow-auto p-1 outline-none"
@@ -55,7 +66,7 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
                 <MenuItem
                   id={a.id}
                   textValue={a.label}
-                  className="flex cursor-default items-center justify-between rounded-md px-2 py-1.5 outline-none data-[focused]:bg-selection data-[focused]:text-selection-fg"
+                  className="flex cursor-default items-center justify-between rounded-md px-2 py-1.5 outline-none data-[focused]:bg-selection data-[focused]:text-selection-fg data-[focused]:outline-2 data-[focused]:outline-focus data-[focused]:-outline-offset-2"
                 >
                   {a.label}
                   {a.shortcut && <kbd className="text-xs opacity-80">{formatShortcut(a.shortcut)}</kbd>}

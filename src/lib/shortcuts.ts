@@ -26,6 +26,16 @@ export function formatShortcut(id: ShortcutId): string {
     .join(IS_MAC ? '' : '+');
 }
 
+/** `aria-keyshortcuts` syntax (Meta+K / Control+K), not the display form. */
+export function ariaShortcut(id: ShortcutId): string {
+  return id
+    .split('+')
+    .map((part) =>
+      part === 'mod' ? (IS_MAC ? 'Meta' : 'Control') : part === 'shift' ? 'Shift' : part.toUpperCase(),
+    )
+    .join('+');
+}
+
 function matches(id: ShortcutId, e: KeyboardEvent): boolean {
   const parts = id.split('+');
   const key = parts[parts.length - 1];

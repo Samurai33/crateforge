@@ -2,7 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Construction } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { commands, events, type JobInfo, type TrackRow_Serialize as TrackRow } from '../bindings';
+import {
+  commands,
+  events,
+  type JobInfo,
+  type TrackColumn,
+  type TrackRow_Serialize as TrackRow,
+} from '../bindings';
 import { LibraryView } from '../features/library/LibraryView';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
@@ -14,6 +20,24 @@ import { LANGUAGES } from '../lib/i18n';
 import { type ShortcutId, useShortcuts } from '../lib/shortcuts';
 import { useUi } from './store';
 
+/** Columns offered as "Sort by …" in the palette (keyboard path to sorting, WCAG 2.1.1). */
+const SORTABLE = [
+  'title',
+  'artist',
+  'bpm',
+  'key',
+  'genre',
+  'date_added',
+] as const satisfies readonly TrackColumn[];
+const COLUMN_LABEL: Record<(typeof SORTABLE)[number], string> = {
+  title: 'title',
+  artist: 'artist',
+  bpm: 'bpm',
+  key: 'key',
+  genre: 'genre',
+  date_added: 'added',
+};
+
 /** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
 export function App() {
   const { t, i18n } = useTranslation();
@@ -22,6 +46,8 @@ export function App() {
   const toggleInspector = useUi((s) => s.toggleInspector);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const setTheme = useUi((s) => s.setTheme);
+  const sort = useUi((s) => s.sort);
+  const setSort = useUi((s) => s.setSort);
   const status = useUi((s) => s.status);
   const setStatus = useUi((s) => s.setStatus);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -102,13 +128,27 @@ export function App() {
       { id: 'theme-system', label: t('palette.actions.themeSystem'), run: () => setTheme('system') },
       { id: 'theme-dark', label: t('palette.actions.themeDark'), run: () => setTheme('dark') },
       { id: 'theme-light', label: t('palette.actions.themeLight'), run: () => setTheme('light') },
+      ...SORTABLE.map((column) => ({
+        id: `sort-${column}`,
+        label: t('palette.actions.sortBy', { column: t(`columns.${COLUMN_LABEL[column]}`) }),
+        run: () => setSort({ column, descending: false }),
+      })),
+      ...(sort
+        ? [
+            {
+              id: 'sort-reverse',
+              label: t('palette.actions.reverseSort'),
+              run: () => setSort({ ...sort, descending: !sort.descending }),
+            },
+          ]
+        : []),
       ...LANGUAGES.map((l) => ({
         id: `lang-${l.code}`,
         label: t('palette.actions.language', { language: l.label }),
         run: () => void i18n.changeLanguage(l.code),
       })),
     ],
-    [i18n, runHistory, setTheme, t, toggleInspector],
+    [i18n, runHistory, setSort, setTheme, sort, t, toggleInspector],
   );
 
   const onSelectTrack = useCallback(
@@ -141,7 +181,9 @@ export function App() {
       </div>
       <CommandPalette actions={actions} />
       <p aria-live="polite" className="sr-only">
-        {status}
+        {/* alternating zero-width space: repeating the same message still changes the region */}
+        {status.text}
+        {status.nonce % 2 ? '\u200b' : ''}
       </p>
     </div>
   );

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { TrackRow_Serialize as TrackRow } from '../../bindings';
-import { formatBpm, formatDate, formatDuration } from '../../lib/format';
+import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 
 /** Right panel with the selected track's details (LIB-06; editing arrives in E06). */
 export function Inspector({ track, count }: { track: TrackRow | undefined; count: number }) {
@@ -34,7 +34,11 @@ export function Inspector({ track, count }: { track: TrackRow | undefined; count
         <p className="text-fg-muted">{t('inspector.empty')}</p>
       ) : (
         <>
-          {count > 1 && <p className="mb-2 text-fg-muted">{t('inspector.multi', { count })}</p>}
+          {count > 1 && (
+            <p className="mb-2 text-fg-muted">
+              {t('inspector.multi', { count, formatted: formatCount(count, locale) })}
+            </p>
+          )}
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
             {fields.map(([key, value]) => (
               <div key={key} className="contents">

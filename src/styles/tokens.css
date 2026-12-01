@@ -22,6 +22,7 @@
   --cf-danger: oklch(0.7 0.19 25);
   --cf-selection: oklch(0.38 0.09 250);
   --cf-selection-fg: oklch(0.98 0.005 260);
+  --cf-scrim: oklch(0 0 0 / 0.5);
 }
 
 /* Light: when the OS asks for it (unless the user forced dark), or when the user forced light */
@@ -41,6 +42,7 @@
     --cf-danger: oklch(0.52 0.2 25);
     --cf-selection: oklch(0.88 0.05 250);
     --cf-selection-fg: oklch(0.2 0.03 260);
+    --cf-scrim: oklch(0 0 0 / 0.35);
   }
 }
 :root[data-theme="light"] {
@@ -58,6 +60,7 @@
   --cf-danger: oklch(0.52 0.2 25);
   --cf-selection: oklch(0.88 0.05 250);
   --cf-selection-fg: oklch(0.2 0.03 260);
+  --cf-scrim: oklch(0 0 0 / 0.35);
 }
 
 /* High contrast: same specificity as the theme rules and declared after them, so it wins in

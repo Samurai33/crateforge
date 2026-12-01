@@ -16,6 +16,7 @@
   --color-danger: var(--cf-danger);
   --color-selection: var(--cf-selection);
   --color-selection-fg: var(--cf-selection-fg);
+  --color-scrim: var(--cf-scrim);
 }
 
 html,
@@ -32,6 +33,10 @@ body,
 .cf-grid-row {
   contain: content;
   will-change: transform;
+}
+/* Selected rows carry a shape cue, not only a color (WCAG 1.4.1). */
+.cf-grid-row[aria-selected="true"] {
+  box-shadow: inset 4px 0 0 var(--cf-focus);
 }
 
 body {

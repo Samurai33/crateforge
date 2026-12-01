@@ -4,7 +4,8 @@ import { Button, Dialog, DialogTrigger, Input, Popover, SearchField } from 'reac
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import type { JobInfo } from '../../bindings';
-import { formatShortcut } from '../../lib/shortcuts';
+import { formatCount } from '../../lib/format';
+import { ariaShortcut, formatShortcut } from '../../lib/shortcuts';
 
 const SEARCH_DEBOUNCE_MS = 50; // UX.md §7: never more than 50 ms
 
@@ -16,7 +17,8 @@ export function Toolbar({
   jobs: JobInfo[];
   searchRef: React.RefObject<HTMLInputElement | null>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
   const setSearch = useUi((s) => s.setSearch);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const [text, setText] = useState('');
@@ -56,9 +58,9 @@ export function Toolbar({
       </SearchField>
       <span className="flex-1" />
       <DialogTrigger>
-        <Button className={btn} aria-label={t('jobs.tray', { count: running.length })}>
+        <Button className={btn}>
           {running.length > 0 ? <Loader2 aria-hidden="true" size={14} className="animate-spin" /> : null}
-          {t('jobs.button', { count: running.length })}
+          {t('jobs.button', { count: running.length, formatted: formatCount(running.length, locale) })}
         </Button>
         <Popover className="w-80 rounded-md border border-border-strong bg-surface-raised p-3 shadow-lg">
           <Dialog aria-label={t('jobs.title')} className="outline-none">
@@ -78,11 +80,7 @@ export function Toolbar({
           </Dialog>
         </Popover>
       </DialogTrigger>
-      <Button
-        className={btn}
-        onPress={() => setPaletteOpen(true)}
-        aria-keyshortcuts={formatShortcut('mod+k')}
-      >
+      <Button className={btn} onPress={() => setPaletteOpen(true)} aria-keyshortcuts={ariaShortcut('mod+k')}>
         <Command aria-hidden="true" size={14} />
         {t('palette.open')}
         <kbd className="text-fg-muted text-xs">{formatShortcut('mod+k')}</kbd>
