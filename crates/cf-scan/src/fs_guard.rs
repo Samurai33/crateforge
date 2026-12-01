@@ -289,7 +289,9 @@ mod tests {
             "track.",
             "CONOUT$",
             "LPT¹.wav",
-            "a:stream",
+            // Not "a:stream": Windows parses a one-letter "a:" as a drive, so join() would replace
+            // the whole path instead of testing an alternate data stream name.
+            "track.mp3:stream",
             "x?.mp3",
             "t\u{1}.mp3",
         ] {
@@ -308,7 +310,17 @@ mod tests {
         let mut policy = PathPolicy::new();
         policy.add_root(dir.join("music")).unwrap();
         // Does not exist, and would hang/leak if opened: must fail lexically, as OutsideRoots.
-        for hostile in ["/net/attacker/share/x.mp3", "/nonexistent/x.mp3"] {
+        // Windows: a UNC path would send NTLM credentials to the host if it were ever opened.
+        let hostile: &[&str] = if cfg!(windows) {
+            &[
+                r"\\attacker\share\x.mp3",
+                r"\\?\UNC\attacker\share\x.mp3",
+                r"Z:\nonexistent\x.mp3",
+            ]
+        } else {
+            &["/net/attacker/share/x.mp3", "/nonexistent/x.mp3"]
+        };
+        for &hostile in hostile {
             assert_eq!(
                 policy.check(hostile),
                 Err(PathError::OutsideRoots),
@@ -330,7 +342,8 @@ mod tests {
     fn roots_and_targets() {
         let dir = tmp("roots");
         let mut policy = PathPolicy::new();
-        assert_eq!(policy.add_root("/"), Err(PathError::RootTooBroad));
+        let fs_root = if cfg!(windows) { r"C:\" } else { "/" };
+        assert_eq!(policy.add_root(fs_root), Err(PathError::RootTooBroad));
         policy.add_root(dir.join("music")).unwrap();
         let file = policy.check(dir.join("music/sub/a.mp3")).unwrap();
         assert!(!file.is_root());
