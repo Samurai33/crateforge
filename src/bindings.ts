@@ -10,6 +10,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/**  Returns the app name, version and platform. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**  One window of the track grid (never the whole library; ARCHITECTURE.md §3). */
+	libraryPage: (query: TrackQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TrackPage_Serialize>("library_page", { query }, options),
 	/**  Current and recently finished background jobs, newest first. */
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */
@@ -133,6 +135,89 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
+
+export type SortSpec = {
+	column: TrackColumn,
+	descending: boolean,
+};
+
+/**  Columns the grid can sort by. */
+export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added";
+
+export type TrackPage = TrackPage_Serialize | TrackPage_Deserialize;
+
+export type TrackPage_Deserialize = {
+	/**  Rows matching the query (for `aria-rowcount` and the scrollbar). */
+	total: number,
+	offset: number,
+	rows: TrackRow_Deserialize[],
+};
+
+export type TrackPage_Serialize = {
+	/**  Rows matching the query (for `aria-rowcount` and the scrollbar). */
+	total: number,
+	offset: number,
+	rows: TrackRow_Serialize[],
+};
+
+export type TrackQuery = TrackQuery_Serialize | TrackQuery_Deserialize;
+
+export type TrackQuery_Deserialize = {
+	offset: number,
+	limit: number,
+	sort?: SortSpec | null,
+	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
+	search?: string | null,
+};
+
+export type TrackQuery_Serialize = {
+	offset: number,
+	limit: number,
+	sort: SortSpec | null,
+	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
+	search: string | null,
+};
+
+/**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
+export type TrackRow = TrackRow_Serialize | TrackRow_Deserialize;
+
+/**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
+export type TrackRow_Deserialize = {
+	id: number | null,
+	title?: string | null,
+	artist?: string | null,
+	album?: string | null,
+	genre?: string | null,
+	label?: string | null,
+	bpm?: number | null,
+	key?: string | null,
+	durationMs?: number | null,
+	bitrate?: number | null,
+	year?: number | null,
+	rating?: number | null,
+	format?: string | null,
+	dateAdded: number | null,
+	missing: boolean,
+};
+
+/**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
+export type TrackRow_Serialize = {
+	id: number | null,
+	title: string | null,
+	artist: string | null,
+	album: string | null,
+	genre: string | null,
+	label: string | null,
+	bpm: number | null,
+	key: string | null,
+	durationMs: number | null,
+	bitrate: number | null,
+	year: number | null,
+	rating: number | null,
+	format: string | null,
+	dateAdded: number | null,
+	missing: boolean,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

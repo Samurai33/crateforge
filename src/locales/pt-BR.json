@@ -17,5 +17,110 @@
     "backup_failed": "O backup automático falhou, então nada foi alterado.",
     "busy": "Uma tarefa em segundo plano está alterando sua biblioteca. Tente de novo quando ela terminar.",
     "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança."
+  },
+  "nav": {
+    "label": "Navegação",
+    "library": "Biblioteca",
+    "incoming": "Novas faixas",
+    "tools": "Ferramentas",
+    "quickFixes": "Correções rápidas",
+    "duplicates": "Encontrar duplicatas",
+    "sync": "Sincronizar",
+    "playlists": "Playlists",
+    "noPlaylists": "Nenhuma playlist ainda",
+    "views": "Visualizações",
+    "libraryGroup": "Biblioteca"
+  },
+  "search": {
+    "label": "Buscar na biblioteca",
+    "placeholder": "Buscar título, artista, álbum, selo, gênero…",
+    "clear": "Limpar busca"
+  },
+  "columns": {
+    "title": "Título",
+    "artist": "Artista",
+    "album": "Álbum",
+    "genre": "Gênero",
+    "label": "Selo",
+    "bpm": "BPM",
+    "key": "Tom",
+    "time": "Duração",
+    "year": "Ano",
+    "rating": "Nota",
+    "bitrate": "Bitrate",
+    "format": "Formato",
+    "added": "Adicionada"
+  },
+  "rating": {
+    "stars_one": "{{count}} estrela",
+    "stars_other": "{{count}} estrelas"
+  },
+  "library": {
+    "gridLabel": "Faixas",
+    "count_one": "{{formatted}} faixa",
+    "count_other": "{{formatted}} faixas",
+    "selected_one": "{{formatted}} selecionada",
+    "selected_other": "{{formatted}} selecionadas",
+    "emptyTitle": "Sua biblioteca está vazia",
+    "emptyHint": "Importe do Rekordbox, Serato, Traktor ou de uma pasta de músicas (na próxima atualização). Para testar agora, rode “pnpm seed:demo 100000”.",
+    "noResults": "Nenhuma faixa corresponde à busca",
+    "noResultsHint": "Tente menos palavras ou palavras mais curtas."
+  },
+  "grid": {
+    "sortedAsc": "Ordenado por {{column}}, crescente. {{count}} faixas",
+    "sortedDesc": "Ordenado por {{column}}, decrescente. {{count}} faixas"
+  },
+  "inspector": {
+    "title": "Detalhes da faixa",
+    "empty": "Selecione uma faixa para ver os detalhes.",
+    "multi": "{{formatted}} faixas selecionadas — mostrando a que está em foco.",
+    "none": "—"
+  },
+  "player": {
+    "label": "Player",
+    "play": "Tocar",
+    "idle": "Nada tocando. A reprodução chega junto com a importação."
+  },
+  "jobs": {
+    "title": "Tarefas em segundo plano",
+    "none": "Nenhuma tarefa em segundo plano.",
+    "button_one": "{{formatted}} tarefa",
+    "button_other": "{{formatted}} tarefas",
+    "state": {
+      "queued": "Na fila",
+      "running": "Em andamento",
+      "done": "Concluída",
+      "failed": "Falhou",
+      "cancelled": "Cancelada"
+    }
+  },
+  "palette": {
+    "open": "Comandos",
+    "title": "Paleta de comandos",
+    "search": "Buscar comandos",
+    "placeholder": "Digite um comando…",
+    "empty": "Nenhum comando encontrado.",
+    "actions": {
+      "search": "Buscar na biblioteca",
+      "inspector": "Mostrar ou ocultar detalhes da faixa",
+      "undo": "Desfazer",
+      "redo": "Refazer",
+      "themeSystem": "Tema: seguir o sistema",
+      "themeDark": "Tema: escuro",
+      "themeLight": "Tema: claro",
+      "language": "Idioma: {{language}}",
+      "sortBy": "Ordenar por {{column}}",
+      "reverseSort": "Inverter a ordem"
+    }
+  },
+  "history": {
+    "undoDone": "Desfeito: {{action}}",
+    "redoDone": "Refeito: {{action}}",
+    "nothingToUndo": "Nada para desfazer.",
+    "nothingToRedo": "Nada para refazer."
+  },
+  "comingSoon": {
+    "title": "Em breve",
+    "hint": "Esta área chega no Beta 1. A Biblioteca já pode ser explorada."
   }
 }

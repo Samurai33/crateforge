@@ -15,6 +15,11 @@ crate-type = ["rlib"]
 name = "gen-bindings"
 path = "src/bin/gen_bindings.rs"
 
+[[bin]]
+name = "seed-demo"
+path = "src/bin/seed_demo.rs"
+required-features = ["dev-tools"]
+
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = ["isolation"] }
 
@@ -36,6 +41,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # Serve the embedded frontend instead of devUrl for plain `cargo build` (ADR-0004 spike lesson).
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# Developer-only binaries (seed-demo); never built into releases.
+dev-tools = []
 
 [lints]
 workspace = true

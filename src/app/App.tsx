@@ -1,55 +1,201 @@
-import { useQuery } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
-import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { useQueryClient } from '@tanstack/react-query';
+import { Construction } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { commands } from '../bindings';
+import {
+  commands,
+  events,
+  type JobInfo,
+  type TrackColumn,
+  type TrackRow_Serialize as TrackRow,
+} from '../bindings';
+import { LibraryView } from '../features/library/LibraryView';
+import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
+import { Inspector } from '../features/shell/Inspector';
+import { PlayerBar } from '../features/shell/PlayerBar';
+import { Sidebar } from '../features/shell/Sidebar';
+import { Toolbar } from '../features/shell/Toolbar';
 import { toApiError } from '../lib/api';
-import { LANGUAGES, type LanguageCode } from '../lib/i18n';
+import { LANGUAGES } from '../lib/i18n';
+import { type ShortcutId, useShortcuts } from '../lib/shortcuts';
+import { useUi } from './store';
 
-/** E01 placeholder screen: proves IPC, i18n, tokens and RAC end-to-end. The real shell lands in E04. */
+/** Columns offered as "Sort by …" in the palette (keyboard path to sorting, WCAG 2.1.1). */
+const SORTABLE = [
+  'title',
+  'artist',
+  'bpm',
+  'key',
+  'genre',
+  'date_added',
+] as const satisfies readonly TrackColumn[];
+const COLUMN_LABEL: Record<(typeof SORTABLE)[number], string> = {
+  title: 'title',
+  artist: 'artist',
+  bpm: 'bpm',
+  key: 'key',
+  genre: 'genre',
+  date_added: 'added',
+};
+
+/** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
 export function App() {
   const { t, i18n } = useTranslation();
-  const info = useQuery({ queryKey: ['app_info'], queryFn: () => commands.appInfo() });
-  const current = (i18n.resolvedLanguage ?? 'en') as LanguageCode;
+  const view = useUi((s) => s.view);
+  const inspectorOpen = useUi((s) => s.inspectorOpen);
+  const toggleInspector = useUi((s) => s.toggleInspector);
+  const setPaletteOpen = useUi((s) => s.setPaletteOpen);
+  const setTheme = useUi((s) => s.setTheme);
+  const sort = useUi((s) => s.sort);
+  const setSort = useUi((s) => s.setSort);
+  const status = useUi((s) => s.status);
+  const setStatus = useUi((s) => s.setStatus);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
+    track: undefined,
+    count: 0,
+  });
+  const [jobs, setJobs] = useState<JobInfo[]>([]);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const queryClient = useQueryClient();
+
+  // Job tray: initial list + live updates.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void commands.jobsList().then(setJobs, () => setJobs([]));
+    void events.jobUpdated
+      .listen((e) => {
+        const job = e.payload;
+        setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 50));
+        if (job.state === 'done') {
+          setRefreshToken((n) => n + 1);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+    return () => unlisten?.();
+  }, []);
+
+  const runHistory = useCallback(
+    async (kind: 'undo' | 'redo') => {
+      try {
+        const batch = kind === 'undo' ? await commands.historyUndo() : await commands.historyRedo();
+        setStatus(
+          batch
+            ? t(`history.${kind}Done`, { action: t(batch.label) })
+            : t(`history.nothingTo${kind === 'undo' ? 'Undo' : 'Redo'}`),
+        );
+        if (batch) {
+          setRefreshToken((n) => n + 1);
+          void queryClient.invalidateQueries();
+        }
+      } catch (e) {
+        setStatus(t(`errors.${toApiError(e).code}`));
+      }
+    },
+    [queryClient, setStatus, t],
+  );
+
+  const shortcuts = useMemo<Partial<Record<ShortcutId, () => void>>>(
+    () => ({
+      'mod+k': () => setPaletteOpen(true),
+      'mod+f': () => searchRef.current?.focus(),
+      'mod+i': toggleInspector,
+      'mod+z': () => void runHistory('undo'),
+      'mod+shift+z': () => void runHistory('redo'),
+    }),
+    [runHistory, setPaletteOpen, toggleInspector],
+  );
+  useShortcuts(shortcuts);
+
+  const actions = useMemo<PaletteAction[]>(
+    () => [
+      {
+        id: 'search',
+        label: t('palette.actions.search'),
+        shortcut: 'mod+f',
+        run: () => searchRef.current?.focus(),
+      },
+      { id: 'inspector', label: t('palette.actions.inspector'), shortcut: 'mod+i', run: toggleInspector },
+      { id: 'undo', label: t('palette.actions.undo'), shortcut: 'mod+z', run: () => void runHistory('undo') },
+      {
+        id: 'redo',
+        label: t('palette.actions.redo'),
+        shortcut: 'mod+shift+z',
+        run: () => void runHistory('redo'),
+      },
+      { id: 'theme-system', label: t('palette.actions.themeSystem'), run: () => setTheme('system') },
+      { id: 'theme-dark', label: t('palette.actions.themeDark'), run: () => setTheme('dark') },
+      { id: 'theme-light', label: t('palette.actions.themeLight'), run: () => setTheme('light') },
+      ...SORTABLE.map((column) => ({
+        id: `sort-${column}`,
+        label: t('palette.actions.sortBy', { column: t(`columns.${COLUMN_LABEL[column]}`) }),
+        run: () => setSort({ column, descending: false }),
+      })),
+      ...(sort
+        ? [
+            {
+              id: 'sort-reverse',
+              label: t('palette.actions.reverseSort'),
+              run: () => setSort({ ...sort, descending: !sort.descending }),
+            },
+          ]
+        : []),
+      ...LANGUAGES.map((l) => ({
+        id: `lang-${l.code}`,
+        label: t('palette.actions.language', { language: l.label }),
+        run: () => void i18n.changeLanguage(l.code),
+      })),
+    ],
+    [i18n, runHistory, setSort, setTheme, sort, t, toggleInspector],
+  );
+
+  const onSelectTrack = useCallback(
+    (track: TrackRow | undefined, count: number) => setSelected({ track, count }),
+    [],
+  );
 
   return (
-    <main className="flex h-full flex-col items-center justify-center gap-4 bg-bg p-8 text-fg">
-      <h1 className="font-semibold text-2xl">{t('app.name')}</h1>
-      <p className="text-fg-muted">{t('app.tagline')}</p>
-      <p className="text-fg-muted" aria-live="polite">
-        {info.isPending && t('app.loading')}
-        {info.isError && t(`errors.${toApiError(info.error).code}`)}
-        {info.data && t('app.versionLine', info.data)}
+    <div
+      className="grid h-full bg-bg text-fg"
+      style={{
+        gridTemplateRows: '44px minmax(0, 1fr) 48px',
+        gridTemplateColumns: inspectorOpen ? '220px minmax(0, 1fr) 300px' : '220px minmax(0, 1fr)',
+      }}
+    >
+      <div className="col-span-full grid">
+        <Toolbar jobs={jobs} searchRef={searchRef} />
+      </div>
+      <Sidebar />
+      <main className="min-h-0 min-w-0">
+        {view === 'library' ? (
+          <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
+        ) : (
+          <ComingSoon />
+        )}
+      </main>
+      {inspectorOpen && <Inspector track={selected.track} count={selected.count} />}
+      <div className="col-span-full grid">
+        <PlayerBar />
+      </div>
+      <CommandPalette actions={actions} />
+      <p aria-live="polite" className="sr-only">
+        {/* alternating zero-width space: repeating the same message still changes the region */}
+        {status.text}
+        {status.nonce % 2 ? '\u200b' : ''}
       </p>
-      <ToggleButtonGroup
-        aria-label={t('app.language')}
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[current]}
-        onSelectionChange={(keys) => {
-          const [code] = [...keys];
-          if (typeof code === 'string') {
-            void i18n.changeLanguage(code);
-          }
-        }}
-        className="flex gap-2"
-      >
-        {LANGUAGES.map((l) => (
-          <ToggleButton
-            key={l.code}
-            id={l.code}
-            lang={l.code}
-            className="flex min-h-6 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1 text-fg data-[hovered]:bg-surface-raised data-[selected]:border-2 data-[selected]:border-accent data-[selected]:font-semibold"
-          >
-            {({ isSelected }) => (
-              <>
-                {isSelected && <Check aria-hidden="true" size={14} />}
-                {l.label}
-              </>
-            )}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
-    </main>
+    </div>
+  );
+}
+
+function ComingSoon() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+      <Construction aria-hidden="true" size={32} className="text-fg-muted" />
+      <p className="font-semibold">{t('comingSoon.title')}</p>
+      <p className="text-fg-muted">{t('comingSoon.hint')}</p>
+    </div>
   );
 }

@@ -1,0 +1,176 @@
+import { Library } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useUi } from '../../app/store';
+import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
+import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
+import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { useTrackWindow } from './useTrackWindow';
+
+interface Props {
+  onSelectTrack: (track: TrackRow | undefined, count: number) => void;
+  refreshToken: number;
+}
+
+/** The track browser (LIB-02): virtualized grid over a windowed, server-sorted query. */
+export function LibraryView({ onSelectTrack, refreshToken }: Props) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const search = useUi((s) => s.search);
+  const sort = useUi((s) => s.sort);
+  const setSort = useUi((s) => s.setSort);
+  const setStatus = useUi((s) => s.setStatus);
+  const data = useTrackWindow(search, sort);
+  const [selection, setSelection] = useState<Set<number>>(new Set());
+  const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
+  const { refresh } = data;
+
+  useEffect(() => {
+    if (refreshToken > 0) {
+      refresh();
+    }
+  }, [refreshToken, refresh]);
+
+  // New query → clear the selection (indexes refer to the old order).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on query change only
+  useEffect(() => {
+    setSelection(new Set());
+    setActiveIndex(undefined);
+  }, [search, sort]);
+
+  // The inspector follows the focused row, and updates when that row's window finishes loading.
+  const activeTrack = activeIndex === undefined ? undefined : data.getRow(activeIndex);
+  useEffect(() => {
+    onSelectTrack(activeTrack, selection.size);
+  }, [activeTrack, selection.size, onSelectTrack]);
+
+  const columns = useMemo<GridColumn<TrackRow>[]>(
+    () => [
+      { id: 'title', header: t('columns.title'), width: 280, sortable: true, cell: (r) => r.title },
+      { id: 'artist', header: t('columns.artist'), width: 200, sortable: true, cell: (r) => r.artist },
+      {
+        id: 'bpm',
+        header: t('columns.bpm'),
+        width: 72,
+        align: 'end',
+        sortable: true,
+        cell: (r) => formatBpm(r.bpm, locale),
+      },
+      { id: 'key', header: t('columns.key'), width: 56, sortable: true, cell: (r) => r.key },
+      {
+        id: 'duration',
+        header: t('columns.time'),
+        width: 64,
+        align: 'end',
+        sortable: true,
+        cell: (r) => formatDuration(r.durationMs),
+      },
+      { id: 'genre', header: t('columns.genre'), width: 140, sortable: true, cell: (r) => r.genre },
+      { id: 'album', header: t('columns.album'), width: 180, sortable: true, cell: (r) => r.album },
+      { id: 'label', header: t('columns.label'), width: 150, sortable: true, cell: (r) => r.label },
+      { id: 'year', header: t('columns.year'), width: 60, align: 'end', sortable: true, cell: (r) => r.year },
+      {
+        id: 'rating',
+        header: t('columns.rating'),
+        width: 70,
+        sortable: true,
+        cell: (r) => (r.rating ? t('rating.stars', { count: r.rating }) : ''),
+      },
+      {
+        id: 'bitrate',
+        header: t('columns.bitrate'),
+        width: 76,
+        align: 'end',
+        sortable: true,
+        cell: (r) => r.bitrate,
+      },
+      { id: 'format', header: t('columns.format'), width: 70, sortable: true, cell: (r) => r.format },
+      {
+        id: 'date_added',
+        header: t('columns.added'),
+        width: 120,
+        sortable: true,
+        cell: (r) => formatDate(r.dateAdded, locale),
+      },
+    ],
+    [t, locale],
+  );
+
+  const onSortChange = useCallback(
+    (s: GridSort) => {
+      setSort({ column: s.columnId as TrackColumn, descending: s.descending });
+      const col = columns.find((c) => c.id === s.columnId);
+      const count = formatCount(data.total ?? 0, locale);
+      setStatus(t(s.descending ? 'grid.sortedDesc' : 'grid.sortedAsc', { column: col?.header ?? '', count }));
+    },
+    [columns, data.total, locale, setSort, setStatus, t],
+  );
+
+  const onSelectionChange = useCallback((next: Set<number>, index: number) => {
+    setSelection(next);
+    setActiveIndex(index);
+  }, []);
+
+  const total = data.total ?? 0;
+  const gridSort = sort ? { columnId: sort.column, descending: sort.descending } : undefined;
+
+  return (
+    <section aria-labelledby="library-heading" className="flex h-full min-h-0 flex-col">
+      <header className="flex items-baseline gap-3 px-3 py-2">
+        <h1 id="library-heading" className="font-semibold text-base">
+          {t('nav.library')}
+        </h1>
+        <p className="text-fg-muted" aria-live="polite">
+          {data.total === undefined
+            ? t('app.loading')
+            : t('library.count', { count: total, formatted: formatCount(total, locale) })}
+        </p>
+        {/* not live: the grid already announces selection changes per row */}
+        {selection.size > 1 && (
+          <p className="text-fg-muted">
+            {t('library.selected', { count: selection.size, formatted: formatCount(selection.size, locale) })}
+          </p>
+        )}
+      </header>
+      {data.error && (
+        <p role="alert" className="mx-3 mb-2 rounded-md border border-danger px-3 py-2 text-danger">
+          {t(`errors.${data.error}`)}
+        </p>
+      )}
+      <div className="min-h-0 flex-1 border-border border-t">
+        <Grid
+          label={t('library.gridLabel')}
+          rowCount={total}
+          columns={columns}
+          getRow={data.getRow}
+          onRangeChange={data.onRangeChange}
+          sort={gridSort}
+          onSortChange={onSortChange}
+          selection={selection}
+          onSelectionChange={onSelectionChange}
+          onActiveChange={setActiveIndex}
+          loadingLabel={t('app.loading')}
+          resetKey={`${search}\u0000${sort?.column ?? ''}\u0000${String(sort?.descending ?? '')}`}
+          empty={
+            data.total === undefined ? (
+              <p className="px-3 py-4 text-fg-muted">{t('app.loading')}</p>
+            ) : (
+              <EmptyLibrary searching={search.trim() !== ''} />
+            )
+          }
+        />
+      </div>
+    </section>
+  );
+}
+
+function EmptyLibrary({ searching }: { searching: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+      <Library aria-hidden="true" size={32} className="text-fg-muted" />
+      <p className="font-semibold">{t(searching ? 'library.noResults' : 'library.emptyTitle')}</p>
+      <p className="max-w-md text-fg-muted">{t(searching ? 'library.noResultsHint' : 'library.emptyHint')}</p>
+    </div>
+  );
+}
