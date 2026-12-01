@@ -34,3 +34,46 @@ deliberately don't do it.
 - Our clearest edges: no account, no gating, two-way sync with preview/verify, privacy.
 - Their clearest edges to match: guided first run that routes to the right import, a health home page, smartlist
   templates, a native menu bar, and dialogs that show counts and shortcuts before acting.
+
+## 2026-12-01 — public manual review (lexicondj.com/manual)
+
+### Playlists & smartlists (E07, applied now)
+| Behavior in Lexicon | Ours | Status |
+|---|---|---|
+| Rules: any / all, plus OR links inside "all" | Nested AND/OR groups (a superset) | done |
+| Regex rule (with case flag; long patterns match nothing) | `matches` op: `regex` crate (linear time), case-insensitive, pattern ≤ 500 chars, compiled-size cap | planned (E07) |
+| Date rules "this week / month / year" (no date needed, roll over by themselves) | Same three ops, local calendar | planned (E07) |
+| File name field separate from location | `file_name` field | planned (E07) |
+| A smartlist without rules is empty | Same (we matched everything before) | planned (E07) |
+| "Duplicate as playlist" (static copy of a smartlist) | Same | planned (E07) |
+| Duplicating a smartlist opens its editor | Same | planned (E07 UI) |
+| Tracks can't be removed from a smartlist (Delete greyed out) | Same | planned (E07 UI) |
+| Reorder by drag only for one normal playlist, sorted by #, no filters | Same rule (manual order = no sort, no search); keyboard alternative too | planned (E07 UI) |
+| Delete key removes from playlist; deleting a playlist shows a notice with Undo | Delete removes entries (undoable); deleted lists go to Recently deleted + Undo | planned (E07 UI) |
+| Search box above the playlist tree | Same | planned (E07 UI) |
+| "Send to → New playlist" from the selection | Same | planned (E07 UI) |
+| Selected tracks: count shown next to each playlist containing them | Later (needs a per-selection query) | todo |
+| Recency filter on the tree (new/used 24h/7d/session) | Later | todo |
+| Favorite playlists (quick drop targets) | Later | todo |
+| Save track-browser filters as a smartlist | Our search syntax → rules converter | todo (E07 stretch / E08) |
+| Smartlist cache refreshed at most every 30 s | Ours is live SQL on every query (no stale lists); keep within PERF budgets | better |
+| Per-DJ-app compatibility badges in the smartlist editor | Needs the sync adapters' capabilities (SYNC-14) | todo (E10/E20) |
+| Drop a folder or M3U(8) on the tree → playlists mirroring the folder structure | Import feature | todo (E10, m3u import) |
+
+### Manual topics missing from our PRD (review with the matching epic)
+| Topic | Note | Likely home |
+|---|---|---|
+| Import/Sync Pioneer USB "OneLibrary" | New Pioneer device library, next to export.pdb (SYNC-12) | V1 (E19) |
+| Import .m3u playlists; Sync to Apple Music | We only import Apple Music XML; m3u is export-only | E10 |
+| Key conversion settings | Part of field mapping (SYNC-08)? check | E10 |
+| Archive (hide tracks without deleting) | Not in PRD | todo |
+| Artist cleanup / Genre cleanup | Bulk normalize artist and genre values | E08 (FIX-02) |
+| Find broken tracks / Find unused files | Corrupt files; files in music folders not in the library | E08/E09 or V1 |
+| Smart Fixes list (12 fixes) | Compare with our FIX-02 list | E08 |
+| Music player queue, beat jump | Not in PRD | E14 |
+| Playlist tools: cross reference, prefix playlists, rewrite order | Beyond PL-04 | V1 (E22) |
+| Playlist occurrence (in how many playlists) | Inspector Playlists tab shows names; add a count column | todo |
+| Beatshift fixer | Fixes grid offsets between apps (MP3 decoder offsets) — matters for sync | E10/E15 |
+| Track Matcher, Track Discovery, Ghost Curator, Sidepanel, Share | Read their pages before deciding | todo |
+| Stream Deck, Import tags from CSV, Multiple libraries | Not in PRD | todo |
+| Streaming tracks / transfer to local, Charts, Beatport, Store links, Cloud storage, Mobile app, DeckConnect | Online / P2 / paid hardware link | P2 |
