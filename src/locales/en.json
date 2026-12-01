@@ -95,7 +95,10 @@
       "decode": "Playback stopped: part of the file is damaged.",
       "device": "The audio output stopped working. Play the track again to reconnect.",
       "noDevice": "No audio output found. Check your speakers or headphones."
-    }
+    },
+    "positionValue": "{{position}} of {{duration}}",
+    "nowPlaying": "Playing {{title}} by {{artist}}",
+    "nowPlayingTitle": "Playing {{title}}"
   },
   "jobs": {
     "title": "Background tasks",
@@ -143,7 +146,9 @@
       "seekForward": "Skip forward 10 seconds",
       "checkMissing": "Check for missing files",
       "relocate": "Relocate missing files…",
-      "remap": "Drive remap…"
+      "remap": "Remap a drive…",
+      "mute": "Mute or unmute",
+      "relocateReview": "Review relocate matches"
     }
   },
   "history": {
@@ -159,32 +164,39 @@
   },
   "import": {
     "button": "Import folder",
-    "started": "Import started. You can keep working while it runs."
+    "started": "Import started. You can keep working while it runs.",
+    "done": "Import finished."
   },
   "missing": {
-    "banner_one": "{{formatted}} track's file is missing.",
-    "banner_other": "{{formatted}} tracks' files are missing.",
+    "banner_one": "The file for {{formatted}} track is missing.",
+    "banner_other": "Files for {{formatted}} tracks are missing.",
     "relocate": "Relocate…",
-    "remap": "Drive remap…",
+    "remap": "Remap a drive…",
     "check": "Check again",
-    "checkStarted": "Checking your files…"
+    "checkStarted": "Checking your files…",
+    "checkDone": "Finished checking your files."
   },
   "relocate": {
     "title": "Relocate missing files",
     "intro": "These files were found in the folder you chose. Matches by name and size are selected; check the others before you relocate them.",
     "listLabel": "Files found",
-    "nameOnly": "Name only",
-    "from": "Was:",
-    "to": "Now:",
+    "nameOnly": "Name match only",
     "cancel": "Cancel",
     "apply_one": "Relocate {{formatted}} track",
     "apply_other": "Relocate {{formatted}} tracks",
-    "applying_one": "Relocating {{formatted}} track. You can undo this.",
-    "applying_other": "Relocating {{formatted}} tracks. You can undo this.",
+    "applying_one": "Relocating {{formatted}} track…",
+    "applying_other": "Relocating {{formatted}} tracks…",
     "scanning": "Looking for your missing files…",
     "found_one": "Found {{formatted}} missing file.",
     "found_other": "Found {{formatted}} missing files.",
-    "noMatches": "None of the missing files were found in that folder."
+    "noMatches": "None of the missing files were found in that folder.",
+    "titleArtist": "{{title}} — {{artist}}",
+    "fromPath": "Was: {{path}}",
+    "toPath": "Now: {{path}}",
+    "applyNone": "Relocate",
+    "done": "Missing files relocated. You can undo this.",
+    "review_one": "Review {{formatted}} match",
+    "review_other": "Review {{formatted}} matches"
   },
   "remap": {
     "title": "Drive remap",
@@ -194,11 +206,11 @@
     "arrow": "is now at",
     "remove": "Remove the rule for {{from}}",
     "from": "Old location",
-    "fromHint": "For example E:\\Music or /Volumes/DJ_SSD/Music",
+    "fromHint": "For example, E:\\Music or /Volumes/DJ_SSD/Music",
     "choose": "Choose new location…",
     "close": "Close",
     "added": "Rule added. Checking your files again…",
     "removed": "Rule removed. Checking your files again…",
-    "invalidFrom": "Enter the old location as a full path, for example E:\\Music."
+    "invalidFrom": "Enter the old location as a full path, for example, E:\\Music."
   }
 }

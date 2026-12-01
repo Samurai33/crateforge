@@ -19,7 +19,7 @@ capabilities/CSP baseline reviewed; grid scrolls 100k rows ≥ 58 fps in CI Chro
 de-duplicated with merge (playlists intact), and exported back to Rekordbox XML and Traktor NML; round-trip fixtures
 identical; no data-loss path (verify + rollback proven); release gate 1–9 passed; signed beta builds mac + win.
 
-- [ ] **E05** (#7) **Library import & files** — folder scan + lofty tags (LIB-01), unchanged-skip, missing files + relocate + drive remap (LIB-08/14), album art cache (read), Rust player (cpal+symphonia) + overview waveform (LIB-05, ANA-01 overview only).
+- [x] **E05** (#7) **Library import & files** — folder scan + lofty tags (LIB-01), unchanged-skip, missing files + relocate + drive remap (LIB-08/14), album art cache (read), Rust player (cpal+symphonia) + overview waveform (LIB-05, ANA-01 overview only).
 - [ ] **E06** (#8) **Browse & edit** — paged `library_list_tracks`, FTS + query syntax + autocomplete (LIB-02/03/13), inspector (LIB-06), inline + bulk edit + find/replace (TAG-01/02), custom tags + categories (TAG-03), ratings/colors.
 - [ ] **E07** (#9) **Playlists & smartlists** — tree CRUD + DnD + keyboard alternatives (PL-01), smartlist rules → SQL incl. nested groups, playlist refs, limit (PL-02/06), "Recently deleted".
 - [ ] **E08** (#10) **Smart Fixes** — framework + preview diff + batch apply/undo (FIX-01), all built-in P0 fixes (FIX-02), Quick Fixes sidebar counts.

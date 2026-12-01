@@ -16,6 +16,7 @@
 ## LIB-05 Player
 Rust-side playback (`cpal` + symphonia) to avoid webview audio limits on formats like AIFF/ALAC; UI controls via commands; position events 30 Hz. Keys: Space play/pause, ←/→ seek 1 bar, 1–8 jump hot cue, ↑/↓ next/prev track (auto-play option), Shift+←/→ ±10 s.
 > NOTE: Space marks rows in the grid (UX.md §2), so in the grid **Enter / double-click plays** the focused track; Space toggles play/pause when focus is anywhere else. ←/→ seek one bar from the track's BPM tag (2 s when it has none) until E13 grids exist. Hot cues 1–8 arrive with cues (E14); ↑/↓ move the grid focus without auto-play for now.
+> NOTE: the grid is row-based today, so ←/→ in the grid seek the player. When APG cell navigation arrives (UX.md §2), ←/→ belong to the grid and seeking keeps Shift+←/→ and the player bar. Space works while a slider has focus (sliders don't use it), so click-to-seek then Space plays.
 > NOTE: Output is the system default device at its default rate, f32; other rates are resampled (rubato, polynomial). Position = seek point + frames the audio callback played, so it never drifts from what is heard.
 
 ## LIB-06 Inspector
@@ -26,6 +27,7 @@ Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, has
 - Relocate: user chooses root folders → index filenames → match by (filename, size) → (filename) → (partial hash). Preview → apply.
 - Drive remap table: `{"E:\\Music": "/Volumes/DJ_SSD/Music"}` applied at read time; "portable mode" stores paths relative to drive root + volume name/UUID.
 > NOTE (E05): the check job counts a file as present only if its (remapped) path exists inside an approved folder, so an unplugged drive reads as missing and is never probed outside the roots. Relocate matches name+size, then name alone when it is the only candidate; partial-hash matching arrives with hashes (E09). Name-only matches start unselected in the review. Proposals stay in Rust; the UI sends back only track ids. A relocate is one undo batch (path + missing).
+> NOTE (E05): the folder chosen for a Relocate search (and a remap target) becomes an approved library folder, like an imported one. Removing approved folders needs the Settings page (SYS-05, E11); until then the list only grows.
 > NOTE (E05): remap rules live in `setting.drive_remap` (`[[from, to]]`, stored-path form, longest prefix wins, ASCII case-insensitive); the new folder always comes from the native picker and becomes an approved root. Importing the remapped folder itself still adds its files as new tracks; portable mode (paths relative to a volume) is not built yet — tracked for a later epic.
 > NOTE (E05): Windows paths are stored without the verbatim prefix (`C:/…`, `//server/share/…`); migration V3 rewrites rows imported before.
 

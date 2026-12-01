@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, FolderOpen, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -40,6 +40,15 @@ export function RemapDialog() {
   });
   const [from, setFrom] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
+  // Focus returns here after add/remove (the pressed button disappears or the list changes) and
+  // on an error, so keyboard users keep their place and hear the message.
+  const input = useRef<HTMLInputElement>(null);
+  const focusInput = () => requestAnimationFrame(() => input.current?.focus());
+  const invalid = () => {
+    setError(t('remap.invalidFrom'));
+    setStatus(t('remap.invalidFrom'));
+    focusInput();
+  };
 
   // Prefill the old location with the folder all missing files share.
   useEffect(() => {
@@ -50,18 +59,23 @@ export function RemapDialog() {
 
   const add = () => {
     setError(undefined);
+    if (from.trim() === '') {
+      invalid();
+      return;
+    }
     commands.libraryRemapAdd(from).then(
       (list) => {
         if (list) {
           queryClient.setQueryData(['remaps'], list);
           setFrom('');
           setStatus(t('remap.added'));
+          focusInput();
         }
       },
       (e) => {
         const err = toApiError(e);
         if (err.code === 'invalid_input') {
-          setError(t('remap.invalidFrom'));
+          invalid();
         } else {
           setStatus(t(`errors.${err.code}`));
         }
@@ -74,6 +88,7 @@ export function RemapDialog() {
       (list) => {
         queryClient.setQueryData(['remaps'], list);
         setStatus(t('remap.removed'));
+        focusInput();
       },
       (e) => setStatus(t(`errors.${toApiError(e).code}`)),
     );
@@ -86,7 +101,7 @@ export function RemapDialog() {
       isDismissable
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
     >
-      <Modal className="w-full max-w-2xl rounded-lg border border-border-strong bg-surface-raised shadow-xl">
+      <Modal className="max-h-full w-full max-w-2xl overflow-y-auto rounded-lg border border-border-strong bg-surface-raised shadow-xl">
         <Dialog className="flex flex-col gap-4 p-4 outline-none">
           <Heading slot="title" className="font-semibold text-base">
             {t('remap.title')}
@@ -119,7 +134,7 @@ export function RemapDialog() {
                     <Button
                       onPress={() => remove(r.from)}
                       aria-label={t('remap.remove', { from: r.from })}
-                      className="rounded p-1 text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+                      className="flex min-h-6 min-w-6 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
                     >
                       <Trash2 aria-hidden="true" size={14} />
                     </Button>
@@ -140,13 +155,16 @@ export function RemapDialog() {
               className="flex min-w-0 flex-1 flex-col gap-1"
             >
               <Label className="font-semibold">{t('remap.from')}</Label>
-              <Input className="min-h-8 rounded-md border border-border-strong bg-bg px-2 outline-none focus:outline-2 focus:outline-focus" />
+              <Input
+                ref={input}
+                className="min-h-8 rounded-md border border-border-strong bg-bg px-2 outline-none focus:outline-2 focus:outline-focus"
+              />
               <Text slot="description" className="text-fg-muted text-xs">
                 {t('remap.fromHint')}
               </Text>
               <FieldError className="text-danger text-xs">{error}</FieldError>
             </TextField>
-            <Button onPress={add} isDisabled={from.trim() === ''} className={`${btn} mb-5`}>
+            <Button onPress={add} className={`${btn} mb-5`}>
               <FolderOpen aria-hidden="true" size={14} />
               {t('remap.choose')}
             </Button>

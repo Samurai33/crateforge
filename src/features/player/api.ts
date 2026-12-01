@@ -24,6 +24,15 @@ export function usePlayerEvents(): void {
         if (next.state === 'error' && prev?.state !== 'error' && next.error) {
           setUiStatus(t(next.error));
         }
+        // A newly loaded track started: say what's playing (focus stays in the grid).
+        const track = usePlayer.getState().nowPlaying;
+        if (next.state === 'playing' && prev?.trackId !== next.trackId && track?.id === next.trackId) {
+          setUiStatus(
+            track.artist
+              ? t('player.nowPlaying', { title: track.title ?? '', artist: track.artist })
+              : t('player.nowPlayingTitle', { title: track.title ?? '' }),
+          );
+        }
       })
       .then((fn) => {
         if (cancelled) {
@@ -48,6 +57,8 @@ export interface PlayerActions {
   /** Moves by ±10 s per step. */
   seekBig: (steps: number) => void;
   setVolume: (volume: number) => void;
+  /** Mute, or back to the last volume above zero. */
+  toggleMute: () => void;
 }
 
 /** Commands for the preview player; errors go to the live region, never thrown at the caller. */
@@ -105,6 +116,11 @@ export function usePlayerActions(): PlayerActions {
       seekBig: (steps) => seekBy(steps * BIG_STEP_MS),
       setVolume: (volume) => {
         commands.playerSetVolume(Math.min(1, Math.max(0, volume))).catch(report);
+      },
+      toggleMute: () => {
+        const { status, lastVolume } = usePlayer.getState();
+        const muted = (status?.volume ?? 1) === 0;
+        commands.playerSetVolume(muted ? lastVolume : 0).catch(report);
       },
     }),
     [report, seekBy],

@@ -20,7 +20,8 @@ import { commands, type RelocateItem_Serialize as RelocateItem } from '../../../
 import { toApiError } from '../../../lib/api';
 import { formatCount } from '../../../lib/format';
 
-const ROW_HEIGHT = 64;
+/** Three lines of text + padding, in rem so rows grow with the user's text size. */
+const ROW_REM = 4;
 const btn =
   'min-h-8 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
 
@@ -31,6 +32,8 @@ export function RelocateDialog() {
   const open = useUi((s) => s.dialog === 'relocate');
   const setDialog = useUi((s) => s.setDialog);
   const setStatus = useUi((s) => s.setStatus);
+  const setRelocateReady = useUi((s) => s.setRelocateReady);
+  const rowHeight = ROW_REM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
   const plan = useQuery({
     queryKey: ['relocatePlan'],
     queryFn: () => commands.libraryRelocatePlan(),
@@ -55,6 +58,7 @@ export function RelocateDialog() {
     commands.libraryRelocateApply(ids).then(
       () => {
         setStatus(t('relocate.applying', { count: ids.length, formatted: formatCount(ids.length, locale) }));
+        setRelocateReady(items.length - ids.length);
         setDialog(null);
       },
       (e) => setStatus(t(`errors.${toApiError(e).code}`)),
@@ -68,7 +72,7 @@ export function RelocateDialog() {
       isDismissable
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
     >
-      <Modal className="flex max-h-full w-full max-w-3xl flex-col rounded-lg border border-border-strong bg-surface-raised shadow-xl">
+      <Modal className="flex max-h-full w-full max-w-3xl flex-col overflow-y-auto rounded-lg border border-border-strong bg-surface-raised shadow-xl">
         <Dialog className="flex min-h-0 flex-col gap-3 p-4 outline-none">
           <Heading slot="title" className="font-semibold text-base">
             {t('relocate.title')}
@@ -77,8 +81,8 @@ export function RelocateDialog() {
           {plan.isPending ? (
             <p className="text-fg-muted">{t('app.loading')}</p>
           ) : (
-            <div className="h-[50vh] min-h-40 overflow-hidden rounded-md border border-border">
-              <Virtualizer layout={ListLayout} layoutOptions={{ rowHeight: ROW_HEIGHT }}>
+            <div className="h-[min(50vh,32rem)] min-h-24 shrink overflow-hidden rounded-md border border-border">
+              <Virtualizer layout={ListLayout} layoutOptions={{ rowHeight }}>
                 <GridList
                   aria-label={t('relocate.listLabel')}
                   items={items}
@@ -101,7 +105,12 @@ export function RelocateDialog() {
               isDisabled={selected.size === 0}
               className="min-h-8 rounded-md bg-accent px-3 font-semibold text-accent-contrast outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:outline-offset-2 data-[disabled]:opacity-50"
             >
-              {t('relocate.apply', { count: selected.size, formatted: formatCount(selected.size, locale) })}
+              {selected.size === 0
+                ? t('relocate.applyNone')
+                : t('relocate.apply', {
+                    count: selected.size,
+                    formatted: formatCount(selected.size, locale),
+                  })}
             </Button>
           </div>
         </Dialog>
@@ -112,12 +121,15 @@ export function RelocateDialog() {
 
 function Row({ item }: { item: RelocateItem }) {
   const { t } = useTranslation();
-  const name = [item.title, item.artist].filter(Boolean).join(' — ');
+  const name =
+    item.title && item.artist
+      ? t('relocate.titleArtist', { title: item.title, artist: item.artist })
+      : (item.title ?? item.artist ?? '');
   return (
     <GridListItem
       id={item.trackId ?? -1}
       textValue={name || item.newPath}
-      className="flex items-center gap-3 border-border border-b px-3 outline-none data-[selected]:bg-selection data-[selected]:text-selection-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:-outline-offset-2"
+      className="group flex items-center gap-3 border-border border-b px-3 outline-none data-[selected]:bg-selection data-[selected]:text-selection-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:-outline-offset-2"
     >
       <Checkbox
         slot="selection"
@@ -134,11 +146,14 @@ function Row({ item }: { item: RelocateItem }) {
             </span>
           )}
         </p>
-        <p className="truncate text-xs opacity-80" title={item.oldPath}>
-          {t('relocate.from')} {item.oldPath}
+        <p
+          className="truncate text-fg-muted text-xs group-data-[selected]:text-selection-fg"
+          title={item.oldPath}
+        >
+          {t('relocate.fromPath', { path: item.oldPath })}
         </p>
         <p className="truncate text-xs" title={item.newPath}>
-          {t('relocate.to')} {item.newPath}
+          {t('relocate.toPath', { path: item.newPath })}
         </p>
       </div>
     </GridListItem>

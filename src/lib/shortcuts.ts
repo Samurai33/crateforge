@@ -32,6 +32,9 @@ const PLAIN = new Set<ShortcutId>([
   'shift+arrowleft',
   'shift+arrowright',
 ]);
+/** Space also works on a slider (sliders don't use it): click the waveform, then Space to play. */
+const OWNS_SPACE =
+  'input:not([type="range"]), textarea, select, button, a[href], [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"]';
 const OWNS_PLAIN_KEYS =
   'input, textarea, select, button, a[href], [contenteditable="true"], [role="slider"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"]';
 
@@ -100,7 +103,8 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>):
         if (typing && (id === 'mod+z' || id === 'mod+shift+z')) {
           return;
         }
-        if (PLAIN.has(id) && target?.closest(OWNS_PLAIN_KEYS) != null) {
+        const owner = id === 'space' ? OWNS_SPACE : OWNS_PLAIN_KEYS;
+        if (PLAIN.has(id) && target?.closest(owner) != null) {
           return;
         }
         e.preventDefault();

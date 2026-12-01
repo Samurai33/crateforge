@@ -15,6 +15,8 @@ interface PlayerUiState {
   /** Last status pushed by the Rust engine (`playerChanged`), `null` until the first event. */
   status: PlayerStatus | null;
   nowPlaying: NowPlaying | null;
+  /** Last volume above zero, restored by Unmute whether 0 came from Mute or the slider. */
+  lastVolume: number;
   setStatus: (status: PlayerStatus) => void;
   setNowPlaying: (track: NowPlaying | null) => void;
 }
@@ -23,6 +25,11 @@ interface PlayerUiState {
 export const usePlayer = create<PlayerUiState>()((set) => ({
   status: null,
   nowPlaying: null,
-  setStatus: (status) => set({ status }),
+  lastVolume: 1,
+  setStatus: (status) =>
+    set((s) => ({
+      status,
+      lastVolume: status.volume !== null && status.volume > 0 ? status.volume : s.lastVolume,
+    })),
   setNowPlaying: (nowPlaying) => set({ nowPlaying }),
 }));

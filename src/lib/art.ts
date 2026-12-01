@@ -17,8 +17,9 @@ export function artUrl(sha: string): string {
 export function useArtUrl(sha: string | null | undefined): string | null {
   const [loaded, setLoaded] = useState<string | null>(null);
   useEffect(() => {
+    // Never show the previous track's cover while the next one loads.
+    setLoaded(null);
     if (!sha) {
-      setLoaded(null);
       return;
     }
     const url = artUrl(sha);

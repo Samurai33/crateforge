@@ -17,6 +17,8 @@ interface UiState {
   /** Message + nonce for the live region, so repeating the same message is re-announced. */
   status: { text: string; nonce: number };
   dialog: AppDialog;
+  /** Matches from the last Relocate scan waiting for review (0 = none). */
+  relocateReady: number;
   setView: (view: View) => void;
   setSearch: (search: string) => void;
   setSort: (sort: SortSpec | null) => void;
@@ -25,6 +27,7 @@ interface UiState {
   setTheme: (theme: ThemePref) => void;
   setStatus: (status: string) => void;
   setDialog: (dialog: AppDialog) => void;
+  setRelocateReady: (count: number) => void;
 }
 
 const THEME_KEY = 'cf.theme';
@@ -56,6 +59,7 @@ export const useUi = create<UiState>()((set) => ({
   theme: storedTheme(),
   status: { text: '', nonce: 0 },
   dialog: null,
+  relocateReady: 0,
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
   setSort: (sort) => set({ sort }),
@@ -72,4 +76,5 @@ export const useUi = create<UiState>()((set) => ({
   },
   setStatus: (text) => set((s) => ({ status: { text, nonce: s.status.nonce + 1 } })),
   setDialog: (dialog) => set({ dialog }),
+  setRelocateReady: (relocateReady) => set({ relocateReady }),
 }));

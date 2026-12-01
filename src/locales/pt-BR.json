@@ -90,12 +90,15 @@
     "mute": "Silenciar",
     "unmute": "Reativar som",
     "errors": {
-      "missing": "O arquivo desta faixa sumiu. Encontre-o com Relocalizar.",
+      "missing": "O arquivo desta faixa não foi encontrado. Localize-o com Relocalizar.",
       "unsupported": "Este arquivo não pode ser tocado: o formato não é suportado ou o arquivo está danificado.",
       "decode": "A reprodução parou: parte do arquivo está danificada.",
       "device": "A saída de áudio parou de funcionar. Toque a faixa de novo para reconectar.",
       "noDevice": "Nenhuma saída de áudio encontrada. Verifique os alto-falantes ou fones."
-    }
+    },
+    "positionValue": "{{position}} de {{duration}}",
+    "nowPlaying": "Tocando {{title}}, de {{artist}}",
+    "nowPlayingTitle": "Tocando {{title}}"
   },
   "jobs": {
     "title": "Tarefas em segundo plano",
@@ -143,7 +146,9 @@
       "seekForward": "Avançar 10 segundos",
       "checkMissing": "Verificar arquivos ausentes",
       "relocate": "Relocalizar arquivos ausentes…",
-      "remap": "Remapear unidade…"
+      "remap": "Remapear unidade…",
+      "mute": "Silenciar ou reativar som",
+      "relocateReview": "Revisar as correspondências encontradas"
     }
   },
   "history": {
@@ -159,7 +164,8 @@
   },
   "import": {
     "button": "Importar pasta",
-    "started": "Importação iniciada. Você pode continuar usando o app enquanto ela roda."
+    "started": "Importação iniciada. Você pode continuar usando o app enquanto ela roda.",
+    "done": "Importação concluída."
   },
   "missing": {
     "banner_one": "O arquivo de {{formatted}} faixa está ausente.",
@@ -167,24 +173,30 @@
     "relocate": "Relocalizar…",
     "remap": "Remapear unidade…",
     "check": "Verificar de novo",
-    "checkStarted": "Verificando seus arquivos…"
+    "checkStarted": "Verificando seus arquivos…",
+    "checkDone": "Verificação de arquivos concluída."
   },
   "relocate": {
     "title": "Relocalizar arquivos ausentes",
     "intro": "Estes arquivos foram encontrados na pasta que você escolheu. As correspondências por nome e tamanho já vêm marcadas; confira as outras antes de relocalizar.",
     "listLabel": "Arquivos encontrados",
-    "nameOnly": "Só o nome",
-    "from": "Antes:",
-    "to": "Agora:",
+    "nameOnly": "Só pelo nome",
     "cancel": "Cancelar",
     "apply_one": "Relocalizar {{formatted}} faixa",
     "apply_other": "Relocalizar {{formatted}} faixas",
-    "applying_one": "Relocalizando {{formatted}} faixa. Dá para desfazer.",
-    "applying_other": "Relocalizando {{formatted}} faixas. Dá para desfazer.",
+    "applying_one": "Relocalizando {{formatted}} faixa…",
+    "applying_other": "Relocalizando {{formatted}} faixas…",
     "scanning": "Procurando seus arquivos ausentes…",
     "found_one": "{{formatted}} arquivo ausente encontrado.",
     "found_other": "{{formatted}} arquivos ausentes encontrados.",
-    "noMatches": "Nenhum dos arquivos ausentes foi encontrado nessa pasta."
+    "noMatches": "Nenhum dos arquivos ausentes foi encontrado nessa pasta.",
+    "titleArtist": "{{title}} — {{artist}}",
+    "fromPath": "Antes: {{path}}",
+    "toPath": "Agora: {{path}}",
+    "applyNone": "Relocalizar",
+    "done": "Arquivos ausentes relocalizados. Dá para desfazer.",
+    "review_one": "Revisar {{formatted}} correspondência",
+    "review_other": "Revisar {{formatted}} correspondências"
   },
   "remap": {
     "title": "Remapear unidade",
@@ -194,11 +206,11 @@
     "arrow": "agora está em",
     "remove": "Remover a regra de {{from}}",
     "from": "Local antigo",
-    "fromHint": "Por exemplo E:\\Music ou /Volumes/DJ_SSD/Music",
+    "fromHint": "Por exemplo, E:\\Music ou /Volumes/DJ_SSD/Music",
     "choose": "Escolher o novo local…",
     "close": "Fechar",
     "added": "Regra adicionada. Verificando seus arquivos de novo…",
     "removed": "Regra removida. Verificando seus arquivos de novo…",
-    "invalidFrom": "Digite o local antigo como um caminho completo, por exemplo E:\\Music."
+    "invalidFrom": "Digite o local antigo como um caminho completo, por exemplo, E:\\Music."
   }
 }

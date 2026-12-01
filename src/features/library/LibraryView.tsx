@@ -226,14 +226,19 @@ function EmptyLibrary({ searching }: { searching: boolean }) {
 function MissingBanner({ count }: { count: number }) {
   const { t, i18n } = useTranslation();
   const files = useFileActions();
+  const ready = useUi((s) => s.relocateReady);
+  const locale = i18n.resolvedLanguage ?? 'en';
   const btn =
     'min-h-7 rounded-md border border-border-strong bg-surface px-2.5 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus';
   return (
     <div className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-danger px-3 py-1.5">
       <AlertTriangle aria-hidden="true" size={14} className="shrink-0 text-danger" />
-      <p className="flex-1">
-        {t('missing.banner', { count, formatted: formatCount(count, i18n.resolvedLanguage ?? 'en') })}
-      </p>
+      <p className="flex-1">{t('missing.banner', { count, formatted: formatCount(count, locale) })}</p>
+      {ready > 0 && (
+        <Button className={btn} onPress={files.reviewRelocate}>
+          {t('relocate.review', { count: ready, formatted: formatCount(ready, locale) })}
+        </Button>
+      )}
       <Button className={btn} onPress={files.relocate}>
         {t('missing.relocate')}
       </Button>

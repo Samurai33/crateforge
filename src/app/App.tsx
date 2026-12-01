@@ -43,6 +43,15 @@ const COLUMN_LABEL: Record<(typeof SORTABLE)[number], string> = {
   date_added: 'added',
 };
 
+/** Live-region message when a job the user started finishes (job label → i18n key). */
+const DONE_MESSAGE: Record<string, string> = {
+  'jobs.import': 'import.done',
+  'jobs.relocate': 'relocate.done',
+  'jobs.checkMissing': 'missing.checkDone',
+};
+/** Background jobs the user didn't ask for: their failures show in the tray only. */
+const QUIET_JOBS = new Set(['jobs.waveform']);
+
 /** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
 export function App() {
   const { t, i18n } = useTranslation();
@@ -54,6 +63,7 @@ export function App() {
   const sort = useUi((s) => s.sort);
   const setSort = useUi((s) => s.setSort);
   const status = useUi((s) => s.status);
+  const relocateReady = useUi((s) => s.relocateReady);
   const setStatus = useUi((s) => s.setStatus);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
@@ -69,7 +79,7 @@ export function App() {
   usePlayerEvents();
   useRelocateEvents();
 
-  // Job tray: initial list + live updates.
+  // Job tray: initial list + live updates. Outcomes of jobs the user started are announced too.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void commands.jobsList().then(setJobs, () => setJobs([]));
@@ -79,13 +89,19 @@ export function App() {
         setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 50));
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
+          const done = DONE_MESSAGE[job.label];
+          if (done) {
+            setStatus(t(done));
+          }
+        } else if (job.state === 'failed' && !QUIET_JOBS.has(job.label)) {
+          setStatus(t(job.error ?? 'errors.internal'));
         }
       })
       .then((fn) => {
         unlisten = fn;
       });
     return () => unlisten?.();
-  }, []);
+  }, [setStatus, t]);
 
   const runHistory = useCallback(
     async (kind: 'undo' | 'redo') => {
@@ -130,6 +146,9 @@ export function App() {
       { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
       { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
       { id: 'remap', label: t('palette.actions.remap'), run: files.openRemap },
+      ...(relocateReady > 0
+        ? [{ id: 'relocate-review', label: t('palette.actions.relocateReview'), run: files.reviewRelocate }]
+        : []),
       {
         id: 'search',
         label: t('palette.actions.search'),
@@ -151,6 +170,7 @@ export function App() {
         shortcut: 'shift+arrowleft',
         run: () => player.seekBig(-1),
       },
+      { id: 'mute', label: t('palette.actions.mute'), run: player.toggleMute },
       {
         id: 'seek-forward',
         label: t('palette.actions.seekForward'),
@@ -180,7 +200,19 @@ export function App() {
         run: () => void i18n.changeLanguage(l.code),
       })),
     ],
-    [files, i18n, importFolder, player, runHistory, setSort, setTheme, sort, t, toggleInspector],
+    [
+      files,
+      i18n,
+      importFolder,
+      player,
+      relocateReady,
+      runHistory,
+      setSort,
+      setTheme,
+      sort,
+      t,
+      toggleInspector,
+    ],
   );
 
   const onSelectTrack = useCallback(
@@ -192,7 +224,7 @@ export function App() {
     <div
       className="grid h-full bg-bg text-fg"
       style={{
-        gridTemplateRows: '44px minmax(0, 1fr) 48px',
+        gridTemplateRows: '44px minmax(0, 1fr) auto',
         gridTemplateColumns: inspectorOpen ? '220px minmax(0, 1fr) 300px' : '220px minmax(0, 1fr)',
       }}
     >
