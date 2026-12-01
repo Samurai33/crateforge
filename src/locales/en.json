@@ -38,7 +38,8 @@
     "playlists": "Playlists",
     "noPlaylists": "No playlists yet",
     "views": "Views",
-    "libraryGroup": "Library"
+    "libraryGroup": "Library",
+    "home": "Home"
   },
   "search": {
     "label": "Search library",
@@ -175,7 +176,8 @@
     "relocate": "Relocating files",
     "bulkEdit": "Editing tracks",
     "fixScan": "Checking tags",
-    "fixApply": "Applying a fix"
+    "fixApply": "Applying a fix",
+    "backupNow": "Backing up the library"
   },
   "palette": {
     "open": "Commands",
@@ -221,7 +223,8 @@
       "recentlyDeleted": "Recently deleted lists",
       "removeFromPlaylist": "Remove selection from playlist",
       "moveEntriesUp": "Move selection up in playlist",
-      "moveEntriesDown": "Move selection down in playlist"
+      "moveEntriesDown": "Move selection down in playlist",
+      "home": "Go to Home (library health)"
     }
   },
   "history": {
@@ -773,5 +776,54 @@
       "bpm": "BPM"
     },
     "fieldPrefix": "{{field}}: "
+  },
+  "health": {
+    "title": "Library health",
+    "loadFailed": "Couldn't load the library's health.",
+    "empty": "Your library is empty. Import a folder to get started.",
+    "allGood": "Nothing needs attention right now.",
+    "fixNow": "Fix now",
+    "suggestions": "Suggestions",
+    "stats": {
+      "tracks": "Tracks",
+      "addedWeek": "Added this week",
+      "genres": "Genres",
+      "lastBackup": "Last backup"
+    },
+    "never": "Never",
+    "overdue": "Overdue:",
+    "items": {
+      "missingFiles_one": "{{formatted}} track points to a file that's missing.",
+      "missingFiles_other": "{{formatted}} tracks point to files that are missing.",
+      "backupNever": "The library has never been backed up.",
+      "backupOverdue": "The last backup was {{age}}.",
+      "quickFixes_one": "{{formatted}} Quick Fix suggestion is waiting.",
+      "quickFixes_other": "{{formatted}} Quick Fix suggestions are waiting.",
+      "unanalyzed_one": "{{formatted}} track has no BPM or key yet.",
+      "unanalyzed_other": "{{formatted}} tracks have no BPM or key yet.",
+      "noCues_one": "{{formatted}} track has no cue points.",
+      "noCues_other": "{{formatted}} tracks have no cue points.",
+      "emptyPlaylists_one": "{{formatted}} playlist is empty.",
+      "emptyPlaylists_other": "{{formatted}} playlists are empty.",
+      "tooManyGenres_one": "{{formatted}} different genre — consider grouping them.",
+      "tooManyGenres_other": "{{formatted}} different genres — consider grouping them."
+    },
+    "showTracks": "Show tracks",
+    "relocate": "Relocate…",
+    "backupNow": "Back up now",
+    "backupDone": "Library backed up.",
+    "openQuickFixes": "Open Quick Fixes",
+    "deleteEmpty": "Move to Recently deleted",
+    "deletedEmpty_one": "Moved {{formatted}} empty playlist to Recently deleted.",
+    "deletedEmpty_other": "Moved {{formatted}} empty playlists to Recently deleted.",
+    "cleanGenres": "Clean up genres",
+    "snooze": "Snooze",
+    "snoozeLabel": "Snooze for a week: {{item}}",
+    "dismissLabel": "Dismiss: {{item}}",
+    "snoozed": "Snoozed for a week.",
+    "dismissed": "Dismissed. Show it again from the bottom of this page.",
+    "showHidden_one": "Show {{formatted}} hidden item",
+    "showHidden_other": "Show {{formatted}} hidden items",
+    "resetDone": "Hidden items are shown again."
   }
 }

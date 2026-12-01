@@ -17,6 +17,7 @@ import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
 import { QuickFixesView } from '../features/fixes/QuickFixesView';
+import { HealthView } from '../features/health/HealthView';
 import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
@@ -106,6 +107,7 @@ export function App() {
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
           void queryClient.invalidateQueries({ queryKey: ['track'] });
+          void queryClient.invalidateQueries({ queryKey: ['health'] });
           if (job.label === 'jobs.fixScan' || job.label === 'jobs.fixApply') {
             void queryClient.invalidateQueries({ queryKey: ['fixes'] });
           }
@@ -194,6 +196,7 @@ export function App() {
 
   const actions = useMemo<PaletteAction[]>(
     () => [
+      { id: 'home', label: t('palette.actions.home'), run: () => useUi.getState().setView('home') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
       { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
@@ -390,6 +393,8 @@ export function App() {
             <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
           ) : view === 'quickFixes' ? (
             <QuickFixesView />
+          ) : view === 'home' ? (
+            <HealthView />
           ) : (
             <ComingSoon />
           )}

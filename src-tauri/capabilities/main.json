@@ -73,6 +73,11 @@
     "allow-fixes-apply",
     "allow-fixes-ignore",
     "allow-fixes-reset-ignores",
+    "allow-health-get",
+    "allow-health-hide",
+    "allow-health-reset",
+    "allow-health-backup-now",
+    "allow-health-delete-empty-playlists",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

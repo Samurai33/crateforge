@@ -72,6 +72,11 @@ const COMMANDS: &[&str] = &[
     "fixes_apply",
     "fixes_ignore",
     "fixes_reset_ignores",
+    "health_get",
+    "health_hide",
+    "health_reset",
+    "health_backup_now",
+    "health_delete_empty_playlists",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

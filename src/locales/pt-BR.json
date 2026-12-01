@@ -38,7 +38,8 @@
     "playlists": "Playlists",
     "noPlaylists": "Nenhuma playlist ainda",
     "views": "Visualizações",
-    "libraryGroup": "Biblioteca"
+    "libraryGroup": "Biblioteca",
+    "home": "Início"
   },
   "search": {
     "label": "Buscar na biblioteca",
@@ -175,7 +176,8 @@
     "relocate": "Relocalizando arquivos",
     "bulkEdit": "Editando faixas",
     "fixScan": "Verificando tags",
-    "fixApply": "Aplicando correção"
+    "fixApply": "Aplicando correção",
+    "backupNow": "Fazendo backup da biblioteca"
   },
   "palette": {
     "open": "Comandos",
@@ -221,7 +223,8 @@
       "recentlyDeleted": "Listas excluídas recentemente",
       "removeFromPlaylist": "Remover seleção da playlist",
       "moveEntriesUp": "Subir seleção na playlist",
-      "moveEntriesDown": "Descer seleção na playlist"
+      "moveEntriesDown": "Descer seleção na playlist",
+      "home": "Ir para o Início (saúde da biblioteca)"
     }
   },
   "history": {
@@ -773,5 +776,54 @@
       "bpm": "BPM"
     },
     "fieldPrefix": "{{field}}: "
+  },
+  "health": {
+    "title": "Saúde da biblioteca",
+    "loadFailed": "Não foi possível carregar a saúde da biblioteca.",
+    "empty": "Sua biblioteca está vazia. Importe uma pasta para começar.",
+    "allGood": "Nada precisa de atenção agora.",
+    "fixNow": "Corrigir agora",
+    "suggestions": "Sugestões",
+    "stats": {
+      "tracks": "Faixas",
+      "addedWeek": "Adicionadas nesta semana",
+      "genres": "Gêneros",
+      "lastBackup": "Último backup"
+    },
+    "never": "Nunca",
+    "overdue": "Atrasado:",
+    "items": {
+      "missingFiles_one": "{{formatted}} faixa aponta para um arquivo que sumiu.",
+      "missingFiles_other": "{{formatted}} faixas apontam para arquivos que sumiram.",
+      "backupNever": "A biblioteca nunca teve backup.",
+      "backupOverdue": "O último backup foi {{age}}.",
+      "quickFixes_one": "{{formatted}} sugestão de Correção Rápida aguardando.",
+      "quickFixes_other": "{{formatted}} sugestões de Correção Rápida aguardando.",
+      "unanalyzed_one": "{{formatted}} faixa ainda não tem BPM ou tom.",
+      "unanalyzed_other": "{{formatted}} faixas ainda não têm BPM ou tom.",
+      "noCues_one": "{{formatted}} faixa não tem cue points.",
+      "noCues_other": "{{formatted}} faixas não têm cue points.",
+      "emptyPlaylists_one": "{{formatted}} playlist está vazia.",
+      "emptyPlaylists_other": "{{formatted}} playlists estão vazias.",
+      "tooManyGenres_one": "{{formatted}} gênero diferente — considere agrupá-los.",
+      "tooManyGenres_other": "{{formatted}} gêneros diferentes — considere agrupá-los."
+    },
+    "showTracks": "Mostrar faixas",
+    "relocate": "Realocar…",
+    "backupNow": "Fazer backup agora",
+    "backupDone": "Backup da biblioteca feito.",
+    "openQuickFixes": "Abrir Correções Rápidas",
+    "deleteEmpty": "Mover para Excluídas recentemente",
+    "deletedEmpty_one": "{{formatted}} playlist vazia movida para Excluídas recentemente.",
+    "deletedEmpty_other": "{{formatted}} playlists vazias movidas para Excluídas recentemente.",
+    "cleanGenres": "Organizar gêneros",
+    "snooze": "Adiar",
+    "snoozeLabel": "Adiar por uma semana: {{item}}",
+    "dismissLabel": "Dispensar: {{item}}",
+    "snoozed": "Adiado por uma semana.",
+    "dismissed": "Dispensado. Mostre de novo no fim desta página.",
+    "showHidden_one": "Mostrar {{formatted}} item oculto",
+    "showHidden_other": "Mostrar {{formatted}} itens ocultos",
+    "resetDone": "Os itens ocultos voltaram a aparecer."
   }
 }

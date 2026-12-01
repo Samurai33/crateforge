@@ -2,7 +2,15 @@ import { create } from 'zustand';
 import type { ColumnLayout, SavedView, SortSpec } from '../bindings';
 
 export type ThemePref = 'system' | 'dark' | 'light';
-export type View = 'library' | 'incoming' | 'quickFixes' | 'duplicates' | 'sync';
+export type View =
+  | 'home'
+  | 'library'
+  | 'incoming'
+  | 'quickFixes'
+  | 'genres'
+  | 'artists'
+  | 'duplicates'
+  | 'sync';
 /** Inspector tabs (LIB-06). */
 export type InspectorTab = 'tags' | 'file' | 'cues' | 'playlists' | 'history' | 'sync';
 /** App-level dialogs that more than one place can open. */

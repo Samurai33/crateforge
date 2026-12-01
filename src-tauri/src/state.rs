@@ -33,6 +33,8 @@ pub(crate) struct AppState {
     pub(crate) relocate_plan: Arc<std::sync::Mutex<Vec<cf_scan::relocate::Proposal>>>,
     /// The last Smart Fixes scan (FIX-01); reset when a fix is applied.
     pub(crate) fix_scan: crate::fixes::FixScanCell,
+    /// Where the automatic backups go (LIB-15 shows the newest one's age).
+    pub(crate) backup_dir: PathBuf,
 }
 
 const ROOTS_KEY: &str = "library_roots";
@@ -64,7 +66,7 @@ impl AppState {
             Arc::new(Emitter(app.clone())),
             Some(Arc::new(AutoBackup {
                 db: Arc::clone(&db),
-                dir: backups,
+                dir: backups.clone(),
                 policy,
             })),
         );
@@ -88,6 +90,7 @@ impl AppState {
             remaps,
             relocate_plan: Arc::default(),
             fix_scan: Arc::default(),
+            backup_dir: backups,
         })
     }
 
@@ -317,6 +320,15 @@ impl AutoBackup {
             }
         }
     }
+}
+
+/// Timestamp of the newest auto-backup in `dir`, if any.
+pub(crate) fn last_auto_backup(dir: &std::path::Path) -> Option<i64> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|e| auto_backup_ts(&e.path()))
+        .max()
 }
 
 /// Parses `<ms>-job<id>.db`; anything else is not ours to prune.

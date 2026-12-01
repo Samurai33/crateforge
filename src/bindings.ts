@@ -172,6 +172,15 @@ export const commands = {
 	fixesIgnore: (fix: FixId, trackIds: (number | null)[], ignored: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_ignore", { fix, trackIds, ignored }, options),
 	/**  Forgets every "ignore" of a fix. */
 	fixesResetIgnores: (fix: FixId, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_reset_ignores", { fix }, options),
+	healthGet: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryHealth_Serialize>("health_get", undefined, options),
+	/**  Snoozes an item for a week (`dismiss = false`) or hides it until reset (`dismiss = true`). */
+	healthHide: (item: HealthItem, dismiss: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("health_hide", { item, dismiss }, options),
+	/**  Shows every snoozed or dismissed item again. */
+	healthReset: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_reset", undefined, options),
+	/**  Takes a library backup now (the same snapshot every write job takes first). */
+	healthBackupNow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_backup_now", undefined, options),
+	/**  Moves every empty playlist to "Recently deleted" as one undoable action. Returns the count. */
+	healthDeleteEmptyPlaylists: (options?: InvokeOptions) => __TAURI_INVOKE<number>("health_delete_empty_playlists", undefined, options),
 };
 
 /** Events */
@@ -481,6 +490,9 @@ export type FixScan_Serialize = {
 	counts: FixCount[],
 };
 
+/**  Items the page can show. Closed set: it is also the key stored for snooze/dismiss. */
+export type HealthItem = "missingFiles" | "backupOverdue" | "unanalyzed" | "noCues" | "quickFixes" | "emptyPlaylists" | "tooManyGenres";
+
 /**  Snapshot of a job, sent to the UI. */
 export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;
 
@@ -528,6 +540,36 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
+
+export type LibraryHealth = LibraryHealth_Serialize | LibraryHealth_Deserialize;
+
+export type LibraryHealth_Deserialize = {
+	tracks: number,
+	addedWeek: number,
+	missing: number,
+	unanalyzed: number,
+	noCues: number,
+	emptyPlaylists: number,
+	genres: number,
+	/**  Newest library backup (epoch ms), `None` = none yet. */
+	lastBackup?: number | null,
+	/**  Items snoozed or dismissed right now. */
+	hidden: HealthItem[],
+};
+
+export type LibraryHealth_Serialize = {
+	tracks: number,
+	addedWeek: number,
+	missing: number,
+	unanalyzed: number,
+	noCues: number,
+	emptyPlaylists: number,
+	genres: number,
+	/**  Newest library backup (epoch ms), `None` = none yet. */
+	lastBackup: number | null,
+	/**  Items snoozed or dismissed right now. */
+	hidden: HealthItem[],
+};
 
 export type ListKind = "folder" | "playlist" | "smart";
 

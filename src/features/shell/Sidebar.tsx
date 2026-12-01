@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Copy, Inbox, Library, RefreshCw, Wand2, X } from 'lucide-react';
+import { Bookmark, Copy, HeartPulse, Inbox, Library, RefreshCw, Wand2, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -59,6 +59,7 @@ export function Sidebar() {
         className="flex flex-col gap-0.5 outline-none"
       >
         <ListBoxSection aria-label={t('nav.libraryGroup')}>
+          <Item id="home" icon={<HeartPulse aria-hidden="true" size={16} />} label={t('nav.home')} />
           <Item id="library" icon={<Library aria-hidden="true" size={16} />} label={t('nav.library')} />
           <Item id="incoming" icon={<Inbox aria-hidden="true" size={16} />} label={t('nav.incoming')} />
         </ListBoxSection>

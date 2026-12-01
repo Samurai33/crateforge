@@ -9,6 +9,7 @@ pub mod bulk;
 pub mod edit;
 pub mod files;
 pub mod fixes;
+pub mod health;
 pub mod history;
 pub mod import;
 pub mod library;

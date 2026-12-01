@@ -6,6 +6,7 @@ mod cache;
 mod commands;
 mod events;
 mod fixes;
+mod health;
 mod missing;
 mod playlists;
 mod state;
@@ -146,6 +147,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             fixes::fixes_apply,
             fixes::fixes_ignore,
             fixes::fixes_reset_ignores,
+            health::health_get,
+            health::health_hide,
+            health::health_reset,
+            health::health_backup_now,
+            health::health_delete_empty_playlists,
         ])
         .events(collect_events![
             events::JobUpdated,

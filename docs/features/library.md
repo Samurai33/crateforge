@@ -25,6 +25,21 @@ Rust-side playback (`cpal` + symphonia) to avoid webview audio limits on formats
 Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, hashes), Playlists (membership), History, Sync (per-app link status).
 > NOTE (E06): tabs Tags · File · Cues · Playlists · History · Sync. Cues and Playlists are read-only lists until E14/E07 bring their editors; Sync lists `app_link` rows until E10 adds status; File has no hashes until E09 computes them. History shows the track's own change log (`edit_log`, newest 200), including undone entries.
 
+## LIB-15 Library health (Home)
+- Sidebar **Home** (and palette "Go to Home") opens a page with counts — tracks, added this week, distinct
+  genres, last backup age (overdue = icon + "Overdue" text, not color alone) — and two groups of items:
+  - **Fix now**: tracks whose file is missing (Show tracks · Relocate), backup older than 7 days or never (Back up now).
+  - **Suggestions**: Quick Fix suggestions (open Quick Fixes), tracks with no BPM or key (`no:analyzed`),
+    tracks with no cues (`no:cues`), empty playlists (move all to Recently deleted, one undo), more than 40
+    genres (open genre cleanup, FIX-05).
+- Each item: **Snooze** (hidden for 7 days) or **Dismiss** (hidden until "Show n hidden items" at the bottom).
+  Stored in `setting.health_hidden` as `{item: until_ms}`.
+> NOTE: "analyzed" = analyzed by us *or* BPM + key present from tags/an import, so a freshly imported
+> Rekordbox library isn't flagged before B2 analysis exists. Search flag `is:analyzed` uses the same rule.
+> NOTE: "Back up now" takes the same snapshot as the automatic pre-write backup (in `backups/auto/`, pruned
+> with them) until E11 adds the full backup policy. "Last sync" is added with E10. Home is not the start
+> screen yet; the start-screen choice is SYS-11 (E11).
+
 ## LIB-08/14 Missing files & portable library
 - Check job: stat every path (parallel), set `missing`. Smartlist rule `file_missing`.
 - Relocate: user chooses root folders → index filenames → match by (filename, size) → (filename) → (partial hash). Preview → apply.
