@@ -10,6 +10,7 @@ pub mod import;
 pub mod library;
 mod migrate;
 mod pool;
+pub mod query;
 
 use std::{
     path::Path,

@@ -581,6 +581,7 @@ dependencies = [
 name = "cf-db"
 version = "0.1.0"
 dependencies = [
+ "cf-core",
  "rusqlite",
  "serde",
  "serde_json",

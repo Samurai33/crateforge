@@ -11,6 +11,7 @@
   - free text → FTS5 across all text fields + custom tags + path
   - `field:value` (`artist:daft`), ranges `bpm:120-128`, comparisons `rating>=4`, lists `key:8A,9A`, `tag:vocal`, negation `-genre:house`, quotes `"exact phrase"`, `is:missing`, `is:incoming`, `has:cues`, `no:art`.
   - Autocomplete fields and values.
+> NOTE (E06): parser in `cf-db::query`, lenient — anything unrecognized (unknown field, bad number) is free text, so typing never errors. Text fields match `contains` (ASCII case-insensitive), `format:` matches exactly, `bpm:124` matches the rounded tempo, `key:` accepts any notation and compares Camelot, `time:`/`duration:` take `m:ss` or seconds, lists are OR, terms are AND, `-` negates any term. Field names are English in both languages (they're syntax). Free text still searches the FTS columns only; custom tags join via `tag:` (TAG-03) and path via `path:`. The command stayed `library_page` (the spec's `library_list_tracks`).
 - Multi-column sort (shift+click). Column header filter popovers.
 
 ## LIB-05 Player

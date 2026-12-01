@@ -36,7 +36,7 @@
   },
   "search": {
     "label": "Search library",
-    "placeholder": "Search title, artist, album, label, genre…",
+    "placeholder": "Search… e.g. artist:daft bpm:120-128 key:8A",
     "clear": "Clear search"
   },
   "columns": {
@@ -67,7 +67,7 @@
     "emptyTitle": "Your library is empty",
     "emptyHint": "Import a folder with your music. Rekordbox, Serato and Traktor import arrive in the next updates.",
     "noResults": "No tracks match your search",
-    "noResultsHint": "Try fewer or shorter words.",
+    "noResultsHint": "Try fewer words, or check the field names (artist:, bpm:, key:, is:missing…).",
     "missing": "File missing"
   },
   "grid": {

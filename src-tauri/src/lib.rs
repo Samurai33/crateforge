@@ -76,6 +76,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::app_info,
             commands::library_page,
+            commands::library_suggest,
             commands::library_import_folder,
             commands::jobs_list,
             commands::job_cancel,

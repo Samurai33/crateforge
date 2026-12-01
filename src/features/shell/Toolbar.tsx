@@ -1,14 +1,12 @@
-import { Command, FolderInput, Loader2, Search, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogTrigger, Input, Popover, SearchField } from 'react-aria-components';
+import { Command, FolderInput, Loader2 } from 'lucide-react';
+import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import type { JobInfo } from '../../bindings';
 import { formatCount } from '../../lib/format';
 import { ariaShortcut, formatShortcut } from '../../lib/shortcuts';
+import { SearchBox } from '../library/components/SearchBox';
 import { useImportFolder } from '../library/useImport';
-
-const SEARCH_DEBOUNCE_MS = 50; // UX.md §7: never more than 50 ms
 
 /** Top bar: search, job tray, command palette (UX.md §4). */
 export function Toolbar({
@@ -20,18 +18,8 @@ export function Toolbar({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
-  const setSearch = useUi((s) => s.setSearch);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const importFolder = useImportFolder();
-  const [text, setText] = useState('');
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setSearch(text), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer.current);
-  }, [text, setSearch]);
-
   const running = jobs.filter((j) => j.state === 'running' || j.state === 'queued');
   const btn =
     'flex min-h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 text-fg outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised';
@@ -39,25 +27,7 @@ export function Toolbar({
   return (
     <header className="flex items-center gap-3 border-border border-b bg-surface px-3">
       <span className="font-semibold">{t('app.name')}</span>
-      <SearchField
-        aria-label={t('search.label')}
-        value={text}
-        onChange={setText}
-        className="group flex min-h-7 max-w-xl flex-1 items-center gap-1.5 rounded-md border border-border-strong bg-bg px-2 focus-within:outline-2 focus-within:outline-focus"
-      >
-        <Search aria-hidden="true" size={14} className="text-fg-muted" />
-        <Input
-          ref={searchRef}
-          placeholder={t('search.placeholder')}
-          className="min-w-0 flex-1 bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden"
-        />
-        <Button
-          aria-label={t('search.clear')}
-          className="rounded p-0.5 text-fg-muted group-data-[empty]:invisible"
-        >
-          <X aria-hidden="true" size={14} />
-        </Button>
-      </SearchField>
+      <SearchBox inputRef={searchRef} />
       <span className="flex-1" />
       <Button className={btn} onPress={() => void importFolder()}>
         <FolderInput aria-hidden="true" size={14} />

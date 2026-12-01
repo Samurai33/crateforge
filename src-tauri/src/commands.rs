@@ -62,6 +62,23 @@ pub(crate) async fn library_page(
     blocking(move || db.track_page(&query)).await
 }
 
+/// Autocomplete for the search box (LIB-13): completions for the last word of `input`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_suggest(
+    state: State<'_, AppState>,
+    input: String,
+) -> Result<Vec<cf_db::query::Suggestion>, ApiError> {
+    if input.len() > 500 {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "search text too long",
+        ));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.suggest(&input)).await
+}
+
 /// Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
 /// permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
 #[tauri::command]

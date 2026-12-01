@@ -12,6 +12,8 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/**  One window of the track grid (never the whole library; ARCHITECTURE.md §3). */
 	libraryPage: (query: TrackQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TrackPage_Serialize>("library_page", { query }, options),
+	/**  Autocomplete for the search box (LIB-13): completions for the last word of `input`. */
+	librarySuggest: (input: string, options?: InvokeOptions) => __TAURI_INVOKE<Suggestion[]>("library_suggest", { input }, options),
 	/**
 	 *  Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
 	 *  permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
@@ -267,6 +269,16 @@ export type RemapRuleInfo = {
 export type SortSpec = {
 	column: TrackColumn,
 	descending: boolean,
+};
+
+/**  One autocomplete entry. */
+export type Suggestion = {
+	/**  What the list shows (`artist:`, `Daft Punk`, `8A`). */
+	label: string,
+	/**  The whole search text with the last word completed. */
+	query: string,
+	/**  `true` for a field name (`artist:`), `false` for a value. */
+	isField: boolean,
 };
 
 /**  Columns the grid can sort by. */

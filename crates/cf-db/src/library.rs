@@ -1,13 +1,13 @@
 //! Paged track queries for the grid (ARCHITECTURE.md §3: the UI never receives the whole library).
 //!
-//! Sorting uses a closed [`TrackColumn`] enum and search goes through FTS5 with sanitized prefix
-//! terms bound as a parameter, so no user input is ever interpolated into SQL.
+//! Sorting uses a closed [`TrackColumn`] enum and search goes through [`crate::query`] (closed
+//! field set, bound values, sanitized FTS5 terms), so no user input is ever interpolated into SQL.
 
 use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Db, Result};
+use crate::{Db, Result, query::Filter};
 
 /// Largest window the UI may request at once.
 pub const MAX_PAGE: u32 = 500;
@@ -135,10 +135,14 @@ impl Db {
     }
 
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
-        let fts = q.search.as_deref().and_then(fts_query);
+        let filter = q
+            .search
+            .as_deref()
+            .map(crate::query::parse)
+            .unwrap_or_default();
         self.read(|conn| {
-            let total = count(conn, fts.as_deref())?;
-            let rows = rows(conn, q, fts.as_deref())?;
+            let total = count(conn, &filter)?;
+            let rows = rows(conn, q, &filter)?;
             let missing: i64 = conn
                 .prepare_cached("SELECT count(*) FROM track WHERE missing = 1")?
                 .query_row([], |r| r.get(0))?;
@@ -152,36 +156,15 @@ impl Db {
     }
 }
 
-/// Turns free text into an FTS5 query of quoted prefix terms (`"dee"* "hou"*`). Quoting each
-/// term neutralizes FTS5 operators (`OR`, `NEAR`, `-`, `:` …). `None` = no usable term.
-fn fts_query(input: &str) -> Option<String> {
-    let terms: Vec<String> = input
-        .split_whitespace()
-        .map(|t| {
-            t.chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect::<String>()
-        })
-        .filter(|t| !t.is_empty())
-        .take(8)
-        .map(|t| format!("\"{t}\"*"))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" "))
-}
-
-fn count(conn: &Connection, fts: Option<&str>) -> Result<u32> {
-    let n: i64 = match fts {
-        Some(m) => conn
-            .prepare_cached("SELECT count(*) FROM track_fts WHERE track_fts MATCH ?1")?
-            .query_row([m], |r| r.get(0))?,
-        None => conn
-            .prepare_cached("SELECT count(*) FROM track")?
-            .query_row([], |r| r.get(0))?,
-    };
+fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
+    let sql = format!("SELECT count(*) FROM track t {}", filter.where_clause());
+    let n: i64 = conn
+        .prepare_cached(&sql)?
+        .query_row(params_from_iter(filter.params.iter()), |r| r.get(0))?;
     Ok(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<TrackRow>> {
+fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackRow>> {
     let order = q.sort.map_or_else(
         || "t.id".to_owned(),
         |s| {
@@ -192,26 +175,14 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
             )
         },
     );
-    let filter = if fts.is_some() {
-        "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?1)"
-    } else {
-        ""
-    };
-    let (limit_p, offset_p) = if fts.is_some() {
-        ("?2", "?3")
-    } else {
-        ("?1", "?2")
-    };
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
                 nullif(t.art_sha, '')
-         FROM track t {filter} ORDER BY {order} LIMIT {limit_p} OFFSET {offset_p}"
+         FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
+        filter.where_clause()
     );
-    let mut params: Vec<SqlValue> = Vec::with_capacity(3);
-    if let Some(m) = fts {
-        params.push(SqlValue::Text(m.to_owned()));
-    }
+    let mut params: Vec<SqlValue> = filter.params.clone();
     params.push(SqlValue::Integer(i64::from(q.limit.min(MAX_PAGE))));
     params.push(SqlValue::Integer(i64::from(q.offset)));
     let mut stmt = conn.prepare_cached(&sql)?;
@@ -243,23 +214,4 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()
         .map_err(Into::into)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::fts_query;
-
-    #[test]
-    fn fts_terms_are_sanitized() {
-        assert_eq!(
-            fts_query("deep house").as_deref(),
-            Some("\"deep\"* \"house\"*")
-        );
-        assert_eq!(
-            fts_query("a OR b NEAR(c) -d \"e").as_deref(),
-            Some("\"a\"* \"OR\"* \"b\"* \"NEARc\"* \"d\"* \"e\"*")
-        );
-        assert_eq!(fts_query("  ** ()  "), None);
-        assert_eq!(fts_query("Beyoncé").as_deref(), Some("\"Beyoncé\"*"));
-    }
 }

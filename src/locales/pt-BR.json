@@ -36,7 +36,7 @@
   },
   "search": {
     "label": "Buscar na biblioteca",
-    "placeholder": "Buscar título, artista, álbum, selo, gênero…",
+    "placeholder": "Buscar… ex.: artist:daft bpm:120-128 key:8A",
     "clear": "Limpar busca"
   },
   "columns": {
@@ -67,7 +67,7 @@
     "emptyTitle": "Sua biblioteca está vazia",
     "emptyHint": "Importe uma pasta com suas músicas. A importação do Rekordbox, Serato e Traktor chega nas próximas atualizações.",
     "noResults": "Nenhuma faixa corresponde à busca",
-    "noResultsHint": "Tente menos palavras ou palavras mais curtas.",
+    "noResultsHint": "Tente menos palavras ou confira os nomes dos campos (artist:, bpm:, key:, is:missing…).",
     "missing": "Arquivo ausente"
   },
   "grid": {
