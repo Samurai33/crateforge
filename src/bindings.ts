@@ -191,6 +191,10 @@ export const commands = {
 	cleanupLock: (field: EditField, values: string[], locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("cleanup_lock", { field, values, locked }, options),
 	/**  Copies values into custom tags of `category` (created if needed). Returns tracks tagged. */
 	cleanupToTags: (field: EditField, values: string[], category: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_to_tags", { field, values, category }, options),
+	/**  What the recipe would change, exactly (computed in a transaction that is rolled back). */
+	recipePreview: (trackIds: (number | null)[], steps: RecipeStep_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<RecipePreview_Serialize>("recipe_preview", { trackIds, steps }, options),
+	/**  Applies the recipe as one undoable action, in a write job (backup first). Returns the job id. */
+	recipeApply: (trackIds: (number | null)[], steps: RecipeStep_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<number>("recipe_apply", { trackIds, steps }, options),
 };
 
 /** Events */
@@ -301,6 +305,8 @@ export type BulkPreview_Serialize = {
 	/**  The first changes, for review. */
 	sample: BulkChange_Serialize[],
 };
+
+export type CaseMode = "upper" | "lower" | "title" | "sentence";
 
 export type CleanupData = {
 	/**  Every distinct value, most tracks first. */
@@ -691,6 +697,69 @@ export type PlayerStatus_Serialize = {
 	error: string | null,
 };
 
+/**  One line of the preview. */
+export type RecipeChange = RecipeChange_Serialize | RecipeChange_Deserialize;
+
+/**  One line of the preview. */
+export type RecipeChange_Deserialize = 
+/**  `field` is the column (`title`, `incoming`, `date_added`…). */
+{ kind: "field"; trackId: number | null; title?: string | null; field: string; old?: string | null; new?: string | null } | { kind: "tag"; trackId: number | null; title?: string | null; 
+/**  `Category: Tag`. */
+tag: string; added: boolean } | { kind: "playlist"; name: string; removed: number };
+
+/**  One line of the preview. */
+export type RecipeChange_Serialize = 
+/**  `field` is the column (`title`, `incoming`, `date_added`…). */
+{ kind: "field"; trackId: number | null; title: string | null; field: string; old: string | null; new: string | null } | { kind: "tag"; trackId: number | null; title: string | null; 
+/**  `Category: Tag`. */
+tag: string; added: boolean } | { kind: "playlist"; name: string; removed: number };
+
+/**  Fields a recipe can read. Text fields can also be written; number fields only take `Number`. */
+export type RecipeField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | "rating" | "energy";
+
+export type RecipePreview = RecipePreview_Serialize | RecipePreview_Deserialize;
+
+export type RecipePreview_Deserialize = {
+	changes: number,
+	tracks: number,
+	sample: RecipeChange_Deserialize[],
+};
+
+export type RecipePreview_Serialize = {
+	changes: number,
+	tracks: number,
+	sample: RecipeChange_Serialize[],
+};
+
+/**  One step. Ids are custom-tag / category ids (JS numbers). */
+export type RecipeStep = RecipeStep_Serialize | RecipeStep_Deserialize;
+
+/**  One step. Ids are custom-tag / category ids (JS numbers). */
+export type RecipeStep_Deserialize = { op: "copy"; from: RecipeField; to: RecipeField } | { op: "move"; from: RecipeField; to: RecipeField } | 
+/**  `to` becomes `to + separator + from` (just `from` when `to` is empty). */
+{ op: "merge"; from: RecipeField; to: RecipeField; separator: string } | { op: "swap"; a: RecipeField; b: RecipeField } | 
+/**  `field` keeps the text before the first `separator`; `into` gets the rest. */
+{ op: "split"; field: RecipeField; separator: string; into: RecipeField } | { op: "prefix"; field: RecipeField; text: string } | { op: "suffix"; field: RecipeField; text: string } | { op: "case"; field: RecipeField; mode: CaseMode } | { op: "text"; field: RecipeField; preset: TextPreset } | 
+/**  Adds `delta` to a number field, kept inside its valid range; empty values stay empty. */
+{ op: "number"; field: RecipeField; delta: number | null } | 
+/**  `#words` in `field` become custom tags in the category named `category`. */
+{ op: "hashtagTags"; field: RecipeField; category: string } | { op: "replaceTag"; from: number | null; to: number | null } | 
+/**  Removes every custom tag (of one category when given). */
+{ op: "clearTags"; category?: number | null } | { op: "markIncoming"; on: boolean } | { op: "removeFromPlaylists" } | { op: "dateAddedFromFile" };
+
+/**  One step. Ids are custom-tag / category ids (JS numbers). */
+export type RecipeStep_Serialize = { op: "copy"; from: RecipeField; to: RecipeField } | { op: "move"; from: RecipeField; to: RecipeField } | 
+/**  `to` becomes `to + separator + from` (just `from` when `to` is empty). */
+{ op: "merge"; from: RecipeField; to: RecipeField; separator: string } | { op: "swap"; a: RecipeField; b: RecipeField } | 
+/**  `field` keeps the text before the first `separator`; `into` gets the rest. */
+{ op: "split"; field: RecipeField; separator: string; into: RecipeField } | { op: "prefix"; field: RecipeField; text: string } | { op: "suffix"; field: RecipeField; text: string } | { op: "case"; field: RecipeField; mode: CaseMode } | { op: "text"; field: RecipeField; preset: TextPreset } | 
+/**  Adds `delta` to a number field, kept inside its valid range; empty values stay empty. */
+{ op: "number"; field: RecipeField; delta: number | null } | 
+/**  `#words` in `field` become custom tags in the category named `category`. */
+{ op: "hashtagTags"; field: RecipeField; category: string } | { op: "replaceTag"; from: number | null; to: number | null } | 
+/**  Removes every custom tag (of one category when given). */
+{ op: "clearTags"; category: number | null } | { op: "markIncoming"; on: boolean } | { op: "removeFromPlaylists" } | { op: "dateAddedFromFile" };
+
 /**  One proposed relocation, for the review dialog. */
 export type RelocateItem = RelocateItem_Serialize | RelocateItem_Deserialize;
 
@@ -897,6 +966,14 @@ export type TagInfo = {
 	/**  Tracks carrying this tag. */
 	count: number,
 };
+
+export type TextPreset = 
+/**  Removes `(…)`, `[…]` and `{…}` with what's inside. */
+"removeBrackets" | "removeEmoji" | 
+/**  Keeps letters, digits, spaces and common punctuation. */
+"removeSpecialChars" | 
+/**  Drops a trailing audio file extension (`.mp3`, `.flac`…). */
+"removeExtension";
 
 export type TrackActivity = TrackActivity_Serialize | TrackActivity_Deserialize;
 

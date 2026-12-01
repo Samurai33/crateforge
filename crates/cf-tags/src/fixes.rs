@@ -271,7 +271,7 @@ const KEEP_UPPER: &[&str] = &[
 ];
 
 /// Title Case for strings typed in all caps or all lowercase, keeping acronyms and small words.
-fn title_case(text: &str) -> String {
+pub(crate) fn title_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut first = true;
     for (i, word) in text.split(' ').enumerate() {

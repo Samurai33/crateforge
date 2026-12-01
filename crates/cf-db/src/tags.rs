@@ -13,8 +13,8 @@ use crate::{Db, DbError, Result, edit::MAX_EDIT_TRACKS, history::Batch};
 /// Undo label of tagging (i18n key).
 pub const TAG_LABEL: &str = "history.tag";
 const MAX_NAME: usize = 64;
-pub(crate) const MAX_CATEGORIES: i64 = 64;
-pub(crate) const MAX_TAGS: i64 = 1024;
+const MAX_CATEGORIES: i64 = 64;
+const MAX_TAGS: i64 = 1024;
 
 /// A tag as shown on a track (grid chips, inspector).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -54,6 +54,60 @@ fn clean_name(name: &str) -> Result<String> {
         return Err(DbError::Invalid("name must be 1–64 characters"));
     }
     Ok(name.to_owned())
+}
+
+/// The category named `name` (case-insensitive), created at the end if missing.
+pub(crate) fn ensure_category(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<i64> {
+    let name = clean_name(name)?;
+    if let Some(id) = tx
+        .query_row(
+            "SELECT id FROM tag_category WHERE name = ?1 COLLATE NOCASE",
+            [&name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    {
+        return Ok(id);
+    }
+    let n: i64 = tx.query_row("SELECT count(*) FROM tag_category", [], |r| r.get(0))?;
+    if n >= MAX_CATEGORIES {
+        return Err(DbError::Invalid("too many categories"));
+    }
+    tx.execute(
+        "INSERT INTO tag_category (name, sort_index)
+         VALUES (?1, (SELECT coalesce(max(sort_index), 0) + 1 FROM tag_category))",
+        [&name],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// The tag `name` in `category_id` (case-insensitive), created at the end if missing.
+pub(crate) fn ensure_tag(
+    tx: &rusqlite::Transaction<'_>,
+    category_id: i64,
+    name: &str,
+) -> Result<i64> {
+    let name = clean_name(name)?;
+    if let Some(id) = tx
+        .query_row(
+            "SELECT id FROM tag WHERE category_id = ?1 AND name = ?2 COLLATE NOCASE",
+            params![category_id, name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    {
+        return Ok(id);
+    }
+    let n: i64 = tx.query_row("SELECT count(*) FROM tag", [], |r| r.get(0))?;
+    if n >= MAX_TAGS {
+        return Err(DbError::Invalid("too many tags"));
+    }
+    tx.execute(
+        "INSERT INTO tag (category_id, name, sort_index)
+         VALUES (?1, ?2, (SELECT coalesce(max(sort_index), 0) + 1 FROM tag WHERE category_id = ?1))",
+        params![category_id, name],
+    )?;
+    Ok(tx.last_insert_rowid())
 }
 
 /// SQL that reads a track's chips as a JSON array (`t` = the track alias).

@@ -48,6 +48,10 @@ pub enum TrackField {
     Path,
     /// `0`/`1`: file not found at the last check (LIB-08).
     Missing,
+    /// `0`/`1`: listed in Incoming (edit recipe "mark Incoming", TAG-10).
+    Incoming,
+    /// Epoch ms (edit recipe "date added from file", TAG-10). Never null.
+    DateAdded,
 }
 
 impl TrackField {
@@ -76,6 +80,8 @@ impl TrackField {
             Self::Color => "color",
             Self::Path => "path",
             Self::Missing => "missing",
+            Self::Incoming => "incoming",
+            Self::DateAdded => "date_added",
         }
     }
 
@@ -107,6 +113,8 @@ const ALL_FIELDS: &[TrackField] = &[
     TrackField::Color,
     TrackField::Path,
     TrackField::Missing,
+    TrackField::Incoming,
+    TrackField::DateAdded,
 ];
 
 /// One entry of the History panel.

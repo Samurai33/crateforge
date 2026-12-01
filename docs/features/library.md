@@ -86,3 +86,15 @@ Rolling: before every mutating job + daily; keep last 20 + 1/week for 3 months. 
 
 ## SYS-03 Local API (P1)
 `axum` on `127.0.0.1:<port>`, bearer token shown in settings. REST: `/tracks?q=`, `/tracks/:id`, `/playlists`, `/playlists/:id/tracks`, `PATCH /tracks/:id`, `/player/{play,pause,load}`. OpenAPI generated (`utoipa`).
+
+## TAG-10 Edit recipes
+- **Edit recipe…** (palette; inspector when several tracks are selected) on the selected tracks: an ordered
+  list of up to 32 steps — copy / move / merge / swap / split fields, prefix / suffix, case (Title, Sentence,
+  UPPER, lower), clean text (brackets, emoji, special characters, file extension), number +/− (clamped to the
+  field's range), `#hashtags` → custom tags (category created if needed), replace tag, clear tags (all or one
+  category), mark / unmark Incoming, remove from all playlists, date added from the file's modified time.
+- Steps run in order per track (a later step sees earlier results). **Preview** is the real write in a
+  rolled-back transaction, so it lists exactly what apply will change. **Apply** is a write job (backup first)
+  and one undo step, playlist removals included.
+> NOTE: saving and sharing recipes is FIX-03 (B2); here a recipe lives only in the dialog. Cue and grid
+> recipe steps are TAG-11 (B2). Copy/move/merge can read number fields but only write text fields.

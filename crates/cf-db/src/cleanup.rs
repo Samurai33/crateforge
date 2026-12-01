@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 
 use crate::{
     Db, DbError, Result,
@@ -204,51 +204,11 @@ impl Db {
             .filter(|(_, name)| !name.is_empty())
             .collect();
         self.write(|tx| {
-            let cat_id = if let Some(id) = tx
-                .query_row(
-                    "SELECT id FROM tag_category WHERE name = ?1 COLLATE NOCASE",
-                    [category],
-                    |r| r.get::<_, i64>(0),
-                )
-                .optional()?
-            {
-                id
-            } else {
-                    let n: i64 = tx.query_row("SELECT count(*) FROM tag_category", [], |r| r.get(0))?;
-                    if n >= crate::tags::MAX_CATEGORIES {
-                        return Err(DbError::Invalid("too many categories"));
-                    }
-                    tx.execute(
-                        "INSERT INTO tag_category (name, sort_index)
-                         VALUES (?1, (SELECT coalesce(max(sort_index), 0) + 1 FROM tag_category))",
-                        [category],
-                    )?;
-                    tx.last_insert_rowid()
-            };
+            let cat_id = crate::tags::ensure_category(tx, category)?;
             let batch = Batch::begin(tx, TAG_LABEL, now_ms)?;
             let mut changed = 0;
             for (value, name) in &names {
-                let tag_id = if let Some(id) = tx
-                    .query_row(
-                        "SELECT id FROM tag WHERE category_id = ?1 AND name = ?2 COLLATE NOCASE",
-                        params![cat_id, name],
-                        |r| r.get::<_, i64>(0),
-                    )
-                    .optional()?
-                {
-                    id
-                } else {
-                        let n: i64 = tx.query_row("SELECT count(*) FROM tag", [], |r| r.get(0))?;
-                        if n >= crate::tags::MAX_TAGS {
-                            return Err(DbError::Invalid("too many tags"));
-                        }
-                        tx.execute(
-                            "INSERT INTO tag (category_id, name, sort_index)
-                             VALUES (?1, ?2, (SELECT coalesce(max(sort_index), 0) + 1 FROM tag WHERE category_id = ?1))",
-                            params![cat_id, name],
-                        )?;
-                        tx.last_insert_rowid()
-                };
+                let tag_id = crate::tags::ensure_tag(tx, cat_id, name)?;
                 let one = serde_json::to_string(&[value])?;
                 for (id, _) in Self::tracks_with(tx, col, &one)? {
                     if batch.set_track_tag(tx, id, tag_id, true)? {

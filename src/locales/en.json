@@ -132,7 +132,8 @@
     "noHistory": "No changes made in CrateForge yet.",
     "historyMeta": "{{date}} · {{action}}",
     "historyMetaUndone": "{{date}} · {{action}} · undone",
-    "field": "{{field}}"
+    "field": "{{field}}",
+    "recipe": "Edit recipe…"
   },
   "player": {
     "label": "Player",
@@ -179,7 +180,8 @@
     "bulkEdit": "Editing tracks",
     "fixScan": "Checking tags",
     "fixApply": "Applying a fix",
-    "backupNow": "Backing up the library"
+    "backupNow": "Backing up the library",
+    "recipe": "Applying an edit recipe"
   },
   "palette": {
     "open": "Commands",
@@ -228,7 +230,8 @@
       "moveEntriesDown": "Move selection down in playlist",
       "home": "Go to Home (library health)",
       "genres": "Clean up genres",
-      "artists": "Clean up artists"
+      "artists": "Clean up artists",
+      "recipe": "Edit recipe…"
     }
   },
   "history": {
@@ -240,7 +243,8 @@
     "edit": "Edit tags",
     "tag": "Tag tracks",
     "smartFix": "Smart Fix",
-    "cleanup": "Clean up values"
+    "cleanup": "Clean up values",
+    "recipe": "Edit recipe"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -896,5 +900,84 @@
     "category": "Tag category",
     "newValue": "New value",
     "nameRequired": "Enter a name."
+  },
+  "recipe": {
+    "title_one": "Edit recipe · {{formatted}} track",
+    "title_other": "Edit recipe · {{formatted}} tracks",
+    "intro": "Steps run in order on every selected track. Preview shows exactly what changes; applying is one action you can undo.",
+    "newStep": "New step",
+    "add": "Add step",
+    "choose": "Choose…",
+    "moveUp": "Move step {{n}} up",
+    "moveDown": "Move step {{n}} down",
+    "remove": "Remove step {{n}}",
+    "ops": {
+      "copy": "Copy field",
+      "move": "Move field",
+      "merge": "Merge fields",
+      "swap": "Swap fields",
+      "split": "Split field",
+      "prefix": "Add prefix",
+      "suffix": "Add suffix",
+      "case": "Change case",
+      "text": "Clean text",
+      "number": "Increase / decrease number",
+      "hashtagTags": "Import #hashtags as tags",
+      "replaceTag": "Replace tag",
+      "clearTags": "Clear tags",
+      "markIncoming": "Incoming",
+      "removeFromPlaylists": "Remove from all playlists",
+      "dateAddedFromFile": "Date added from file"
+    },
+    "labels": {
+      "from": "Step {{n}}: from",
+      "to": "Step {{n}}: to",
+      "a": "Step {{n}}: field",
+      "b": "Step {{n}}: with",
+      "field": "Step {{n}}: field",
+      "into": "Step {{n}}: rest goes to",
+      "separator": "Step {{n}}: separator",
+      "text": "Step {{n}}: text",
+      "mode": "Step {{n}}: case",
+      "preset": "Step {{n}}: what to remove",
+      "delta": "Step {{n}}: amount (+/−)",
+      "category": "Step {{n}}: tag category",
+      "fromTag": "Step {{n}}: tag",
+      "toTag": "Step {{n}}: becomes",
+      "incoming": "Step {{n}}: Incoming"
+    },
+    "cases": {
+      "title": "Title Case",
+      "sentence": "Sentence case",
+      "upper": "UPPERCASE",
+      "lower": "lowercase"
+    },
+    "presets": {
+      "removeBrackets": "Text in brackets",
+      "removeEmoji": "Emoji",
+      "removeSpecialChars": "Special characters",
+      "removeExtension": "File extension"
+    },
+    "allCategories": "All categories",
+    "noTags": "No custom tags yet.",
+    "tagName": "{{category}}: {{tag}}",
+    "incomingOn": "Mark as Incoming",
+    "incomingOff": "Remove from Incoming",
+    "summary_one": "{{changes}} on {{formatted}} track",
+    "summary_other": "{{changes}} on {{formatted}} tracks",
+    "tagAdded": "{{title}}: add tag {{tag}}",
+    "tagRemoved": "{{title}}: remove tag {{tag}}",
+    "playlistRemoved_one": "{{name}}: {{formatted}} entry removed",
+    "playlistRemoved_other": "{{name}}: {{formatted}} entries removed",
+    "fields": {
+      "incoming": "Incoming",
+      "other": "Field"
+    },
+    "yes": "Yes",
+    "no": "No",
+    "invalid": "A step isn't complete or doesn't fit its field. Check the steps and try again.",
+    "started": "Applying the recipe…",
+    "done": "Recipe applied.",
+    "stepNumber": "{{n}}."
   }
 }

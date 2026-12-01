@@ -81,6 +81,8 @@ const COMMANDS: &[&str] = &[
     "cleanup_rename",
     "cleanup_lock",
     "cleanup_to_tags",
+    "recipe_preview",
+    "recipe_apply",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

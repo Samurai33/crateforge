@@ -13,6 +13,7 @@ import {
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
 import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
 import { useQuickTags } from '../features/edit/quickTags';
+import { RecipeDialog } from '../features/edit/RecipeDialog';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
@@ -63,6 +64,7 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.checkMissing': 'missing.checkDone',
   'jobs.bulkEdit': 'edit.bulkDone',
   'jobs.fixApply': 'fixes.applied',
+  'jobs.recipe': 'recipe.done',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform']);
@@ -221,6 +223,7 @@ export function App() {
         run: () => setDialog('bulkEdit'),
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
+      { id: 'recipe', label: t('palette.actions.recipe'), run: () => setDialog('recipe') },
       {
         id: 'list-new-playlist',
         label: t('palette.actions.newPlaylist'),
@@ -413,6 +416,7 @@ export function App() {
       <RelocateDialog />
       <BulkEditDialog />
       <FindReplaceDialog />
+      <RecipeDialog />
       <ManageTagsDialog onEdited={onEdited} />
       <SaveViewDialog />
       <ListDialogs />

@@ -549,7 +549,7 @@ pub(crate) fn tracks_bulk_apply(
         .map_err(|e| ApiError::internal(e.to_string()))
 }
 
-fn ids_from(track_ids: Vec<f64>) -> Result<Vec<i64>, ApiError> {
+pub(crate) fn ids_from(track_ids: Vec<f64>) -> Result<Vec<i64>, ApiError> {
     if track_ids.is_empty() || track_ids.len() > cf_db::edit::MAX_EDIT_TRACKS {
         return Err(ApiError::new(
             ErrorCode::InvalidInput,

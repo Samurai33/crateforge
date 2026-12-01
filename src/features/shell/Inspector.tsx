@@ -321,6 +321,12 @@ function EditMany({ count, locale }: { count: number; locale: string }) {
       >
         {t('inspector.editMany', { count, formatted })}
       </Button>
+      <Button
+        onPress={() => setDialog('recipe')}
+        className="min-h-8 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      >
+        {t('inspector.recipe')}
+      </Button>
     </div>
   );
 }

@@ -132,7 +132,8 @@
     "noHistory": "Nenhuma alteração feita no CrateForge ainda.",
     "historyMeta": "{{date}} · {{action}}",
     "historyMetaUndone": "{{date}} · {{action}} · desfeito",
-    "field": "{{field}}"
+    "field": "{{field}}",
+    "recipe": "Receita de edição…"
   },
   "player": {
     "label": "Player",
@@ -179,7 +180,8 @@
     "bulkEdit": "Editando faixas",
     "fixScan": "Verificando tags",
     "fixApply": "Aplicando correção",
-    "backupNow": "Fazendo backup da biblioteca"
+    "backupNow": "Fazendo backup da biblioteca",
+    "recipe": "Aplicando uma receita de edição"
   },
   "palette": {
     "open": "Comandos",
@@ -228,7 +230,8 @@
       "moveEntriesDown": "Descer seleção na playlist",
       "home": "Ir para o Início (saúde da biblioteca)",
       "genres": "Organizar gêneros",
-      "artists": "Organizar artistas"
+      "artists": "Organizar artistas",
+      "recipe": "Receita de edição…"
     }
   },
   "history": {
@@ -240,7 +243,8 @@
     "edit": "Editar tags",
     "tag": "Aplicar tags",
     "smartFix": "Correção automática",
-    "cleanup": "Organizar valores"
+    "cleanup": "Organizar valores",
+    "recipe": "Receita de edição"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -896,5 +900,84 @@
     "category": "Categoria da tag",
     "newValue": "Novo valor",
     "nameRequired": "Digite um nome."
+  },
+  "recipe": {
+    "title_one": "Receita de edição · {{formatted}} faixa",
+    "title_other": "Receita de edição · {{formatted}} faixas",
+    "intro": "Os passos rodam em ordem em cada faixa selecionada. A prévia mostra exatamente o que muda; aplicar é uma única ação que dá para desfazer.",
+    "newStep": "Novo passo",
+    "add": "Adicionar passo",
+    "choose": "Escolher…",
+    "moveUp": "Mover o passo {{n}} para cima",
+    "moveDown": "Mover o passo {{n}} para baixo",
+    "remove": "Remover o passo {{n}}",
+    "ops": {
+      "copy": "Copiar campo",
+      "move": "Mover campo",
+      "merge": "Juntar campos",
+      "swap": "Trocar campos",
+      "split": "Dividir campo",
+      "prefix": "Adicionar prefixo",
+      "suffix": "Adicionar sufixo",
+      "case": "Mudar maiúsculas",
+      "text": "Limpar texto",
+      "number": "Aumentar / diminuir número",
+      "hashtagTags": "Importar #hashtags como tags",
+      "replaceTag": "Substituir tag",
+      "clearTags": "Limpar tags",
+      "markIncoming": "Incoming",
+      "removeFromPlaylists": "Remover de todas as playlists",
+      "dateAddedFromFile": "Data de adição pelo arquivo"
+    },
+    "labels": {
+      "from": "Passo {{n}}: de",
+      "to": "Passo {{n}}: para",
+      "a": "Passo {{n}}: campo",
+      "b": "Passo {{n}}: com",
+      "field": "Passo {{n}}: campo",
+      "into": "Passo {{n}}: o resto vai para",
+      "separator": "Passo {{n}}: separador",
+      "text": "Passo {{n}}: texto",
+      "mode": "Passo {{n}}: maiúsculas",
+      "preset": "Passo {{n}}: o que remover",
+      "delta": "Passo {{n}}: quantidade (+/−)",
+      "category": "Passo {{n}}: categoria da tag",
+      "fromTag": "Passo {{n}}: tag",
+      "toTag": "Passo {{n}}: vira",
+      "incoming": "Passo {{n}}: Incoming"
+    },
+    "cases": {
+      "title": "Iniciais Maiúsculas",
+      "sentence": "Só a primeira maiúscula",
+      "upper": "MAIÚSCULAS",
+      "lower": "minúsculas"
+    },
+    "presets": {
+      "removeBrackets": "Texto entre parênteses/colchetes",
+      "removeEmoji": "Emoji",
+      "removeSpecialChars": "Caracteres especiais",
+      "removeExtension": "Extensão de arquivo"
+    },
+    "allCategories": "Todas as categorias",
+    "noTags": "Ainda não há tags personalizadas.",
+    "tagName": "{{category}}: {{tag}}",
+    "incomingOn": "Marcar como Incoming",
+    "incomingOff": "Tirar do Incoming",
+    "summary_one": "{{changes}} em {{formatted}} faixa",
+    "summary_other": "{{changes}} em {{formatted}} faixas",
+    "tagAdded": "{{title}}: adicionar a tag {{tag}}",
+    "tagRemoved": "{{title}}: remover a tag {{tag}}",
+    "playlistRemoved_one": "{{name}}: {{formatted}} entrada removida",
+    "playlistRemoved_other": "{{name}}: {{formatted}} entradas removidas",
+    "fields": {
+      "incoming": "Incoming",
+      "other": "Campo"
+    },
+    "yes": "Sim",
+    "no": "Não",
+    "invalid": "Um passo está incompleto ou não combina com o campo. Confira os passos e tente de novo.",
+    "started": "Aplicando a receita…",
+    "done": "Receita aplicada.",
+    "stepNumber": "{{n}}."
   }
 }

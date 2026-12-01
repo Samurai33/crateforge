@@ -14,7 +14,15 @@ export type View =
 /** Inspector tabs (LIB-06). */
 export type InspectorTab = 'tags' | 'file' | 'cues' | 'playlists' | 'history' | 'sync';
 /** App-level dialogs that more than one place can open. */
-export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | 'manageTags' | 'saveView' | null;
+export type AppDialog =
+  | 'relocate'
+  | 'remap'
+  | 'bulkEdit'
+  | 'findReplace'
+  | 'recipe'
+  | 'manageTags'
+  | 'saveView'
+  | null;
 
 interface UiState {
   view: View;

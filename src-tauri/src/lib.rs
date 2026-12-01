@@ -10,6 +10,7 @@ mod fixes;
 mod health;
 mod missing;
 mod playlists;
+mod recipe;
 mod state;
 mod tags;
 
@@ -157,6 +158,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             cleanup::cleanup_rename,
             cleanup::cleanup_lock,
             cleanup::cleanup_to_tags,
+            recipe::recipe_preview,
+            recipe::recipe_apply,
         ])
         .events(collect_events![
             events::JobUpdated,
