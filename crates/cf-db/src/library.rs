@@ -252,6 +252,20 @@ impl Db {
     }
 }
 
+/// `ORDER BY` for the grid's sort (closed column set), ties broken by id.
+pub(crate) fn order_by(sort: Option<SortSpec>) -> String {
+    sort.map_or_else(
+        || "t.id".to_owned(),
+        |s| {
+            format!(
+                "{} {}, t.id",
+                s.column.sql(),
+                if s.descending { "DESC" } else { "ASC" }
+            )
+        },
+    )
+}
+
 fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
     let sql = format!("SELECT count(*) FROM track t {}", filter.where_clause());
     let n: i64 = conn
@@ -261,16 +275,7 @@ fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
 }
 
 fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackRow>> {
-    let order = q.sort.map_or_else(
-        || "t.id".to_owned(),
-        |s| {
-            format!(
-                "{} {}, t.id",
-                s.column.sql(),
-                if s.descending { "DESC" } else { "ASC" }
-            )
-        },
-    );
+    let order = order_by(q.sort);
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,

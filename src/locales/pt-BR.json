@@ -19,7 +19,8 @@
     "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança.",
     "import_failed": "A importação parou por causa de um erro. Nada foi perdido; tente de novo.",
     "waveform_failed": "Não foi possível desenhar a forma de onda: o arquivo está danificado ou não é suportado.",
-    "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado."
+    "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado.",
+    "edit_failed": "As alterações pararam por causa de um erro. Nada foi alterado."
   },
   "nav": {
     "label": "Navegação",
@@ -80,7 +81,9 @@
     "multi": "{{formatted}} faixas selecionadas — mostrando a que está em foco.",
     "none": "—",
     "tags": "Tags",
-    "file": "Arquivo"
+    "file": "Arquivo",
+    "editMany_one": "Editar {{formatted}} faixa…",
+    "editMany_other": "Editar {{formatted}} faixas…"
   },
   "player": {
     "label": "Player",
@@ -123,7 +126,8 @@
     },
     "checkMissing": "Verificando arquivos ausentes",
     "relocateScan": "Procurando arquivos ausentes",
-    "relocate": "Relocalizando arquivos"
+    "relocate": "Relocalizando arquivos",
+    "bulkEdit": "Editando faixas"
   },
   "palette": {
     "open": "Comandos",
@@ -151,7 +155,9 @@
       "remap": "Remapear unidade…",
       "mute": "Silenciar ou reativar som",
       "relocateReview": "Revisar as correspondências encontradas",
-      "edit": "Editar detalhes da faixa"
+      "edit": "Editar detalhes da faixa",
+      "bulkEdit": "Editar faixas selecionadas…",
+      "findReplace": "Localizar e substituir…"
     }
   },
   "history": {
@@ -229,7 +235,9 @@
     "size": "Tamanho",
     "keyOpen": "Open Key",
     "keyMusical": "Tom musical",
-    "path": "Local"
+    "path": "Local",
+    "energy": "Energia",
+    "color": "Cor"
   },
   "edit": {
     "saved": "{{field}} salvo. Dá para desfazer.",
@@ -240,6 +248,46 @@
       "disc_no": "Digite um número de 1 a 9999.",
       "bpm": "Digite um BPM entre 20 e 400, por exemplo 124 ou 124,5.",
       "key": "Digite um tom, por exemplo 8A, Am ou F#m."
+    },
+    "bulkTitle_one": "Editar {{formatted}} faixa",
+    "bulkTitle_other": "Editar {{formatted}} faixas",
+    "bulkIntro": "Escolha o que mudar em cada campo. Os campos em \"Manter\" ficam como estão.",
+    "noSelection": "Selecione uma ou mais faixas primeiro.",
+    "modeFor": "Mudança em {{field}}",
+    "valueFor": "Novo valor de {{field}}",
+    "mixed": "Vários",
+    "mode": {
+      "keep": "Manter",
+      "set": "Definir como",
+      "clear": "Limpar",
+      "prepend": "Adicionar antes",
+      "append": "Adicionar depois"
+    },
+    "preview": {
+      "button": "Pré-visualizar",
+      "none": "Nada mudaria.",
+      "summary_one": "{{formatted}} alteração em {{tracks}} faixas",
+      "summary_other": "{{formatted}} alterações em {{tracks}} faixas",
+      "row": "{{title}} · {{field}}",
+      "change": "{{old}} → {{new}}",
+      "more": "e mais {{formatted}}."
+    },
+    "apply": "Aplicar",
+    "bulkStarted": "Aplicando suas alterações…",
+    "bulkDone": "Alterações aplicadas. Dá para desfazer.",
+    "find": {
+      "title": "Localizar e substituir",
+      "scopeAll_one": "Em toda a lista atual ({{formatted}} faixa).",
+      "scopeAll_other": "Em toda a lista atual ({{formatted}} faixas).",
+      "scopeSelected_one": "Na {{formatted}} faixa selecionada.",
+      "scopeSelected_other": "Nas {{formatted}} faixas selecionadas.",
+      "find": "Localizar",
+      "replace": "Substituir por",
+      "regex": "Expressão regular ($1 para grupos)",
+      "matchCase": "Diferenciar maiúsculas",
+      "fields": "Nestes campos",
+      "replaceAll": "Substituir tudo",
+      "badRegex": "Esta expressão regular não é válida."
     }
   }
 }

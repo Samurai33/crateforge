@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tracks-field-summary"
+description = "Enables the tracks_field_summary command without any pre-configured scope."
+commands.allow = ["tracks_field_summary"]
+
+[[permission]]
+identifier = "deny-tracks-field-summary"
+description = "Denies the tracks_field_summary command without any pre-configured scope."
+commands.deny = ["tracks_field_summary"]

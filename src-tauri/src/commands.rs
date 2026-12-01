@@ -423,6 +423,93 @@ pub(crate) async fn track_edit(
     .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
+/// Track ids at grid positions `[start, end)` of a query (the grid selects by position).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_track_ids(
+    state: State<'_, AppState>,
+    query: TrackQuery,
+    ranges: Vec<(u32, u32)>,
+) -> Result<Vec<f64>, ApiError> {
+    if ranges.len() > 100_000 || query.search.as_ref().is_some_and(|s| s.len() > 500) {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "selection too large",
+        ));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+    blocking(move || {
+        db.track_ids_at(&query, &ranges)
+            .map(|ids| ids.into_iter().map(|id| id as f64).collect())
+    })
+    .await
+}
+
+/// Each bulk-editable field's shared value, or "mixed", across the given tracks (TAG-01).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tracks_field_summary(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+) -> Result<Vec<cf_db::bulk::FieldSummary>, ApiError> {
+    let ids = ids_from(track_ids)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.field_summary(&ids)).await
+}
+
+/// What a bulk edit / find & replace would change (TAG-01/02), without changing anything.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tracks_bulk_preview(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+    edits: Vec<cf_db::bulk::BulkEdit>,
+) -> Result<cf_db::bulk::BulkPreview, ApiError> {
+    let ids = ids_from(track_ids)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.bulk_preview(&ids, &edits)).await
+}
+
+/// Applies a bulk edit / find & replace as one undoable action, in a write job (backup first).
+/// Returns the job id.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn tracks_bulk_apply(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+    edits: Vec<cf_db::bulk::BulkEdit>,
+) -> Result<u32, ApiError> {
+    let ids = ids_from(track_ids)?;
+    cf_db::bulk::validate(&edits).map_err(db_error)?;
+    let db = std::sync::Arc::clone(&state.db);
+    state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::SmartFix,
+            cf_jobs::JobMode::Write,
+            "jobs.bulkEdit",
+            move |_ctx| {
+                let changed = db
+                    .bulk_apply(&ids, &edits, now_ms())
+                    .map_err(|e| cf_jobs::JobError::failed("errors.edit_failed", e))?;
+                tracing::info!(changed, "bulk edit applied");
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+fn ids_from(track_ids: Vec<f64>) -> Result<Vec<i64>, ApiError> {
+    if track_ids.is_empty() || track_ids.len() > cf_db::edit::MAX_EDIT_TRACKS {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "track count out of range",
+        ));
+    }
+    track_ids.into_iter().map(track_id).collect()
+}
+
 /// Undo history, newest first (at most 200 entries).
 #[tauri::command]
 #[specta::specta]

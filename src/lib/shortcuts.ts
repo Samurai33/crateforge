@@ -13,6 +13,7 @@ export type ShortcutId =
   | 'mod+k'
   | 'mod+f'
   | 'mod+i'
+  | 'mod+e'
   | 'mod+z'
   | 'mod+shift+z'
   | 'space'

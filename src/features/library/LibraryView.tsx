@@ -43,6 +43,13 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     setActiveIndex(undefined);
   }, [search, sort]);
 
+  // Bulk edit / find & replace act on the selection (positions in this search + sort).
+  const setSelectionInStore = useUi((s) => s.setSelection);
+  const total0 = data.total ?? 0;
+  useEffect(() => {
+    setSelectionInStore([...selection], total0);
+  }, [selection, total0, setSelectionInStore]);
+
   // The inspector follows the focused row, and updates when that row's window finishes loading.
   const activeTrack = activeIndex === undefined ? undefined : data.getRow(activeIndex);
   useEffect(() => {

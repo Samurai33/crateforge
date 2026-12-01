@@ -31,6 +31,17 @@ export const commands = {
 	 *  changed.
 	 */
 	trackEdit: (trackIds: (number | null)[], field: EditField, value: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("track_edit", { trackIds, field, value }, options),
+	/**  Track ids at grid positions `[start, end)` of a query (the grid selects by position). */
+	libraryTrackIds: (query: TrackQuery_Deserialize, ranges: ([number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<(number | null)[]>("library_track_ids", { query, ranges }, options),
+	/**  Each bulk-editable field's shared value, or "mixed", across the given tracks (TAG-01). */
+	tracksFieldSummary: (trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<FieldSummary_Serialize[]>("tracks_field_summary", { trackIds }, options),
+	/**  What a bulk edit / find & replace would change (TAG-01/02), without changing anything. */
+	tracksBulkPreview: (trackIds: (number | null)[], edits: BulkEdit[], options?: InvokeOptions) => __TAURI_INVOKE<BulkPreview_Serialize>("tracks_bulk_preview", { trackIds, edits }, options),
+	/**
+	 *  Applies a bulk edit / find & replace as one undoable action, in a write job (backup first).
+	 *  Returns the job id.
+	 */
+	tracksBulkApply: (trackIds: (number | null)[], edits: BulkEdit[], options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_bulk_apply", { trackIds, edits }, options),
 	/**  Undo history, newest first (at most 200 entries). */
 	historyList: (limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary[]>("history_list", { limit }, options),
 	/**  Reverts the latest action. `None` when there is nothing to undo. */
@@ -125,6 +136,57 @@ export type BatchSummary = {
 	undone: boolean,
 };
 
+/**  One value that would change. */
+export type BulkChange = BulkChange_Serialize | BulkChange_Deserialize;
+
+/**  One value that would change. */
+export type BulkChange_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	field: EditField,
+	old?: string | null,
+	new?: string | null,
+};
+
+/**  One value that would change. */
+export type BulkChange_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	field: EditField,
+	old: string | null,
+	new: string | null,
+};
+
+export type BulkEdit = {
+	field: EditField,
+	op: BulkOp,
+};
+
+/**  What to do to one field. */
+export type BulkOp = { mode: "set"; value: string } | { mode: "clear" } | { mode: "prepend"; value: string } | { mode: "append"; value: string } | 
+/**  Find & replace. Without `regex` the find text is literal; with it, `$1`… work in `with`. */
+{ mode: "replace"; find: string; with: string; regex: boolean; matchCase: boolean };
+
+export type BulkPreview = BulkPreview_Serialize | BulkPreview_Deserialize;
+
+export type BulkPreview_Deserialize = {
+	/**  Values that would change, in total. */
+	changes: number,
+	/**  Tracks with at least one change. */
+	tracks: number,
+	/**  The first changes, for review. */
+	sample: BulkChange_Deserialize[],
+};
+
+export type BulkPreview_Serialize = {
+	/**  Values that would change, in total. */
+	changes: number,
+	/**  Tracks with at least one change. */
+	tracks: number,
+	/**  The first changes, for review. */
+	sample: BulkChange_Serialize[],
+};
+
 /**  Fields the UI may edit. */
 export type EditField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | 
 /**  Any notation; stored as Camelot + Open Key + musical. */
@@ -150,6 +212,25 @@ export type ErrorCode =
 "conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
+
+/**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
+export type FieldSummary = FieldSummary_Serialize | FieldSummary_Deserialize;
+
+/**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
+export type FieldSummary_Deserialize = {
+	field: EditField,
+	/**  The shared value, when every selected track has the same one. */
+	value?: string | null,
+	mixed: boolean,
+};
+
+/**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
+export type FieldSummary_Serialize = {
+	field: EditField,
+	/**  The shared value, when every selected track has the same one. */
+	value: string | null,
+	mixed: boolean,
+};
 
 /**  Snapshot of a job, sent to the UI. */
 export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;

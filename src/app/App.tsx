@@ -9,6 +9,8 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
+import { BulkEditDialog } from '../features/edit/BulkEditDialog';
+import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
@@ -48,6 +50,7 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.import': 'import.done',
   'jobs.relocate': 'relocate.done',
   'jobs.checkMissing': 'missing.checkDone',
+  'jobs.bulkEdit': 'edit.bulkDone',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform']);
@@ -64,6 +67,7 @@ export function App() {
   const setSort = useUi((s) => s.setSort);
   const status = useUi((s) => s.status);
   const relocateReady = useUi((s) => s.relocateReady);
+  const setDialog = useUi((s) => s.setDialog);
   const setStatus = useUi((s) => s.setStatus);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
@@ -89,6 +93,7 @@ export function App() {
         setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 50));
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
+          void queryClient.invalidateQueries({ queryKey: ['track'] });
           const done = DONE_MESSAGE[job.label];
           if (done) {
             setStatus(t(done));
@@ -101,7 +106,7 @@ export function App() {
         unlisten = fn;
       });
     return () => unlisten?.();
-  }, [setStatus, t]);
+  }, [queryClient, setStatus, t]);
 
   // F2 / "Edit track": open the inspector if needed and put the cursor in the first tag field.
   const editTrack = useCallback(() => {
@@ -140,13 +145,14 @@ export function App() {
       'mod+z': () => void runHistory('undo'),
       'mod+shift+z': () => void runHistory('redo'),
       f2: editTrack,
+      'mod+e': () => setDialog('bulkEdit'),
       space: player.toggle,
       arrowleft: () => player.seekBars(-1),
       arrowright: () => player.seekBars(1),
       'shift+arrowleft': () => player.seekBig(-1),
       'shift+arrowright': () => player.seekBig(1),
     }),
-    [editTrack, player, runHistory, setPaletteOpen, toggleInspector],
+    [editTrack, player, runHistory, setDialog, setPaletteOpen, toggleInspector],
   );
   useShortcuts(shortcuts);
 
@@ -166,6 +172,13 @@ export function App() {
         run: () => searchRef.current?.focus(),
       },
       { id: 'edit', label: t('palette.actions.edit'), shortcut: 'f2', run: editTrack },
+      {
+        id: 'bulk-edit',
+        label: t('palette.actions.bulkEdit'),
+        shortcut: 'mod+e',
+        run: () => setDialog('bulkEdit'),
+      },
+      { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
       { id: 'inspector', label: t('palette.actions.inspector'), shortcut: 'mod+i', run: toggleInspector },
       { id: 'undo', label: t('palette.actions.undo'), shortcut: 'mod+z', run: () => void runHistory('undo') },
       {
@@ -214,6 +227,7 @@ export function App() {
     [
       editTrack,
       files,
+      setDialog,
       i18n,
       importFolder,
       player,
@@ -257,6 +271,8 @@ export function App() {
       </div>
       <CommandPalette actions={actions} />
       <RelocateDialog />
+      <BulkEditDialog />
+      <FindReplaceDialog />
       <RemapDialog />
       <p aria-live="polite" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}

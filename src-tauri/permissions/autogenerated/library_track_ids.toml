@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-track-ids"
+description = "Enables the library_track_ids command without any pre-configured scope."
+commands.allow = ["library_track_ids"]
+
+[[permission]]
+identifier = "deny-library-track-ids"
+description = "Denies the library_track_ids command without any pre-configured scope."
+commands.deny = ["library_track_ids"]

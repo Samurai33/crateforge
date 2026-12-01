@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { FieldError, Input, Label, TextArea, TextField } from 'react-aria-components';
+import { Button, FieldError, Input, Label, TextArea, TextField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import {
@@ -70,11 +70,7 @@ export function Inspector({
         <p className="text-fg-muted">{t('inspector.empty')}</p>
       ) : (
         <>
-          {count > 1 && (
-            <p className="mb-2 text-fg-muted">
-              {t('inspector.multi', { count, formatted: formatCount(count, locale) })}
-            </p>
-          )}
+          {count > 1 && <EditMany count={count} locale={locale} />}
           {track.art && <Cover sha={track.art} />}
           {d === null ? (
             <p className="text-fg-muted">{t('app.loading')}</p>
@@ -245,5 +241,23 @@ function Cover({ sha }: { sha: string }) {
       height={160}
       className="mb-3 aspect-square w-40 rounded-md border border-border object-cover"
     />
+  );
+}
+
+/** Several tracks selected: the form shows the focused one; bulk edit acts on all of them. */
+function EditMany({ count, locale }: { count: number; locale: string }) {
+  const { t } = useTranslation();
+  const setDialog = useUi((s) => s.setDialog);
+  const formatted = formatCount(count, locale);
+  return (
+    <div className="mb-3 flex flex-col items-start gap-2">
+      <p className="text-fg-muted">{t('inspector.multi', { count, formatted })}</p>
+      <Button
+        onPress={() => setDialog('bulkEdit')}
+        className="min-h-8 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      >
+        {t('inspector.editMany', { count, formatted })}
+      </Button>
+    </div>
   );
 }

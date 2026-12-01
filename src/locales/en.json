@@ -19,7 +19,8 @@
     "conflict": "Something changed since then, so this can't be undone safely.",
     "import_failed": "The import stopped because of an error. Nothing was lost; try again.",
     "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported.",
-    "relocate_failed": "Relocating stopped because of an error. Nothing was changed."
+    "relocate_failed": "Relocating stopped because of an error. Nothing was changed.",
+    "edit_failed": "The changes stopped because of an error. Nothing was changed."
   },
   "nav": {
     "label": "Navigation",
@@ -80,7 +81,9 @@
     "multi": "{{formatted}} tracks selected — showing the focused one.",
     "none": "—",
     "tags": "Tags",
-    "file": "File"
+    "file": "File",
+    "editMany_one": "Edit {{formatted}} track…",
+    "editMany_other": "Edit {{formatted}} tracks…"
   },
   "player": {
     "label": "Player",
@@ -123,7 +126,8 @@
     },
     "checkMissing": "Checking for missing files",
     "relocateScan": "Looking for missing files",
-    "relocate": "Relocating files"
+    "relocate": "Relocating files",
+    "bulkEdit": "Editing tracks"
   },
   "palette": {
     "open": "Commands",
@@ -151,7 +155,9 @@
       "remap": "Remap a drive…",
       "mute": "Mute or unmute",
       "relocateReview": "Review relocate matches",
-      "edit": "Edit track details"
+      "edit": "Edit track details",
+      "bulkEdit": "Edit selected tracks…",
+      "findReplace": "Find and replace…"
     }
   },
   "history": {
@@ -229,7 +235,9 @@
     "size": "Size",
     "keyOpen": "Open Key",
     "keyMusical": "Musical key",
-    "path": "Location"
+    "path": "Location",
+    "energy": "Energy",
+    "color": "Color"
   },
   "edit": {
     "saved": "{{field}} saved. You can undo this.",
@@ -240,6 +248,46 @@
       "disc_no": "Enter a number from 1 to 9999.",
       "bpm": "Enter a BPM between 20 and 400, for example 124 or 124.5.",
       "key": "Enter a key, for example 8A, Am or F#m."
+    },
+    "bulkTitle_one": "Edit {{formatted}} track",
+    "bulkTitle_other": "Edit {{formatted}} tracks",
+    "bulkIntro": "Choose what to change in each field. Fields left on \"Keep\" stay as they are.",
+    "noSelection": "Select one or more tracks first.",
+    "modeFor": "Change to {{field}}",
+    "valueFor": "New {{field}}",
+    "mixed": "Mixed",
+    "mode": {
+      "keep": "Keep",
+      "set": "Set to",
+      "clear": "Clear",
+      "prepend": "Add before",
+      "append": "Add after"
+    },
+    "preview": {
+      "button": "Preview",
+      "none": "Nothing would change.",
+      "summary_one": "{{formatted}} change on {{tracks}} tracks",
+      "summary_other": "{{formatted}} changes on {{tracks}} tracks",
+      "row": "{{title}} · {{field}}",
+      "change": "{{old}} → {{new}}",
+      "more": "and {{formatted}} more."
+    },
+    "apply": "Apply",
+    "bulkStarted": "Applying your changes…",
+    "bulkDone": "Changes applied. You can undo them.",
+    "find": {
+      "title": "Find and replace",
+      "scopeAll_one": "In all {{formatted}} track of the current list.",
+      "scopeAll_other": "In all {{formatted}} tracks of the current list.",
+      "scopeSelected_one": "In the {{formatted}} selected track.",
+      "scopeSelected_other": "In the {{formatted}} selected tracks.",
+      "find": "Find",
+      "replace": "Replace with",
+      "regex": "Regular expression ($1 for groups)",
+      "matchCase": "Match case",
+      "fields": "In these fields",
+      "replaceAll": "Replace all",
+      "badRegex": "This regular expression is not valid."
     }
   }
 }

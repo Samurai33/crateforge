@@ -60,7 +60,7 @@ impl EditField {
         )
     }
 
-    fn track_field(self) -> TrackField {
+    pub(crate) fn track_field(self) -> TrackField {
         match self {
             Self::Title => TrackField::Title,
             Self::Artist => TrackField::Artist,
