@@ -12,8 +12,22 @@ export default defineConfig({
     // WKWebView on macOS 11 is Safari 14-class; Baseline-widely-available only (UX.md, ADR-0001).
     target: ['es2022', 'safari15'],
     sourcemap: false,
-    // Desktop app loading from local disk: one ~600 kB chunk (React + React Aria) costs nothing
-    // at runtime, so the default 500 kB web budget is raised deliberately (QUALITY.md).
+    // Desktop app loading from local disk: big chunks cost nothing at runtime, so the default
+    // 500 kB web budget is raised deliberately (QUALITY.md). React Aria alone is ~520 kB.
     chunkSizeWarningLimit: 900,
+    rolldownOptions: {
+      output: {
+        // Vendor code in its own chunks so no single chunk passes the limit as features grow.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-aria',
+              test: /node_modules[/].pnpm[/](@?react-(aria|stately)|@internationalized|@swc)/,
+            },
+            { name: 'vendor', test: /node_modules/ },
+          ],
+        },
+      },
+    },
   },
 });
