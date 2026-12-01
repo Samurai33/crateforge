@@ -22,6 +22,8 @@ export type ShortcutId =
   | 'shift+arrowleft'
   | 'shift+arrowright'
   | 'f2'
+  /** Primary action of the open dialog (Import, Export). */
+  | 'mod+enter'
   /** Rate the selection 0–5 stars. */
   | `alt+${0 | 1 | 2 | 3 | 4 | 5}`
   /** Color the selection (1–8 = palette order) or remove its color (0). */
@@ -52,6 +54,7 @@ const KEY_LABEL: Record<string, [mac: string, other: string]> = {
   arrowleft: ['←', '←'],
   arrowright: ['→', '→'],
   f2: ['F2', 'F2'],
+  enter: ['↵', 'Enter'],
 };
 const ARIA_KEY: Record<string, string> = {
   mod: IS_MAC ? 'Meta' : 'Control',
@@ -61,6 +64,7 @@ const ARIA_KEY: Record<string, string> = {
   arrowleft: 'ArrowLeft',
   arrowright: 'ArrowRight',
   f2: 'F2',
+  enter: 'Enter',
 };
 
 export function formatShortcut(id: ShortcutId): string {

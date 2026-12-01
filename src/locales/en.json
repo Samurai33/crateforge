@@ -187,7 +187,10 @@
     "backupNow": "Backing up the library",
     "recipe": "Applying an edit recipe",
     "dupeScan": "Scanning for duplicates",
-    "mergeDuplicates": "Merging duplicates"
+    "mergeDuplicates": "Merging duplicates",
+    "syncRead": "Reading a DJ-app file",
+    "syncImport": "Importing from a DJ app",
+    "syncExport": "Exporting to a DJ app"
   },
   "palette": {
     "open": "Commands",
@@ -242,7 +245,18 @@
       "fixesRescan": "Check for Quick Fixes again",
       "duplicates": "Find duplicates",
       "archive": "Archive selected tracks",
-      "unarchive": "Bring back from Archive"
+      "unarchive": "Bring back from Archive",
+      "syncImport": {
+        "rekordbox": "Import from Rekordbox",
+        "traktor": "Import from Traktor",
+        "apple_music": "Import from Apple Music",
+        "m3u": "Import an M3U playlist"
+      },
+      "syncExport": {
+        "rekordbox": "Export to Rekordbox",
+        "traktor": "Export to Traktor"
+      },
+      "welcome": "Show the welcome guide"
     }
   },
   "history": {
@@ -1148,5 +1162,207 @@
       "yes": "yes",
       "no": "no"
     }
+  },
+  "sync": {
+    "title": "Sync",
+    "intro": "Move your library to and from your DJ apps. You always see a preview first, and a backup is taken before anything is written.",
+    "hintsReset": "Show hints again",
+    "hintDismiss": "Dismiss the hint for {{app}}",
+    "importOnly": "Import only",
+    "optionsFor": "Options for {{app}}",
+    "apps": {
+      "rekordbox": "Rekordbox",
+      "traktor": "Traktor",
+      "apple_music": "Apple Music",
+      "m3u": "M3U playlist"
+    },
+    "kind": {
+      "rekordbox": "XML file",
+      "traktor": "collection.nml",
+      "apple_music": "Library XML",
+      "m3u": "M3U / M3U8 file"
+    },
+    "hint": {
+      "rekordbox": "Rekordbox exchanges playlists, cues and grids through an XML file. Export one from rekordbox to import it here, or export from here and import the XML in rekordbox.",
+      "traktor": "Traktor's collection.nml is read and written directly. Quit Traktor before exporting; the file is backed up first.",
+      "apple_music": "Import playlists and play data from the Library XML that Music or iTunes exports (File > Library > Export Library).",
+      "m3u": "Import a playlist file as a playlist in your library."
+    },
+    "blockerRow": "{{track}}: {{reason}}",
+    "facts": {
+      "file": "File",
+      "folder": "Folder",
+      "modified": "Last modified",
+      "size": "Size",
+      "version": "Version",
+      "tracks": "Tracks",
+      "playlists": "Playlists",
+      "streaming": "Streaming tracks",
+      "unknown": "Unknown"
+    },
+    "report": {
+      "added": "New tracks",
+      "matched": "Already in your library",
+      "updated": "Tracks updated",
+      "playlists": "Playlists",
+      "entries": "Playlist entries",
+      "streaming": "Streaming tracks",
+      "orphans": "Orphan entries"
+    },
+    "plan": {
+      "tracksAdded": "Tracks added",
+      "tracksUpdated": "Tracks updated",
+      "tracksRemoved": "Tracks removed",
+      "playlistsAdded": "Playlists added",
+      "playlistsUpdated": "Playlists updated",
+      "playlistsRemoved": "Playlists removed",
+      "cuesWritten": "Cues written"
+    },
+    "blockers": {
+      "bpmRange": "BPM is outside the range the app accepts",
+      "durationZero": "Duration is zero or unknown",
+      "noPath": "No file path (streaming track)",
+      "cueOutside": "A cue lies outside the track"
+    },
+    "verify": {
+      "trackCount": "Track count differs ({{n}})",
+      "playlistMissing": "Playlists missing ({{n}})",
+      "playlistOrder": "Playlist order differs ({{n}})",
+      "cueCount": "Cue counts differ ({{n}} tracks)"
+    },
+    "import": {
+      "button": "Import…",
+      "title": "Import from {{app}}",
+      "intro": "Check what was picked, choose what to bring in, and look at the preview before importing.",
+      "reading": "Reading the file…",
+      "source": "This file",
+      "unknownVersion": "This file comes from a version CrateForge doesn't know. It is read-only: you can import from it, but nothing is ever written back.",
+      "options": "What to import",
+      "playlistsOnly": "Playlists only (don't change existing tracks)",
+      "importCues": "Import cue points and loops",
+      "keepGrids": "Keep my existing beat grids",
+      "fillEmpty": "Only fill empty fields",
+      "folderName": "Put the new playlists in folder",
+      "preview": "Preview",
+      "previewButton": "Preview",
+      "checking": "Checking…",
+      "chooseAgain": "Choose another file…",
+      "run": "Import",
+      "running": "Importing…",
+      "done": "Import finished.",
+      "backupNote": "Undo can't reverse an import. A backup of your library is taken first, so you can restore it."
+    },
+    "export": {
+      "button": "Export…",
+      "title": "Export to {{app}}",
+      "intro": "Choose what to send and where. Nothing is written until you start the export, and the result is checked afterwards.",
+      "what": "What to export",
+      "wholeLibrary": "Whole library",
+      "selectedLists": "Selected playlists",
+      "noLists": "No playlists yet.",
+      "pickLists": "Choose at least one playlist.",
+      "target": "Target",
+      "noTarget": "No target chosen yet.",
+      "chooseTarget": "Choose target…",
+      "changeTarget": "Choose another target…",
+      "targetNew": "A new file will be created",
+      "targetExists": "This file already exists. It is backed up before anything is written.",
+      "unknownVersion": "This {{app}} version is unknown to CrateForge, so the target is read-only and can't be exported to.",
+      "running": "{{app}} is running. Quit it first, then re-check.",
+      "recheck": "Re-check",
+      "stillRunning": "{{app}} is still running.",
+      "notRunning": "{{app}} is not running.",
+      "plan": "What will change",
+      "planDetails": "Counts",
+      "nothing": "Nothing would change.",
+      "cueWarnings": "Cue notes",
+      "fieldsLost": "Not supported by {{app}}, left out",
+      "blockers_one": "{{formatted}} problem blocks the export",
+      "blockers_other": "{{formatted}} problems block the export",
+      "blockedHint": "Fix these tracks, or leave them out, before exporting.",
+      "moreBlockers": "…and {{n}} more.",
+      "mirrorOn": "Mirror mode is on: items missing from your library are removed from the target.",
+      "backupNote": "A backup of the target is taken first. The result is verified and rolled back automatically if it doesn't match.",
+      "run": "Export",
+      "exporting": "Exporting…",
+      "done": "Export finished.",
+      "result": "Result",
+      "verified": "Verified: what was written matches the plan.",
+      "notVerified": "The written file differs from the plan.",
+      "rolledBack": "The export didn't verify and was rolled back. Your target is unchanged.",
+      "backupFile": "Backup: {{file}}",
+      "rbHeading": "Import it into rekordbox",
+      "rbStep1": "In rekordbox open Preferences > View > Layout and choose the exported file under rekordbox xml.",
+      "rbStep2": "Open the rekordbox xml tree in the sidebar, right-click a playlist and choose Import Playlist.",
+      "removeHeading": "Remove these in rekordbox",
+      "removeHint": "The XML can't delete tracks. Remove these {{n}} merged duplicates in rekordbox yourself.",
+      "copy": "Copy list",
+      "copied": "Copied.",
+      "copyFailed": "Couldn't copy to the clipboard."
+    },
+    "options": {
+      "title": "{{app}} sync options",
+      "saved": "Sync options saved.",
+      "save": "Save",
+      "cuePolicy": "Cue points",
+      "overflow": "When the target has fewer hot cue slots",
+      "keyFormat": "Key format",
+      "tagsTo": "Write custom tags to",
+      "cue": {
+        "never": "Never write cues",
+        "ifTargetEmpty": "Only if the target track has none",
+        "mergeSlots": "Merge into free slots",
+        "overwrite": "Overwrite the target's cues"
+      },
+      "overflowValue": {
+        "drop": "Drop the extra cues",
+        "freeHotSlots": "Use free hot cue slots",
+        "toMemory": "Move extras to memory cues"
+      },
+      "key": {
+        "camelot": "Camelot (8A)",
+        "camelotPadded": "Camelot, leading zero (08A)",
+        "openKey": "Open Key (1m)",
+        "musical": "Musical (Am)"
+      },
+      "tags": {
+        "none": "Nowhere",
+        "comment": "Comment",
+        "grouping": "Grouping"
+      },
+      "protectGrids": "Don't touch beat grids that already exist in the target",
+      "excludePrefix": "Leave out playlists whose name starts with",
+      "excludeHint": "Leave empty to send everything.",
+      "dangerZone": "Danger zone",
+      "mirror": "Mirror mode: delete from the target what isn't in your library",
+      "mirrorWarn": "Mirror mode removes playlists and tracks from the target. Off by default.",
+      "mirrorConfirm": "Type {{word}} to turn it on"
+    }
+  },
+  "welcome": {
+    "title": "Welcome to CrateForge",
+    "intro": "Your DJ library, clean and in sync. No account needed.",
+    "language": "Language",
+    "question": "Which DJ app do you come from?",
+    "choices": {
+      "rekordbox": {
+        "label": "Rekordbox",
+        "hint": "Import a library XML exported from rekordbox."
+      },
+      "traktor": {
+        "label": "Traktor",
+        "hint": "Import your collection.nml."
+      },
+      "apple_music": {
+        "label": "Apple Music / iTunes",
+        "hint": "Import the Library XML."
+      },
+      "folder": {
+        "label": "Just a folder",
+        "hint": "Scan a music folder."
+      }
+    },
+    "skip": "Skip for now",
+    "reopen": "You can open this guide again from the command palette."
   }
 }
