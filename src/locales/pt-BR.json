@@ -87,7 +87,23 @@
     "tags": "Tags",
     "file": "Arquivo",
     "editMany_one": "Editar {{formatted}} faixa…",
-    "editMany_other": "Editar {{formatted}} faixas…"
+    "editMany_other": "Editar {{formatted}} faixas…",
+    "tabs": "Seções dos detalhes da faixa",
+    "tab": {
+      "tags": "Tags",
+      "file": "Arquivo",
+      "cues": "Cues",
+      "playlists": "Playlists",
+      "history": "Histórico",
+      "sync": "Sync"
+    },
+    "noCues": "Nenhum cue ainda. Os cue points chegam com a análise e a sincronização com apps de DJ.",
+    "noPlaylists": "Não está em nenhuma playlist.",
+    "noLinks": "Ainda não ligada a um app de DJ. Os vínculos aparecem depois de sincronizar.",
+    "noHistory": "Nenhuma alteração feita no CrateForge ainda.",
+    "historyMeta": "{{date}} · {{action}}",
+    "historyMetaUndone": "{{date}} · {{action}} · desfeito",
+    "field": "{{field}}"
   },
   "player": {
     "label": "Player",
@@ -344,5 +360,13 @@
     "deleted": "{{name}} excluída.",
     "duplicate": "Esse nome já está em uso aqui.",
     "badName": "Os nomes precisam ter de 1 a 64 caracteres."
+  },
+  "cues": {
+    "hot": "Hot cue",
+    "memory": "Memory cue",
+    "loop": "Loop",
+    "fade_in": "Fade in",
+    "fade_out": "Fade out",
+    "load": "Ponto de carga"
   }
 }

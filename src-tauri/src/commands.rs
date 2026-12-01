@@ -392,6 +392,18 @@ pub(crate) async fn track_details(
     blocking(move || db.track_details(id)).await
 }
 
+/// Cues, playlists, change history and DJ-app links of one track (inspector tabs, LIB-06).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_activity(
+    state: State<'_, AppState>,
+    track: f64,
+) -> Result<cf_db::activity::TrackActivity, ApiError> {
+    let id = track_id(track)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.track_activity(id)).await
+}
+
 /// Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
 /// the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
 /// changed.

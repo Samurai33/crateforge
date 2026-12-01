@@ -25,6 +25,8 @@ export const commands = {
 	jobCancel: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("job_cancel", { id }, options),
 	/**  Every field of one track, for the inspector (LIB-06). `None` if it no longer exists. */
 	trackDetails: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackDetails_Serialize | null>("track_details", { track }, options),
+	/**  Cues, playlists, change history and DJ-app links of one track (inspector tabs, LIB-06). */
+	trackActivity: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackActivity_Serialize>("track_activity", { track }, options),
 	/**
 	 *  Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
 	 *  the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
@@ -136,6 +138,18 @@ export type AppInfo = {
 	arch: string,
 };
 
+export type AppLinkInfo = AppLinkInfo_Serialize | AppLinkInfo_Deserialize;
+
+export type AppLinkInfo_Deserialize = {
+	app: string,
+	externalId?: string | null,
+};
+
+export type AppLinkInfo_Serialize = {
+	app: string,
+	externalId: string | null,
+};
+
 /**  One entry of the History panel. */
 export type BatchSummary = {
 	/**  Batch id (fits in JS numbers: SQLite rowids here stay far below 2^53). */
@@ -197,6 +211,60 @@ export type BulkPreview_Serialize = {
 	tracks: number,
 	/**  The first changes, for review. */
 	sample: BulkChange_Serialize[],
+};
+
+export type CueInfo = CueInfo_Serialize | CueInfo_Deserialize;
+
+export type CueInfo_Deserialize = {
+	/**  `hot`, `memory`, `loop`, `fade_in`, `fade_out`, `load`. */
+	kind: string,
+	slot?: number | null,
+	startMs: number | null,
+	endMs?: number | null,
+	label?: string | null,
+};
+
+export type CueInfo_Serialize = {
+	/**  `hot`, `memory`, `loop`, `fade_in`, `fade_out`, `load`. */
+	kind: string,
+	slot: number | null,
+	startMs: number | null,
+	endMs: number | null,
+	label: string | null,
+};
+
+export type EditEntry = EditEntry_Serialize | EditEntry_Deserialize;
+
+export type EditEntry_Deserialize = {
+	/**  UTC epoch ms. */
+	at: number | null,
+	/**  i18n key of the action (`history.edit`, `history.tag`, `history.relocate`). */
+	label: string,
+	/**  Track column, or `tag` for a tag added/removed. */
+	field: string,
+	/**
+	 *  Display text of the old/new value (`None` = empty). For tags: the tag name when it was
+	 *  added (`new`) or removed (`old`).
+	 */
+	old?: string | null,
+	new?: string | null,
+	undone: boolean,
+};
+
+export type EditEntry_Serialize = {
+	/**  UTC epoch ms. */
+	at: number | null,
+	/**  i18n key of the action (`history.edit`, `history.tag`, `history.relocate`). */
+	label: string,
+	/**  Track column, or `tag` for a tag added/removed. */
+	field: string,
+	/**
+	 *  Display text of the old/new value (`None` = empty). For tags: the tag name when it was
+	 *  added (`new`) or removed (`old`).
+	 */
+	old: string | null,
+	new: string | null,
+	undone: boolean,
 };
 
 /**  Fields the UI may edit. */
@@ -429,6 +497,22 @@ export type TagInfo = {
 	name: string,
 	/**  Tracks carrying this tag. */
 	count: number,
+};
+
+export type TrackActivity = TrackActivity_Serialize | TrackActivity_Deserialize;
+
+export type TrackActivity_Deserialize = {
+	cues: CueInfo_Deserialize[],
+	playlists: string[],
+	edits: EditEntry_Deserialize[],
+	links: AppLinkInfo_Deserialize[],
+};
+
+export type TrackActivity_Serialize = {
+	cues: CueInfo_Serialize[],
+	playlists: string[],
+	edits: EditEntry_Serialize[],
+	links: AppLinkInfo_Serialize[],
 };
 
 export type TrackColor = "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";

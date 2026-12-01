@@ -1,8 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Button, FieldError, Input, Label, TextArea, TextField } from 'react-aria-components';
+import {
+  Button,
+  FieldError,
+  Input,
+  Label,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  TextArea,
+  TextField,
+} from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
-import { useUi } from '../../app/store';
+import { type InspectorTab, useUi } from '../../app/store';
 import {
   commands,
   type EditField,
@@ -15,6 +26,8 @@ import { useArtUrl } from '../../lib/art';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 import { ColorPicker, RatingPicker } from '../edit/quickTags';
 import { TagPanel } from '../tags/TagPanel';
+
+const INSPECTOR_TABS: InspectorTab[] = ['tags', 'file', 'cues', 'playlists', 'history', 'sync'];
 
 /** DOM id of the first editable field; F2 / "Edit track" focuses it. */
 export const FIRST_FIELD_ID = 'inspector-field-title';
@@ -60,6 +73,8 @@ export function Inspector({
     enabled: id !== null,
   });
   const d = details.data ?? null;
+  const tab = useUi((s) => s.inspectorTab);
+  const setTab = useUi((s) => s.setInspectorTab);
 
   return (
     <aside
@@ -78,28 +93,62 @@ export function Inspector({
           {d === null ? (
             <p className="text-fg-muted">{t('app.loading')}</p>
           ) : (
-            <>
-              <form
-                aria-label={t('inspector.tags')}
-                className="flex flex-col gap-2"
-                onSubmit={(e) => e.preventDefault()}
+            <Tabs
+              selectedKey={tab}
+              onSelectionChange={(k) => setTab(k as InspectorTab)}
+              className="flex flex-col gap-3"
+            >
+              <TabList
+                aria-label={t('inspector.tabs')}
+                className="flex flex-wrap gap-1 border-border border-b pb-1"
               >
-                {FIELDS.map((f) => (
-                  <EditableField
-                    key={`${d.id}-${f.field}`}
-                    trackId={d.id}
-                    field={f.field}
-                    label={t(f.label)}
-                    value={f.value(d)}
-                    multiline={f.wide === true}
-                    onEdited={onEdited}
-                  />
+                {INSPECTOR_TABS.map((k) => (
+                  <Tab
+                    key={k}
+                    id={k}
+                    className="cursor-default rounded-md px-2 py-1 text-fg-muted outline-none data-[hovered]:text-fg data-[selected]:bg-selection data-[selected]:font-semibold data-[selected]:text-selection-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+                  >
+                    {t(`inspector.tab.${k}`)}
+                  </Tab>
                 ))}
-              </form>
-              <QuickFields d={d} onEdited={onEdited} />
-              <TagPanel trackId={d.id} trackTags={d.tags} onEdited={onEdited} />
-              <FileFacts d={d} locale={locale} />
-            </>
+              </TabList>
+              <TabPanel id="tags" className="outline-none">
+                <form
+                  aria-label={t('inspector.tags')}
+                  className="flex flex-col gap-2"
+                  onSubmit={(e) => e.preventDefault()}
+                >
+                  {FIELDS.map((f) => (
+                    <EditableField
+                      key={`${d.id}-${f.field}`}
+                      trackId={d.id}
+                      field={f.field}
+                      label={t(f.label)}
+                      value={f.value(d)}
+                      multiline={f.wide === true}
+                      onEdited={onEdited}
+                    />
+                  ))}
+                </form>
+                <QuickFields d={d} onEdited={onEdited} />
+                <TagPanel trackId={d.id} trackTags={d.tags} onEdited={onEdited} />
+              </TabPanel>
+              <TabPanel id="file" className="outline-none">
+                <FileFacts d={d} locale={locale} />
+              </TabPanel>
+              <TabPanel id="cues" className="outline-none">
+                <ActivityTab kind="cues" trackId={d.id} />
+              </TabPanel>
+              <TabPanel id="playlists" className="outline-none">
+                <ActivityTab kind="playlists" trackId={d.id} />
+              </TabPanel>
+              <TabPanel id="history" className="outline-none">
+                <ActivityTab kind="history" trackId={d.id} />
+              </TabPanel>
+              <TabPanel id="sync" className="outline-none">
+                <ActivityTab kind="sync" trackId={d.id} />
+              </TabPanel>
+            </Tabs>
           )}
         </>
       )}
@@ -213,10 +262,7 @@ function FileFacts({ d, locale }: { d: TrackDetails; locale: string }) {
     ['fields.path', d.path],
   ];
   return (
-    <section aria-labelledby="inspector-file" className="mt-4">
-      <h3 id="inspector-file" className="mb-2 font-semibold">
-        {t('inspector.file')}
-      </h3>
+    <section aria-label={t('inspector.file')}>
       {d.missing && <p className="mb-2 text-danger">{t('library.missing')}</p>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
         {facts.map(([key, value]) => (
@@ -291,3 +337,113 @@ function QuickFields({ d, onEdited }: { d: TrackDetails; onEdited: () => void })
     </div>
   );
 }
+
+type ActivityKind = 'cues' | 'playlists' | 'history' | 'sync';
+
+/** Cues, playlists, history and sync tabs: one query per track, shared by the four tabs. */
+function ActivityTab({ kind, trackId }: { kind: ActivityKind; trackId: number | null }) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const activity = useQuery({
+    queryKey: ['track', trackId, 'activity'],
+    queryFn: () => (trackId === null ? null : commands.trackActivity(trackId)),
+    enabled: trackId !== null,
+  });
+  const a = activity.data;
+  if (!a) {
+    return <p className="text-fg-muted">{t('app.loading')}</p>;
+  }
+  const empty = (key: string) => <p className="text-fg-muted">{t(key)}</p>;
+  const none = t('inspector.none');
+  switch (kind) {
+    case 'cues':
+      return a.cues.length === 0 ? (
+        empty('inspector.noCues')
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {a.cues.map((c) => (
+            <li key={`${c.kind}-${c.startMs}`} className="flex justify-between gap-2">
+              <span>{c.label ?? t(`cues.${c.kind}`, { defaultValue: c.kind })}</span>
+              <span className="text-fg-muted tabular-nums">{formatDuration(c.startMs)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    case 'playlists':
+      return a.playlists.length === 0 ? (
+        empty('inspector.noPlaylists')
+      ) : (
+        <ul className="flex list-disc flex-col gap-1 pl-4">
+          {a.playlists.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      );
+    case 'sync':
+      return a.links.length === 0 ? (
+        empty('inspector.noLinks')
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {a.links.map((l) => (
+            <li key={l.app}>{l.app}</li>
+          ))}
+        </ul>
+      );
+    case 'history':
+      return a.edits.length === 0 ? (
+        empty('inspector.noHistory')
+      ) : (
+        <ol className="flex flex-col gap-2">
+          {a.edits.map((e, i) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: log entries have no id here; order is fixed
+              key={i}
+              className={`flex flex-col border-border border-b pb-1 ${e.undone ? 'opacity-70' : ''}`}
+            >
+              <span className="text-fg-muted text-xs">
+                {t(e.undone ? 'inspector.historyMetaUndone' : 'inspector.historyMeta', {
+                  date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
+                    e.at ?? 0,
+                  ),
+                  action: t(e.label, { defaultValue: e.label }),
+                })}
+              </span>
+              <span className="font-semibold">
+                {t(FIELD_KEYS[e.field] ?? 'inspector.field', { field: e.field })}
+              </span>
+              <span className="break-words">
+                {t('edit.preview.change', { old: e.old ?? none, new: e.new ?? none })}
+              </span>
+            </li>
+          ))}
+        </ol>
+      );
+  }
+}
+
+/** Logged column → label key (columns not listed show their raw name). */
+const FIELD_KEYS: Record<string, string> = {
+  title: 'columns.title',
+  artist: 'columns.artist',
+  remixer: 'fields.remixer',
+  album: 'columns.album',
+  album_artist: 'fields.albumArtist',
+  label: 'columns.label',
+  genre: 'columns.genre',
+  composer: 'fields.composer',
+  grouping: 'fields.grouping',
+  comment: 'fields.comment',
+  year: 'columns.year',
+  track_no: 'fields.trackNo',
+  disc_no: 'fields.discNo',
+  bpm: 'columns.bpm',
+  key_camelot: 'columns.key',
+  key_open: 'fields.keyOpen',
+  key_musical: 'fields.keyMusical',
+  rating: 'columns.rating',
+  color: 'columns.color',
+  energy: 'fields.energy',
+  path: 'fields.path',
+  missing: 'library.missing',
+  tag: 'columns.tags',
+};

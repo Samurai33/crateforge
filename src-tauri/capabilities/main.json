@@ -11,6 +11,7 @@
     "allow-jobs-list",
     "allow-job-cancel",
     "allow-track-details",
+    "allow-track-activity",
     "allow-track-edit",
     "allow-library-track-ids",
     "allow-tracks-field-summary",

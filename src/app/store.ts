@@ -3,6 +3,8 @@ import type { SortSpec } from '../bindings';
 
 export type ThemePref = 'system' | 'dark' | 'light';
 export type View = 'library' | 'incoming' | 'quickFixes' | 'duplicates' | 'sync';
+/** Inspector tabs (LIB-06). */
+export type InspectorTab = 'tags' | 'file' | 'cues' | 'playlists' | 'history' | 'sync';
 /** App-level dialogs that more than one place can open. */
 export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | 'manageTags' | null;
 
@@ -22,6 +24,7 @@ interface UiState {
   /** Selected grid positions (indexes into the current search/sort) and the list's size. */
   selection: number[];
   listTotal: number;
+  inspectorTab: InspectorTab;
   setView: (view: View) => void;
   setSearch: (search: string) => void;
   setSort: (sort: SortSpec | null) => void;
@@ -32,6 +35,7 @@ interface UiState {
   setDialog: (dialog: AppDialog) => void;
   setRelocateReady: (count: number) => void;
   setSelection: (selection: number[], listTotal: number) => void;
+  setInspectorTab: (tab: InspectorTab) => void;
 }
 
 const THEME_KEY = 'cf.theme';
@@ -66,6 +70,7 @@ export const useUi = create<UiState>()((set) => ({
   relocateReady: 0,
   selection: [],
   listTotal: 0,
+  inspectorTab: 'tags',
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
   setSort: (sort) => set({ sort }),
@@ -84,4 +89,5 @@ export const useUi = create<UiState>()((set) => ({
   setDialog: (dialog) => set({ dialog }),
   setRelocateReady: (relocateReady) => set({ relocateReady }),
   setSelection: (selection, listTotal) => set({ selection, listTotal }),
+  setInspectorTab: (inspectorTab) => set({ inspectorTab }),
 }));

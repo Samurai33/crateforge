@@ -82,6 +82,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::jobs_list,
             commands::job_cancel,
             commands::track_details,
+            commands::track_activity,
             commands::track_edit,
             commands::library_track_ids,
             commands::tracks_field_summary,

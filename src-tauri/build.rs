@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "jobs_list",
     "job_cancel",
     "track_details",
+    "track_activity",
     "track_edit",
     "library_track_ids",
     "tracks_field_summary",

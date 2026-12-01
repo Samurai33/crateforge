@@ -22,6 +22,7 @@ Rust-side playback (`cpal` + symphonia) to avoid webview audio limits on formats
 
 ## LIB-06 Inspector
 Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, hashes), Playlists (membership), History, Sync (per-app link status).
+> NOTE (E06): tabs Tags · File · Cues · Playlists · History · Sync. Cues and Playlists are read-only lists until E14/E07 bring their editors; Sync lists `app_link` rows until E10 adds status; File has no hashes until E09 computes them. History shows the track's own change log (`edit_log`, newest 200), including undone entries.
 
 ## LIB-08/14 Missing files & portable library
 - Check job: stat every path (parallel), set `missing`. Smartlist rule `file_missing`.

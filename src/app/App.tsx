@@ -116,6 +116,7 @@ export function App() {
     if (!useUi.getState().inspectorOpen) {
       toggleInspector();
     }
+    useUi.getState().setInspectorTab('tags');
     requestAnimationFrame(() => document.getElementById(FIRST_FIELD_ID)?.focus());
   }, [toggleInspector]);
   const onEdited = useCallback(() => setRefreshToken((n) => n + 1), []);
