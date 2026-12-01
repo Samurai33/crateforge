@@ -17,7 +17,8 @@
     "backup_failed": "The automatic backup failed, so nothing was changed.",
     "busy": "A background task is changing your library. Try again when it finishes.",
     "conflict": "Something changed since then, so this can't be undone safely.",
-    "import_failed": "The import stopped because of an error. Nothing was lost; try again."
+    "import_failed": "The import stopped because of an error. Nothing was lost; try again.",
+    "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported."
   },
   "nav": {
     "label": "Navigation",
@@ -108,6 +109,7 @@
       "cancelled": "Cancelled"
     },
     "import": "Importing music",
+    "waveform": "Drawing waveform",
     "phase": {
       "scanning": "Finding audio files…",
       "reading": "Reading tags…"

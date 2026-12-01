@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "player_seek",
     "player_stop",
     "player_set_volume",
+    "waveform_overview",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

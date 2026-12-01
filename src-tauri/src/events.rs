@@ -13,3 +13,10 @@ pub(crate) struct JobUpdated(pub(crate) JobInfo);
 /// Player state changed, or a 30 Hz position update while playing (LIB-05).
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub(crate) struct PlayerChanged(pub(crate) PlayerStatus);
+
+/// A track's overview waveform was computed and cached; fetch it with `waveformOverview`.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WaveformReady {
+    pub(crate) track_id: f64,
+}

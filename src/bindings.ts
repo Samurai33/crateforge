@@ -40,12 +40,18 @@ export const commands = {
 	playerStop: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_stop", undefined, options),
 	/**  Output volume, 0.0 ..= 1.0. */
 	playerSetVolume: (volume: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_set_volume", { volume }, options),
+	/**
+	 *  The track's overview waveform (ANA-01 overview). Returns the cached one, or `None` while a
+	 *  background job computes it; `waveformReady` fires when it is ready.
+	 */
+	waveformOverview: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Overview | null>("waveform_overview", { track }, options),
 };
 
 /** Events */
 export const events = {
 	jobUpdated: makeEvent<JobUpdated_Serialize, JobUpdated_Deserialize>("job-updated"),
 	playerChanged: makeEvent<PlayerChanged_Serialize, PlayerChanged_Deserialize>("player-changed"),
+	waveformReady: makeEvent<WaveformReady, WaveformReady>("waveform-ready"),
 };
 
 /* Types */
@@ -154,6 +160,12 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
+
+/**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
+export type Overview = {
+	columns: number,
+	data: number[],
+};
 
 export type PlaybackState = "idle" | "playing" | "paused" | "ended" | "error";
 
@@ -274,6 +286,11 @@ export type TrackRow_Serialize = {
 	format: string | null,
 	dateAdded: number | null,
 	missing: boolean,
+};
+
+/**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */
+export type WaveformReady = {
+	trackId: number | null,
 };
 
 /* Tauri Specta runtime */

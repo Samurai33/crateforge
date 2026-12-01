@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDuration } from '../../../lib/format';
 import { usePlayerActions } from '../api';
 import { usePlayer } from '../store';
+import { useWaveform, Waveform } from './Waveform';
 
 const thumb =
   'top-1/2 h-3 w-3 rounded-full border border-border-strong bg-fg outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:outline-offset-2';
@@ -28,6 +29,7 @@ export function PlayerBar() {
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const title = nowPlaying?.title ?? '';
   const artist = nowPlaying?.artist ?? '';
+  const overview = useWaveform(loaded ? (status?.trackId ?? null) : null);
 
   return (
     <section
@@ -79,17 +81,24 @@ export function PlayerBar() {
         formatOptions={{ style: 'unit', unit: 'second', unitDisplay: 'long' }}
         className="min-w-0 flex-1"
       >
-        <SliderTrack className="relative h-7 w-full">
-          {({ state }) => (
-            <>
-              <div className="-translate-y-1/2 absolute top-1/2 h-1 w-full rounded-full bg-border-strong" />
-              <div
-                className="-translate-y-1/2 absolute top-1/2 h-1 rounded-full bg-accent"
-                style={{ width: `${state.getThumbPercent(0) * 100}%` }}
-              />
-              <SliderThumb className={thumb} />
-            </>
-          )}
+        <SliderTrack className="relative h-9 w-full">
+          {({ state }) =>
+            overview ? (
+              <>
+                <Waveform overview={overview} progress={state.getThumbPercent(0)} />
+                <SliderThumb className={`${thumb} opacity-0 data-[focus-visible]:opacity-100`} />
+              </>
+            ) : (
+              <>
+                <div className="-translate-y-1/2 absolute top-1/2 h-1 w-full rounded-full bg-border-strong" />
+                <div
+                  className="-translate-y-1/2 absolute top-1/2 h-1 rounded-full bg-accent"
+                  style={{ width: `${state.getThumbPercent(0) * 100}%` }}
+                />
+                <SliderThumb className={thumb} />
+              </>
+            )
+          }
         </SliderTrack>
       </Slider>
       <span className="w-10 shrink-0 text-fg-muted tabular-nums" aria-hidden="true">

@@ -207,6 +207,122 @@ pub(crate) fn player_set_volume(state: State<'_, AppState>, volume: f64) -> Resu
     Ok(())
 }
 
+/// The track's overview waveform (ANA-01 overview). Returns the cached one, or `None` while a
+/// background job computes it; `waveformReady` fires when it is ready.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn waveform_overview(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    track: f64,
+) -> Result<Option<cf_audio::waveform::Overview>, ApiError> {
+    use cf_audio::waveform::{self, FileStamp};
+    let id = track_id(track)?;
+    let db = std::sync::Arc::clone(&state.db);
+    let cache = std::sync::Arc::clone(&state.cache);
+    let cached = tauri::async_runtime::spawn_blocking(move || {
+        let info = db
+            .track_file(id)
+            .map_err(db_error)?
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "Track not found."))?;
+        let stamp = FileStamp {
+            size: info.file_size.unwrap_or(-1),
+            mtime_ms: info.file_mtime.unwrap_or(-1),
+        };
+        let path = cache.path("waveforms", &format!("{id}.bin"));
+        Ok::<_, ApiError>(
+            cache
+                .read(&path)
+                .and_then(|bytes| waveform::decode(&bytes, stamp)),
+        )
+    })
+    .await
+    .map_err(join_error)??;
+    if cached.is_some() {
+        return Ok(cached);
+    }
+    start_waveform_job(&app, &state, id, track)?;
+    Ok(None)
+}
+
+/// One job per track at a time; the job removes itself from `waveforms_running` when it ends.
+fn start_waveform_job(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    id: i64,
+    track: f64,
+) -> Result<(), ApiError> {
+    use cf_audio::waveform::{self, FileStamp};
+    use tauri_specta::Event as _;
+
+    struct Running(
+        std::sync::Arc<std::sync::Mutex<std::collections::HashSet<i64>>>,
+        i64,
+    );
+    impl Drop for Running {
+        fn drop(&mut self) {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&self.1);
+        }
+    }
+
+    let running = std::sync::Arc::clone(&state.waveforms_running);
+    if !running
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(id)
+    {
+        return Ok(());
+    }
+    let guard = Running(running, id);
+    let files = state.files();
+    let cache = std::sync::Arc::clone(&state.cache);
+    let app = app.clone();
+    state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::Analyze,
+            cf_jobs::JobMode::Read,
+            "jobs.waveform",
+            move |ctx| {
+                let _running = guard;
+                let (file, info) = files
+                    .open(id)
+                    .map_err(|e| cf_jobs::JobError::failed("errors.not_found", e.message))?;
+                let extension = std::path::Path::new(&info.path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_lowercase);
+                let cancelled = || ctx.checkpoint().is_err();
+                let overview =
+                    waveform::compute(file, extension.as_deref(), &cancelled).map_err(|e| {
+                        if cancelled() {
+                            cf_jobs::JobError::Cancelled
+                        } else {
+                            cf_jobs::JobError::failed("errors.waveform_failed", e)
+                        }
+                    })?;
+                let stamp = FileStamp {
+                    size: info.file_size.unwrap_or(-1),
+                    mtime_ms: info.file_mtime.unwrap_or(-1),
+                };
+                let bytes = waveform::encode(&overview, stamp)
+                    .map_err(|e| cf_jobs::JobError::failed("errors.waveform_failed", e))?;
+                cache
+                    .write(&cache.path("waveforms", &format!("{id}.bin")), &bytes)
+                    .map_err(|e| cf_jobs::JobError::failed("errors.waveform_failed", e))?;
+                if let Err(e) = (crate::events::WaveformReady { track_id: track }).emit(&app) {
+                    tracing::warn!(error = %e, "failed to emit waveform ready");
+                }
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(())
+}
+
 /// Current and recently finished background jobs, newest first.
 #[tauri::command]
 #[specta::specta]

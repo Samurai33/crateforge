@@ -17,6 +17,7 @@
     "allow-player-seek",
     "allow-player-stop",
     "allow-player-set-volume",
+    "allow-waveform-overview",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

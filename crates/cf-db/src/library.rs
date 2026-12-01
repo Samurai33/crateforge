@@ -106,19 +106,24 @@ pub struct TrackFile {
     pub path: String,
     pub format: Option<String>,
     pub duration_ms: Option<i64>,
+    pub file_size: Option<i64>,
+    pub file_mtime: Option<i64>,
 }
 
 impl Db {
     /// `None` when the track doesn't exist.
     pub fn track_file(&self, id: i64) -> Result<Option<TrackFile>> {
         self.read(|conn| {
-            let mut stmt =
-                conn.prepare_cached("SELECT path, format, duration_ms FROM track WHERE id = ?1")?;
+            let mut stmt = conn.prepare_cached(
+                "SELECT path, format, duration_ms, file_size, file_mtime FROM track WHERE id = ?1",
+            )?;
             let mut rows = stmt.query_map([id], |r| {
                 Ok(TrackFile {
                     path: r.get(0)?,
                     format: r.get(1)?,
                     duration_ms: r.get(2)?,
+                    file_size: r.get(3)?,
+                    file_mtime: r.get(4)?,
                 })
             })?;
             Ok(rows.next().transpose()?)

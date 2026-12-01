@@ -21,6 +21,9 @@ pub(crate) struct AppState {
     /// Folders the user approved for the library (`fs_guard` roots), persisted in `setting`.
     pub(crate) roots: Arc<std::sync::Mutex<PathPolicy>>,
     pub(crate) player: cf_audio::player::Player,
+    pub(crate) cache: Arc<crate::cache::Cache>,
+    /// Tracks whose overview waveform is being computed (one job per track at a time).
+    pub(crate) waveforms_running: Arc<std::sync::Mutex<std::collections::HashSet<i64>>>,
 }
 
 const ROOTS_KEY: &str = "library_roots";
@@ -52,11 +55,18 @@ impl AppState {
         let roots = Arc::new(std::sync::Mutex::new(load_roots(&db)));
         let player = cf_audio::player::Player::spawn(Arc::new(Emitter(app.clone())))
             .context("starting the audio player")?;
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .context("resolving app cache dir")?;
+        let cache = Arc::new(crate::cache::Cache::new(cache_dir)?);
         Ok(Self {
             db,
             jobs,
             roots,
             player,
+            cache,
+            waveforms_running: Arc::default(),
         })
     }
 

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod art_protocol;
+mod cache;
 mod commands;
 mod events;
 mod state;
@@ -54,8 +55,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::player_seek,
             commands::player_stop,
             commands::player_set_volume,
+            commands::waveform_overview,
         ])
-        .events(collect_events![events::JobUpdated, events::PlayerChanged])
+        .events(collect_events![
+            events::JobUpdated,
+            events::PlayerChanged,
+            events::WaveformReady
+        ])
         // The error contract every fallible command uses (ARCHITECTURE.md §3).
         .typ::<cf_core::ApiError>()
 }

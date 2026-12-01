@@ -3,5 +3,6 @@
 
 mod decode;
 pub mod player;
+pub mod waveform;
 
 pub use decode::DecodeError;
