@@ -191,6 +191,9 @@ pub(crate) fn write_aspect(
                 .and_then(Json::as_u64)
                 .and_then(|i| usize::try_from(i).ok())
                 .ok_or_else(bad)?;
+            // The parent may have changed since (purged and its id reused, or no longer a folder).
+            check_parent(tx, Some(id), parent)
+                .map_err(|_| DbError::Conflict("the folder of this action changed since"))?;
             place(tx, id, parent, index)?;
         }
         Aspect::Rules => {
@@ -301,7 +304,13 @@ fn place(tx: &Transaction<'_>, id: i64, parent: Option<i64>, index: usize) -> Re
 }
 
 fn clean_name(name: &str) -> Result<String> {
-    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    // Control characters and bidi overrides (which can make a name display misleadingly) go.
+    let name: String = name
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect();
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME {
         return Err(DbError::Invalid("names need 1 to 128 characters"));
@@ -613,7 +622,8 @@ impl Db {
         let name = clean_name(name)?;
         self.write(|tx| {
             live(tx, id, Some(ListKind::Smart))?;
-            let (sql, params) = crate::smart::compile_list(tx, id, &mut Vec::new())?;
+            let (sql, params) =
+                crate::smart::compile_list(tx, id, &mut crate::smart::Compile::new(None))?;
             let tracks: Vec<i64> = tx
                 .prepare(&format!(
                     "SELECT t.id FROM track t WHERE {sql} ORDER BY t.id LIMIT ?"
@@ -775,7 +785,7 @@ impl Db {
         let json = serde_json::to_string(rules)?;
         self.write(|tx| {
             live(tx, id, Some(ListKind::Smart))?;
-            compile_rules(tx, rules, &mut vec![id])?;
+            compile_rules(tx, rules, &mut crate::smart::Compile::new(Some(id)))?;
             change(tx, id, Aspect::Rules, &Json::String(json), now_ms).map(|_| ())
         })
     }
@@ -783,7 +793,7 @@ impl Db {
     /// How many tracks a rule set matches right now (editor preview; nothing saved).
     pub fn count_rules(&self, id: Option<i64>, rules: &SmartRules) -> Result<u32> {
         self.read(|conn| {
-            let (cond, params) = compile_rules(conn, rules, &mut id.into_iter().collect())?;
+            let (cond, params) = compile_rules(conn, rules, &mut crate::smart::Compile::new(id))?;
             let n: i64 = conn
                 .prepare(&format!("SELECT count(*) FROM track t WHERE {cond}"))?
                 .query_row(rusqlite::params_from_iter(params), |r| r.get(0))?;

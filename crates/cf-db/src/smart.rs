@@ -422,15 +422,46 @@ fn validate_nodes(list: &[SmartNode], depth: usize, nodes: &mut usize) -> Result
     Ok(())
 }
 
+/// Most list references resolved, and most bound values, in one compile (all nesting levels
+/// together). Without a budget, a rule set referring many times to big smartlists could build
+/// hundreds of millions of values before SQLite refuses the statement.
+const MAX_REFS: usize = 1_000;
+const MAX_PARAMS: usize = 10_000;
+
+/// State of one compile: the chain of smartlists being expanded (cycle check) and the budget.
+#[derive(Debug, Default)]
+pub(crate) struct Compile {
+    stack: Vec<i64>,
+    refs: usize,
+    params: usize,
+}
+
+impl Compile {
+    /// `editing`: the smartlist whose rules these are, so a reference back to it is a cycle.
+    pub(crate) fn new(editing: Option<i64>) -> Self {
+        Self {
+            stack: editing.into_iter().collect(),
+            ..Self::default()
+        }
+    }
+
+    fn spend_params(&mut self, n: usize) -> Result<()> {
+        self.params += n;
+        if self.params > MAX_PARAMS {
+            return Err(DbError::Invalid("smartlist too complex"));
+        }
+        Ok(())
+    }
+}
+
 /// Resolves a list reference: `Some(condition over t, params)`, or `None` if the list is gone.
 type Resolver<'a> = dyn FnMut(i64) -> Result<Option<(String, Vec<SqlValue>)>> + 'a;
 
-/// Condition over `track t` (with its parameters) for a stored smartlist. `stack` holds the lists
-/// being compiled, to refuse cycles.
+/// Condition over `track t` (with its parameters) for a stored smartlist.
 pub(crate) fn compile_list(
     conn: &Connection,
     id: i64,
-    stack: &mut Vec<i64>,
+    ctx: &mut Compile,
 ) -> Result<(String, Vec<SqlValue>)> {
     let raw: Option<Option<String>> = conn
         .prepare_cached("SELECT smart_rules FROM playlist WHERE id = ?1 AND kind = 'smart'")?
@@ -447,9 +478,9 @@ pub(crate) fn compile_list(
             limit: None,
         },
     };
-    stack.push(id);
-    let out = compile_rules(conn, &rules, stack);
-    stack.pop();
+    ctx.stack.push(id);
+    let out = compile_rules(conn, &rules, ctx);
+    ctx.stack.pop();
     out
 }
 
@@ -457,11 +488,11 @@ pub(crate) fn compile_list(
 pub(crate) fn compile_rules(
     conn: &Connection,
     rules: &SmartRules,
-    stack: &mut Vec<i64>,
+    ctx: &mut Compile,
 ) -> Result<(String, Vec<SqlValue>)> {
     validate(rules)?;
     let mut params = Vec::new();
-    let mut resolve = |list: i64| resolve_list(conn, list, stack);
+    let mut resolve = |list: i64| resolve_list(conn, list, ctx);
     // A smartlist without rules is empty (not the whole library).
     let sql = if rules.rules.is_empty() {
         "0".to_owned()
@@ -488,12 +519,16 @@ pub(crate) fn compile_rules(
 fn resolve_list(
     conn: &Connection,
     id: i64,
-    stack: &mut Vec<i64>,
+    ctx: &mut Compile,
 ) -> Result<Option<(String, Vec<SqlValue>)>> {
-    if stack.contains(&id) {
+    if ctx.stack.contains(&id) {
         return Err(DbError::Invalid("a smartlist can't include itself"));
     }
-    if stack.len() >= MAX_REF_DEPTH {
+    ctx.refs += 1;
+    if ctx.refs > MAX_REFS {
+        return Err(DbError::Invalid("smartlist too complex"));
+    }
+    if ctx.stack.len() >= MAX_REF_DEPTH {
         return Err(DbError::Invalid(
             "smartlists refer to each other too deeply",
         ));
@@ -516,7 +551,8 @@ fn resolve_list(
             vec![SqlValue::Integer(id)],
         )),
         Some(_) => {
-            let (sql, params) = compile_list(conn, id, stack)?;
+            let (sql, params) = compile_list(conn, id, ctx)?;
+            ctx.spend_params(params.len())?;
             Some((
                 format!("t.id IN (SELECT t.id FROM track t WHERE {sql})"),
                 params,
@@ -540,6 +576,9 @@ fn compile_group(
             SmartNode::Rule(r) => compile_rule(r, params, resolve)?,
             SmartNode::Group(g) => compile_group(g.matching, &g.rules, params, resolve)?,
         });
+        if params.len() > MAX_PARAMS {
+            return Err(DbError::Invalid("smartlist too complex"));
+        }
     }
     let joiner = match matching {
         Match::All => " AND ",
@@ -795,8 +834,12 @@ fn list_rule(
     params: &mut Vec<SqlValue>,
     resolve: &mut Resolver<'_>,
 ) -> Result<String> {
+    // The same list twice adds nothing: resolve each once.
+    let mut lists = lists.to_vec();
+    lists.sort_unstable();
+    lists.dedup();
     let mut parts = Vec::new();
-    for &id in lists {
+    for id in lists {
         if let Some((sql, p)) = resolve(id)? {
             parts.push(sql);
             params.extend(p);

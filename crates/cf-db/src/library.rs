@@ -176,7 +176,8 @@ pub(crate) fn scope(conn: &Connection, q: &TrackQuery) -> Result<Scope> {
                 scope.filter.params.push(SqlValue::Integer(id));
             }
             Some("smart") => {
-                let (sql, params) = crate::smart::compile_list(conn, id, &mut Vec::new())?;
+                let (sql, params) =
+                    crate::smart::compile_list(conn, id, &mut crate::smart::Compile::new(None))?;
                 scope.filter.conditions.push(sql);
                 scope.filter.params.extend(params);
             }
