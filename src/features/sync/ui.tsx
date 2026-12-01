@@ -254,15 +254,4 @@ export function Facts({ rows }: { rows: [label: string, value: ReactNode][] }) {
   );
 }
 
-export function formatDateTime(ms: number | null, locale: string): string {
-  return ms === null
-    ? ''
-    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
-}
-
-export function formatBytes(n: number, locale: string): string {
-  const mb = n / (1024 * 1024);
-  const f = (v: number, unit: string) =>
-    `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(v)} ${unit}`;
-  return mb >= 1 ? f(mb, 'MB') : f(n / 1024, 'KB');
-}
+export { formatBytes, formatDateTime } from '../../lib/format';

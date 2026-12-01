@@ -27,7 +27,10 @@
     "relocate_failed": "Relocating stopped because of an error. Nothing was changed.",
     "edit_failed": "The changes stopped because of an error. Nothing was changed.",
     "dupes_too_many": "Too many matches. Raise the match threshold or narrow the scan.",
-    "dupes_reference": "Tracks in a reference folder are never merged away."
+    "dupes_reference": "Tracks in a reference folder are never merged away.",
+    "backup_invalid": "That backup is damaged or is not a CrateForge library. Your library was not changed.",
+    "backup_too_new": "That backup was made by a newer version of CrateForge. Update the app to restore it.",
+    "restore_failed": "The restore stopped because of an error. Your library was not changed."
   },
   "nav": {
     "label": "Navigation",
@@ -45,7 +48,10 @@
     "genres": "Genres",
     "artists": "Artists",
     "fixesBadge_one": "{{formatted}} suggestion",
-    "fixesBadge_other": "{{formatted}} suggestions"
+    "fixesBadge_other": "{{formatted}} suggestions",
+    "backups": "Backups",
+    "settings": "Settings",
+    "app": "App"
   },
   "search": {
     "label": "Search library",
@@ -190,7 +196,8 @@
     "mergeDuplicates": "Merging duplicates",
     "syncRead": "Reading a DJ-app file",
     "syncImport": "Importing from a DJ app",
-    "syncExport": "Exporting to a DJ app"
+    "syncExport": "Exporting to a DJ app",
+    "restoreBackup": "Restoring a backup"
   },
   "palette": {
     "open": "Commands",
@@ -259,7 +266,16 @@
         "serato": "Export to Serato"
       },
       "welcome": "Show the welcome guide",
-      "importFolderAsPlaylists": "Import a folder as playlists"
+      "importFolderAsPlaylists": "Import a folder as playlists",
+      "library": "Go to Library",
+      "sync": "Go to Sync",
+      "syncImportAny": "Import from a DJ app…",
+      "syncExportAny": "Export to a DJ app…",
+      "backups": "Go to Backups",
+      "backupNow": "Back up now",
+      "settings": "Open Settings",
+      "shortcutsHelp": "Keyboard shortcuts",
+      "diagnostics": "Save diagnostic bundle…"
     }
   },
   "history": {
@@ -1442,5 +1458,157 @@
     "allApproved": "All tracks are in allowed folders now.",
     "stillOutside_one": "Folder allowed. {{formatted}} track is still in another folder.",
     "stillOutside_other": "Folder allowed. {{formatted}} tracks are still in other folders."
+  },
+  "backups": {
+    "title": "Backups",
+    "retention": "The newest 20 automatic backups are kept, plus one per week for 3 months. Manual backups stay until you delete them.",
+    "backUpNow": "Back up now",
+    "openFolder": "Open backups folder",
+    "created": "Backup created.",
+    "listLabel": "Backups, newest first",
+    "unknownDate": "Unknown date",
+    "loadFailed": "The backups could not be listed.",
+    "emptyTitle": "No backups yet",
+    "emptyHint": "Press Back up now to keep a copy of your library. CrateForge also backs up before every change.",
+    "kind": {
+      "beforeChange": "Before a change",
+      "daily": "Daily",
+      "manual": "Manual"
+    },
+    "restore": "Restore…",
+    "restoreLabel": "Restore the backup from {{date}}",
+    "reveal": "Show in folder",
+    "revealLabel": "Show the backup from {{date}} in its folder",
+    "delete": "Delete",
+    "deleteLabel": "Delete the backup from {{date}}",
+    "restoreTitle": "Restore this backup?",
+    "restoreBody": "Your library will go back to how it was on {{date}}. Changes made since then are replaced. Your current library is backed up first, so you can undo this by restoring that backup.",
+    "restoreConfirm": "Restore library from {{date}}",
+    "restoreStarted": "Restoring the backup.",
+    "restoring": "Restoring the backup",
+    "restoreDone": "Backup restored. Your library is back to that state.",
+    "deleteTitle": "Delete this backup?",
+    "deleteBody": "The manual backup from {{date}} will be deleted. This cannot be undone.",
+    "deleteConfirm": "Delete backup from {{date}}",
+    "deleted": "Backup deleted."
+  },
+  "settings": {
+    "title": "Settings",
+    "loadFailed": "Settings could not be loaded.",
+    "start": {
+      "home": "Home",
+      "library": "Library",
+      "lastUsed": "Where I left off"
+    },
+    "date": {
+      "system": "Follow the language",
+      "iso": "2026-12-31",
+      "dayMonthYear": "31/12/2026",
+      "monthDayYear": "12/31/2026"
+    },
+    "keys": {
+      "camelot": "Camelot (8A)",
+      "openKey": "Open Key (1m)",
+      "musical": "Musical (Am)"
+    },
+    "mixingKind": {
+      "harmonic": "Harmonic (compatible keys)",
+      "fuzzy": "Fuzzy (near keys and BPM)"
+    },
+    "general": {
+      "title": "General",
+      "startScreen": "Start screen",
+      "dateFormat": "Date format",
+      "keyNotation": "Key notation",
+      "mixing": "Mixing",
+      "language": "Language"
+    },
+    "apps": {
+      "title": "DJ apps",
+      "intro": "Where each DJ app keeps its library. Set this when it is in an unusual place, such as a Wine prefix or another drive.",
+      "notSet": "Not set",
+      "choose": "Choose folder…",
+      "chooseLabel": "Choose the {{app}} library folder",
+      "clear": "Clear",
+      "clearLabel": "Clear the {{app}} library folder"
+    },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "intro": "Every command can have its own shortcut. Shortcuts you do not set here keep their default.",
+      "filter": "Filter shortcuts",
+      "filterPlaceholder": "Filter commands…",
+      "list": "Shortcuts",
+      "count_one": "{{count}} command",
+      "count_other": "{{count}} commands",
+      "noMatch": "No command matches.",
+      "none": "Not set",
+      "change": "Change…",
+      "changeLabel": "Change the shortcut for {{action}}",
+      "remove": "Remove",
+      "removeLabel": "Remove the shortcut for {{action}}",
+      "reset": "Reset",
+      "resetLabel": "Reset the shortcut for {{action}}",
+      "resetAll": "Reset all shortcuts",
+      "recordTitle": "Shortcut for {{action}}",
+      "recordHint": "Press the keys you want. Tab and Escape keep their usual meaning.",
+      "recordLabel": "New shortcut",
+      "recordPlaceholder": "Press a key combination",
+      "badKey": "That key cannot be used.",
+      "needsModifier": "Add Ctrl/Cmd or Alt: a plain letter would break typing.",
+      "reserved": "That shortcut is reserved by the app.",
+      "conflict": "Already used by: {{action}}.",
+      "take": "Take it from {{action}}",
+      "save": "Save shortcut"
+    },
+    "hints": {
+      "title": "Hints",
+      "text": "Bring back hints and suggestions you dismissed or snoozed.",
+      "reset": "Reset hints and dismissed items",
+      "done": "Hints and dismissed items were reset."
+    },
+    "diagnostics": {
+      "title": "Diagnostics",
+      "text": "Saves a bundle with logs and a summary of your setup to help diagnose a problem. It stays on this computer: CrateForge never sends it, and file paths are redacted. You choose where to save it and who to give it to.",
+      "save": "Save diagnostic bundle…",
+      "saved": "Saved {{file}}."
+    }
+  },
+  "menu": {
+    "menu-file": "File",
+    "menu-edit": "Edit",
+    "menu-library": "Library",
+    "menu-view": "View",
+    "menu-go": "Go",
+    "menu-backup": "Backup",
+    "menu-help": "Help",
+    "menu-window": "Window",
+    "import": "Import a Music Folder…",
+    "import-folder-as-playlists": "Import a Folder as Playlists…",
+    "sync-import": "Import from a DJ App…",
+    "sync-export": "Export to a DJ App…",
+    "undo": "Undo Library Change",
+    "redo": "Redo Library Change",
+    "find-replace": "Find and Replace…",
+    "recipe": "Edit Recipe…",
+    "check-missing": "Check for Missing Files",
+    "relocate": "Relocate Missing Files…",
+    "remap": "Remap a Drive…",
+    "duplicates": "Find Duplicates",
+    "quick-fixes": "Quick Fixes",
+    "genres": "Clean Up Genres",
+    "artists": "Clean Up Artists",
+    "archive": "Archive Selected Tracks",
+    "inspector": "Show or Hide Track Details",
+    "theme-system": "Theme: Follow System",
+    "theme-dark": "Theme: Dark",
+    "theme-light": "Theme: Light",
+    "home": "Home",
+    "library": "Library",
+    "sync": "Sync",
+    "settings": "Settings…",
+    "backup-now": "Back Up Now",
+    "backups": "Show Backups",
+    "diagnostics": "Save Diagnostic Bundle…",
+    "shortcuts-help": "Keyboard Shortcuts"
   }
 }

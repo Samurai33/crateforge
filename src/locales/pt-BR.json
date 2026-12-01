@@ -27,7 +27,10 @@
     "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado.",
     "edit_failed": "As alterações pararam por causa de um erro. Nada foi alterado.",
     "dupes_too_many": "Correspondências demais. Aumente o limite de semelhança ou restrinja a busca.",
-    "dupes_reference": "Faixas de uma pasta de referência nunca são removidas na mesclagem."
+    "dupes_reference": "Faixas de uma pasta de referência nunca são removidas na mesclagem.",
+    "backup_invalid": "Esse backup está danificado ou não é uma biblioteca do CrateForge. Sua biblioteca não foi alterada.",
+    "backup_too_new": "Esse backup foi feito por uma versão mais nova do CrateForge. Atualize o app para restaurá-lo.",
+    "restore_failed": "A restauração parou por causa de um erro. Sua biblioteca não foi alterada."
   },
   "nav": {
     "label": "Navegação",
@@ -45,7 +48,10 @@
     "genres": "Gêneros",
     "artists": "Artistas",
     "fixesBadge_one": "{{formatted}} sugestão",
-    "fixesBadge_other": "{{formatted}} sugestões"
+    "fixesBadge_other": "{{formatted}} sugestões",
+    "backups": "Backups",
+    "settings": "Configurações",
+    "app": "Aplicativo"
   },
   "search": {
     "label": "Buscar na biblioteca",
@@ -190,7 +196,8 @@
     "mergeDuplicates": "Mesclando duplicatas",
     "syncRead": "Lendo um arquivo de app de DJ",
     "syncImport": "Importando de um app de DJ",
-    "syncExport": "Exportando para um app de DJ"
+    "syncExport": "Exportando para um app de DJ",
+    "restoreBackup": "Restaurando um backup"
   },
   "palette": {
     "open": "Comandos",
@@ -259,7 +266,16 @@
         "serato": "Exportar para o Serato"
       },
       "welcome": "Mostrar o guia de boas-vindas",
-      "importFolderAsPlaylists": "Importar uma pasta como playlists"
+      "importFolderAsPlaylists": "Importar uma pasta como playlists",
+      "library": "Ir para a Biblioteca",
+      "sync": "Ir para Sincronizar",
+      "syncImportAny": "Importar de um app de DJ…",
+      "syncExportAny": "Exportar para um app de DJ…",
+      "backups": "Ir para Backups",
+      "backupNow": "Fazer backup agora",
+      "settings": "Abrir Configurações",
+      "shortcutsHelp": "Atalhos de teclado",
+      "diagnostics": "Salvar pacote de diagnóstico…"
     }
   },
   "history": {
@@ -1442,5 +1458,157 @@
     "allApproved": "Todas as faixas estão em pastas permitidas agora.",
     "stillOutside_one": "Pasta permitida. {{formatted}} faixa ainda está em outra pasta.",
     "stillOutside_other": "Pasta permitida. {{formatted}} faixas ainda estão em outras pastas."
+  },
+  "backups": {
+    "title": "Backups",
+    "retention": "Os 20 backups automáticos mais recentes são mantidos, mais um por semana durante 3 meses. Backups manuais ficam até você excluí-los.",
+    "backUpNow": "Fazer backup agora",
+    "openFolder": "Abrir pasta de backups",
+    "created": "Backup criado.",
+    "listLabel": "Backups, do mais recente ao mais antigo",
+    "unknownDate": "Data desconhecida",
+    "loadFailed": "Não foi possível listar os backups.",
+    "emptyTitle": "Nenhum backup ainda",
+    "emptyHint": "Use Fazer backup agora para guardar uma cópia da sua biblioteca. O CrateForge também faz backup antes de cada alteração.",
+    "kind": {
+      "beforeChange": "Antes de uma alteração",
+      "daily": "Diário",
+      "manual": "Manual"
+    },
+    "restore": "Restaurar…",
+    "restoreLabel": "Restaurar o backup de {{date}}",
+    "reveal": "Mostrar na pasta",
+    "revealLabel": "Mostrar o backup de {{date}} na pasta",
+    "delete": "Excluir",
+    "deleteLabel": "Excluir o backup de {{date}}",
+    "restoreTitle": "Restaurar este backup?",
+    "restoreBody": "Sua biblioteca voltará ao estado de {{date}}. As alterações feitas depois serão substituídas. Sua biblioteca atual recebe um backup antes, então você pode desfazer restaurando esse backup.",
+    "restoreConfirm": "Restaurar biblioteca de {{date}}",
+    "restoreStarted": "Restaurando o backup.",
+    "restoring": "Restaurando o backup",
+    "restoreDone": "Backup restaurado. Sua biblioteca voltou a esse estado.",
+    "deleteTitle": "Excluir este backup?",
+    "deleteBody": "O backup manual de {{date}} será excluído. Isso não pode ser desfeito.",
+    "deleteConfirm": "Excluir backup de {{date}}",
+    "deleted": "Backup excluído."
+  },
+  "settings": {
+    "title": "Configurações",
+    "loadFailed": "Não foi possível carregar as configurações.",
+    "start": {
+      "home": "Início",
+      "library": "Biblioteca",
+      "lastUsed": "Onde parei"
+    },
+    "date": {
+      "system": "Seguir o idioma",
+      "iso": "2026-12-31",
+      "dayMonthYear": "31/12/2026",
+      "monthDayYear": "12/31/2026"
+    },
+    "keys": {
+      "camelot": "Camelot (8A)",
+      "openKey": "Open Key (1m)",
+      "musical": "Musical (Am)"
+    },
+    "mixingKind": {
+      "harmonic": "Harmônica (tons compatíveis)",
+      "fuzzy": "Aproximada (tons e BPM próximos)"
+    },
+    "general": {
+      "title": "Geral",
+      "startScreen": "Tela inicial",
+      "dateFormat": "Formato de data",
+      "keyNotation": "Notação de tom",
+      "mixing": "Mixagem",
+      "language": "Idioma"
+    },
+    "apps": {
+      "title": "Apps de DJ",
+      "intro": "Onde cada app de DJ guarda a biblioteca. Defina quando ela estiver num lugar incomum, como um prefixo do Wine ou outro disco.",
+      "notSet": "Não definida",
+      "choose": "Escolher pasta…",
+      "chooseLabel": "Escolher a pasta da biblioteca do {{app}}",
+      "clear": "Limpar",
+      "clearLabel": "Limpar a pasta da biblioteca do {{app}}"
+    },
+    "shortcuts": {
+      "title": "Atalhos de teclado",
+      "intro": "Todo comando pode ter seu próprio atalho. Os que você não definir aqui mantêm o padrão.",
+      "filter": "Filtrar atalhos",
+      "filterPlaceholder": "Filtrar comandos…",
+      "list": "Atalhos",
+      "count_one": "{{count}} comando",
+      "count_other": "{{count}} comandos",
+      "noMatch": "Nenhum comando corresponde.",
+      "none": "Sem atalho",
+      "change": "Alterar…",
+      "changeLabel": "Alterar o atalho de {{action}}",
+      "remove": "Remover",
+      "removeLabel": "Remover o atalho de {{action}}",
+      "reset": "Restaurar",
+      "resetLabel": "Restaurar o atalho de {{action}}",
+      "resetAll": "Restaurar todos os atalhos",
+      "recordTitle": "Atalho de {{action}}",
+      "recordHint": "Pressione as teclas desejadas. Tab e Esc mantêm o significado de sempre.",
+      "recordLabel": "Novo atalho",
+      "recordPlaceholder": "Pressione uma combinação de teclas",
+      "badKey": "Essa tecla não pode ser usada.",
+      "needsModifier": "Inclua Ctrl/Cmd ou Alt: uma letra sozinha atrapalharia a digitação.",
+      "reserved": "Esse atalho é reservado pelo app.",
+      "conflict": "Já usado por: {{action}}.",
+      "take": "Tirar de {{action}}",
+      "save": "Salvar atalho"
+    },
+    "hints": {
+      "title": "Dicas",
+      "text": "Traz de volta dicas e sugestões que você dispensou ou adiou.",
+      "reset": "Restaurar dicas e itens dispensados",
+      "done": "Dicas e itens dispensados foram restaurados."
+    },
+    "diagnostics": {
+      "title": "Diagnóstico",
+      "text": "Salva um pacote com registros e um resumo da sua configuração para ajudar a diagnosticar um problema. Ele fica neste computador: o CrateForge nunca o envia, e os caminhos de arquivos são ocultados. Você escolhe onde salvar e a quem entregar.",
+      "save": "Salvar pacote de diagnóstico…",
+      "saved": "{{file}} salvo."
+    }
+  },
+  "menu": {
+    "menu-file": "Arquivo",
+    "menu-edit": "Editar",
+    "menu-library": "Biblioteca",
+    "menu-view": "Exibir",
+    "menu-go": "Ir",
+    "menu-backup": "Backup",
+    "menu-help": "Ajuda",
+    "menu-window": "Janela",
+    "import": "Importar uma pasta de músicas…",
+    "import-folder-as-playlists": "Importar uma pasta como playlists…",
+    "sync-import": "Importar de um app de DJ…",
+    "sync-export": "Exportar para um app de DJ…",
+    "undo": "Desfazer alteração na biblioteca",
+    "redo": "Refazer alteração na biblioteca",
+    "find-replace": "Localizar e substituir…",
+    "recipe": "Editar receita…",
+    "check-missing": "Verificar arquivos ausentes",
+    "relocate": "Relocalizar arquivos ausentes…",
+    "remap": "Remapear um disco…",
+    "duplicates": "Encontrar duplicatas",
+    "quick-fixes": "Correções rápidas",
+    "genres": "Limpar gêneros",
+    "artists": "Limpar artistas",
+    "archive": "Arquivar faixas selecionadas",
+    "inspector": "Mostrar ou ocultar detalhes da faixa",
+    "theme-system": "Tema: seguir o sistema",
+    "theme-dark": "Tema: escuro",
+    "theme-light": "Tema: claro",
+    "home": "Início",
+    "library": "Biblioteca",
+    "sync": "Sincronizar",
+    "settings": "Configurações…",
+    "backup-now": "Fazer backup agora",
+    "backups": "Mostrar backups",
+    "diagnostics": "Salvar pacote de diagnóstico…",
+    "shortcuts-help": "Atalhos de teclado"
   }
 }

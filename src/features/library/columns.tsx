@@ -5,6 +5,7 @@ import type { ColumnLayout, EditField, TrackRow_Serialize as TrackRow } from '..
 import type { GridColumn } from '../../components/grid/Grid';
 import { ColorLabel } from '../../lib/colors';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { formatKey } from '../../lib/keys';
 import { TagChips } from '../tags/TagChips';
 
 /** A grid column plus what the library needs to know about it. */
@@ -78,7 +79,7 @@ export function useColumnCatalog(): LibraryColumn[] {
         edit: (r) => str(r.bpm),
         cell: (r) => formatBpm(r.bpm, locale),
       },
-      text('key', 'columns.key', 56, (r) => r.key, 'key'),
+      text('key', 'columns.key', 56, (r) => formatKey(r.key), 'key'),
       {
         id: 'duration',
         header: t('columns.time'),

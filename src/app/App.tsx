@@ -10,6 +10,8 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
+import { useBackupNow, useSaveDiagnostics } from '../features/backups/api';
+import { BackupsView } from '../features/backups/BackupsView';
 import { DuplicatesView } from '../features/duplicates/DuplicatesView';
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
 import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
@@ -30,20 +32,24 @@ import { PlayerBar } from '../features/player/components/PlayerBar';
 import { searchRules } from '../features/playlists/api';
 import { ListDialogs } from '../features/playlists/components/ListDialogs';
 import { useListUi } from '../features/playlists/store';
+import { SettingsView } from '../features/settings/SettingsView';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
+import { useNativeMenu } from '../features/shell/useNativeMenu';
 import { useSyncActions } from '../features/sync/api';
 import { SyncDialogs } from '../features/sync/SyncDialogs';
 import { SyncView } from '../features/sync/SyncView';
 import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
 import { toApiError } from '../lib/api';
 import { TRACK_COLORS } from '../lib/colors';
-import { formatCount } from '../lib/format';
+import { formatCount, setDateStyle } from '../lib/format';
 import { LANGUAGES } from '../lib/i18n';
-import { type ShortcutId, useShortcuts } from '../lib/shortcuts';
-import { useUi } from './store';
+import { setKeyNotation } from '../lib/keys';
+import { effectiveKeys, loadLastView, saveLastView, useSettings } from '../lib/settings';
+import { type ShortcutBinding, type ShortcutId, useShortcuts } from '../lib/shortcuts';
+import { useUi, VIEWS, type View } from './store';
 
 /** Columns offered as "Sort by …" in the palette (keyboard path to sorting, WCAG 2.1.1). */
 const SORTABLE = [
@@ -74,6 +80,7 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.dupeScan': 'dupes.scanDone',
   'jobs.mergeDuplicates': 'dupes.mergeDone',
   'jobs.syncImport': 'sync.import.done',
+  'jobs.restoreBackup': 'backups.restoreDone',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);
@@ -106,6 +113,9 @@ export function App() {
   const player = usePlayerActions();
   const files = useFileActions();
   const sync = useSyncActions();
+  const backupNow = useBackupNow();
+  const saveDiagnostics = useSaveDiagnostics();
+  const settings = useSettings();
   usePlayerEvents();
   useRelocateEvents();
 
@@ -131,6 +141,11 @@ export function App() {
             void queryClient.invalidateQueries({ queryKey: ['lists'] });
             void queryClient.invalidateQueries({ queryKey: ['sync'] });
           }
+          if (job.label === 'jobs.restoreBackup') {
+            // The whole library was replaced: nothing cached is trustworthy.
+            useUi.getState().bumpLibrary();
+            void queryClient.invalidateQueries();
+          }
           if (job.label === 'jobs.fixApply') {
             // Counts are stale after a fix: rescan in the background.
             void commands.fixesScan();
@@ -139,7 +154,12 @@ export function App() {
           if (done) {
             setStatus(t(done));
           }
-        } else if (job.state === 'failed' && !QUIET_JOBS.has(job.label)) {
+        } else if (
+          job.state === 'failed' &&
+          !QUIET_JOBS.has(job.label) &&
+          // The Backups view shows a restore failure next to the list.
+          !(job.label === 'jobs.restoreBackup' && useUi.getState().view === 'backups')
+        ) {
           setError(t(job.error ?? 'errors.internal'));
         }
       })
@@ -217,31 +237,30 @@ export function App() {
     [i18n.resolvedLanguage, queryClient, setError, setStatus, t],
   );
 
-  const shortcuts = useMemo<Partial<Record<ShortcutId, () => void>>>(
-    () => ({
-      'mod+k': () => setPaletteOpen(true),
-      'mod+f': () => searchRef.current?.focus(),
-      'mod+i': toggleInspector,
-      'mod+z': () => void runHistory('undo'),
-      'mod+shift+z': () => void runHistory('redo'),
-      f2: editTrack,
-      'mod+e': () => setDialog('bulkEdit'),
-      ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((n) => [`alt+${n}`, () => quick.rate(n)])),
-      'alt+shift+0': () => quick.color(null),
-      ...Object.fromEntries(TRACK_COLORS.map((c, i) => [`alt+shift+${i + 1}`, () => quick.color(c)])),
-      space: player.toggle,
-      arrowleft: () => player.seekBars(-1),
-      arrowright: () => player.seekBars(1),
-      'shift+arrowleft': () => player.seekBig(-1),
-      'shift+arrowright': () => player.seekBig(1),
-    }),
-    [editTrack, player, quick, runHistory, setDialog, setPaletteOpen, toggleInspector],
-  );
-  useShortcuts(shortcuts);
-
-  const actions = useMemo<PaletteAction[]>(
+  const baseActions = useMemo<PaletteAction[]>(
     () => [
       { id: 'home', label: t('palette.actions.home'), run: () => useUi.getState().setView('home') },
+      { id: 'library', label: t('palette.actions.library'), run: () => useUi.getState().setView('library') },
+      { id: 'sync', label: t('palette.actions.sync'), run: () => useUi.getState().setView('sync') },
+      {
+        id: 'sync-import',
+        label: t('palette.actions.syncImportAny'),
+        run: () => useUi.getState().setView('sync'),
+      },
+      {
+        id: 'sync-export',
+        label: t('palette.actions.syncExportAny'),
+        run: () => useUi.getState().setView('sync'),
+      },
+      { id: 'backups', label: t('palette.actions.backups'), run: () => useUi.getState().setView('backups') },
+      { id: 'backup-now', label: t('palette.actions.backupNow'), run: () => void backupNow() },
+      { id: 'settings', label: t('palette.actions.settings'), run: () => useUi.getState().openSettings() },
+      {
+        id: 'shortcuts-help',
+        label: t('palette.actions.shortcutsHelp'),
+        run: () => useUi.getState().openSettings('shortcuts'),
+      },
+      { id: 'diagnostics', label: t('palette.actions.diagnostics'), run: () => void saveDiagnostics() },
       {
         id: 'quick-fixes',
         label: t('palette.actions.quickFixes'),
@@ -259,7 +278,7 @@ export function App() {
       { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       {
-        id: 'importFolderAsPlaylists',
+        id: 'import-folder-as-playlists',
         label: t('palette.actions.importFolderAsPlaylists'),
         run: () => void importFolder(true),
       },
@@ -428,6 +447,8 @@ export function App() {
     ],
     [
       archiveSelected,
+      backupNow,
+      saveDiagnostics,
       editTrack,
       files,
       quick,
@@ -447,6 +468,68 @@ export function App() {
       entryActions,
     ],
   );
+
+  // Shortcut overrides from Settings (SYS-05) replace an action's built-in key.
+  const overrides = settings.data?.shortcuts;
+  const actions = useMemo<PaletteAction[]>(
+    () => baseActions.map((a) => ({ ...a, shortcut: effectiveKeys(a.id, a.shortcut, overrides ?? [])[0] })),
+    [baseActions, overrides],
+  );
+  const bindings = useMemo<ShortcutBinding[]>(
+    () => [
+      { keys: 'mod+k', run: () => setPaletteOpen(true) },
+      { keys: 'arrowleft', run: () => player.seekBars(-1) },
+      { keys: 'arrowright', run: () => player.seekBars(1) },
+      ...baseActions.flatMap((a) => {
+        // Rating, coloring and undo act on the library: not while typing, not from a dialog.
+        const onLibrary = a.id === 'undo' || a.id === 'redo' || /^(rate|color)-/.test(a.id);
+        return effectiveKeys(a.id, a.shortcut, overrides ?? []).map(
+          (keys): ShortcutBinding => ({
+            keys,
+            run: a.run,
+            skipTyping: onLibrary,
+            skipDialog: onLibrary || a.id === 'edit',
+          }),
+        );
+      }),
+    ],
+    [baseActions, overrides, player, setPaletteOpen],
+  );
+  useShortcuts(bindings);
+  useNativeMenu(actions);
+
+  // Start screen (SYS-11): applied once, when the settings arrive. "Last used" comes from here.
+  const startApplied = useRef(false);
+  useEffect(() => {
+    if (startApplied.current) {
+      saveLastView(view);
+    }
+  }, [view]);
+  const startScreen = settings.data?.startScreen;
+  useEffect(() => {
+    if (startApplied.current || startScreen === undefined) {
+      return;
+    }
+    startApplied.current = true;
+    const target = startScreen === 'lastUsed' ? loadLastView() : startScreen;
+    if ((VIEWS as readonly (string | null)[]).includes(target)) {
+      useUi.getState().setView(target as View);
+    }
+  }, [startScreen]);
+
+  const dateFormat = settings.data?.dateFormat;
+  useEffect(() => {
+    if (dateFormat !== undefined && setDateStyle(dateFormat)) {
+      useUi.getState().bumpLibrary();
+    }
+  }, [dateFormat]);
+
+  const keyNotation = settings.data?.keyNotation;
+  useEffect(() => {
+    if (keyNotation !== undefined && setKeyNotation(keyNotation)) {
+      useUi.getState().bumpLibrary();
+    }
+  }, [keyNotation]);
 
   const onSelectTrack = useCallback(
     (track: TrackRow | undefined, count: number) => setSelected({ track, count }),
@@ -480,6 +563,10 @@ export function App() {
             <DuplicatesView />
           ) : view === 'sync' ? (
             <SyncView />
+          ) : view === 'backups' ? (
+            <BackupsView />
+          ) : view === 'settings' ? (
+            <SettingsView actions={baseActions} />
           ) : (
             <ComingSoon />
           )}

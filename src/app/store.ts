@@ -10,7 +10,22 @@ export type View =
   | 'genres'
   | 'artists'
   | 'duplicates'
-  | 'sync';
+  | 'sync'
+  | 'backups'
+  | 'settings';
+/** Every view, for validating a remembered one. */
+export const VIEWS: readonly View[] = [
+  'home',
+  'library',
+  'incoming',
+  'quickFixes',
+  'genres',
+  'artists',
+  'duplicates',
+  'sync',
+  'backups',
+  'settings',
+];
 /** Inspector tabs (LIB-06). */
 export type InspectorTab = 'tags' | 'file' | 'cues' | 'playlists' | 'history' | 'sync';
 /** App-level dialogs that more than one place can open. */
@@ -51,6 +66,8 @@ interface UiState {
   selection: number[];
   listTotal: number;
   inspectorTab: InspectorTab;
+  /** Settings section to scroll to and focus when the view opens (e.g. `shortcuts`). */
+  settingsSection: string | null;
   setView: (view: View) => void;
   /** Shows a list in the library view (`null` = the whole library). */
   setList: (listId: number | null) => void;
@@ -72,6 +89,8 @@ interface UiState {
   setRelocateReady: (count: number) => void;
   setSelection: (selection: number[], listTotal: number) => void;
   setInspectorTab: (tab: InspectorTab) => void;
+  /** Opens Settings, optionally at one section. */
+  openSettings: (section?: string) => void;
 }
 
 const THEME_KEY = 'cf.theme';
@@ -142,6 +161,7 @@ export const useUi = create<UiState>()((set) => ({
   selection: [],
   listTotal: 0,
   inspectorTab: 'tags',
+  settingsSection: null,
   setView: (view) => set({ view, listId: null }),
   // A list starts in its own order: manual for playlists (no sort), no search carried over.
   setList: (listId) => set({ view: 'library', listId, search: '', sort: [] }),
@@ -181,4 +201,5 @@ export const useUi = create<UiState>()((set) => ({
   setRelocateReady: (relocateReady) => set({ relocateReady }),
   setSelection: (selection, listTotal) => set({ selection, listTotal }),
   setInspectorTab: (inspectorTab) => set({ inspectorTab }),
+  openSettings: (section) => set({ view: 'settings', listId: null, settingsSection: section ?? null }),
 }));

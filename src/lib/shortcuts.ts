@@ -29,17 +29,74 @@ export type ShortcutId =
   /** Color the selection (1–8 = palette order) or remove its color (0). */
   | `alt+shift+${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
 
-/**
- * Shortcuts without the primary modifier (player transport, LIB-05). They yield to whatever has
- * focus when that control uses the key itself: text fields, buttons, sliders, menus, dialogs.
- */
-const PLAIN = new Set<ShortcutId>([
+/** Function keys F1–F12 (allowed without a modifier). */
+const FUNCTION_KEY = /^f([1-9]|1[0-2])$/;
+/** Named keys allowed without a modifier (transport, navigation). */
+const NAMED_KEYS = new Set([
   'space',
+  'enter',
   'arrowleft',
   'arrowright',
-  'shift+arrowleft',
-  'shift+arrowright',
+  'arrowup',
+  'arrowdown',
+  'home',
+  'end',
+  'pageup',
+  'pagedown',
+  'backspace',
+  'delete',
 ]);
+const PUNCTUATION = new Set([',', '.', '/', '[', ']', '-', '=', ';', "'", '`', '\\']);
+const MODIFIERS: readonly string[] = ['mod', 'alt', 'shift'];
+
+/** Splits a combo (`mod+shift+z`) into modifiers and key; `null` when it is not in the grammar. */
+export function parseCombo(combo: string): { mods: string[]; key: string } | null {
+  const parts = combo.split('+');
+  const key = parts.pop();
+  if (!key || parts.some((p) => !MODIFIERS.includes(p)) || new Set(parts).size !== parts.length) {
+    return null;
+  }
+  const isKey =
+    /^[a-z0-9]$/.test(key) || FUNCTION_KEY.test(key) || NAMED_KEYS.has(key) || PUNCTUATION.has(key);
+  return isKey ? { mods: parts, key } : null;
+}
+
+/** Why a combo cannot be a shortcut (`null` = fine): a plain letter or digit would break typing. */
+export function comboProblem(combo: string): 'grammar' | 'needsModifier' | null {
+  const parsed = parseCombo(combo);
+  if (!parsed) {
+    return 'grammar';
+  }
+  const hasMod = parsed.mods.includes('mod') || parsed.mods.includes('alt');
+  const free = FUNCTION_KEY.test(parsed.key) || NAMED_KEYS.has(parsed.key);
+  return hasMod || free ? null : 'needsModifier';
+}
+
+/** Canonical combo for a key press (`mod+shift+z`); `null` for a lone modifier key. */
+export function comboFromEvent(e: KeyboardEvent): string | null {
+  if (['Control', 'Meta', 'Alt', 'Shift', 'AltGraph'].includes(e.key)) {
+    return null;
+  }
+  const key = /^(Digit|Numpad)\d$/.test(e.code)
+    ? e.code.replace(/^(Digit|Numpad)/, '')
+    : e.key === ' '
+      ? 'space'
+      : e.key.toLowerCase();
+  const mods = [isModKey(e) ? 'mod' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : ''].filter(Boolean);
+  return [...mods, key].join('+');
+}
+
+/** True for shortcuts that yield to the focused control (no Mod/Alt, not a function key). */
+function isPlain(combo: string): boolean {
+  const parsed = parseCombo(combo);
+  return (
+    parsed !== null &&
+    !parsed.mods.includes('mod') &&
+    !parsed.mods.includes('alt') &&
+    !FUNCTION_KEY.test(parsed.key)
+  );
+}
+
 /** Space also works on a slider (sliders don't use it): click the waveform, then Space to play. */
 const OWNS_SPACE =
   'input:not([type="range"]), textarea, select, button, a[href], [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"]';
@@ -53,7 +110,14 @@ const KEY_LABEL: Record<string, [mac: string, other: string]> = {
   space: ['Space', 'Space'],
   arrowleft: ['←', '←'],
   arrowright: ['→', '→'],
-  f2: ['F2', 'F2'],
+  arrowup: ['↑', '↑'],
+  arrowdown: ['↓', '↓'],
+  pageup: ['Page Up', 'Page Up'],
+  pagedown: ['Page Down', 'Page Down'],
+  home: ['Home', 'Home'],
+  end: ['End', 'End'],
+  backspace: ['⌫', 'Backspace'],
+  delete: ['⌦', 'Delete'],
   enter: ['↵', 'Enter'],
 };
 const ARIA_KEY: Record<string, string> = {
@@ -63,11 +127,18 @@ const ARIA_KEY: Record<string, string> = {
   space: 'Space',
   arrowleft: 'ArrowLeft',
   arrowright: 'ArrowRight',
-  f2: 'F2',
+  arrowup: 'ArrowUp',
+  arrowdown: 'ArrowDown',
+  pageup: 'PageUp',
+  pagedown: 'PageDown',
+  home: 'Home',
+  end: 'End',
+  backspace: 'Backspace',
+  delete: 'Delete',
   enter: 'Enter',
 };
 
-export function formatShortcut(id: ShortcutId): string {
+export function formatShortcut(id: string): string {
   return id
     .split('+')
     .map((part) => {
@@ -78,36 +149,47 @@ export function formatShortcut(id: ShortcutId): string {
 }
 
 /** `aria-keyshortcuts` syntax (Meta+K / Control+K), not the display form. */
-export function ariaShortcut(id: ShortcutId): string {
+export function ariaShortcut(id: string): string {
   return id
     .split('+')
     .map((part) => ARIA_KEY[part] ?? part.toUpperCase())
     .join('+');
 }
 
-function matches(id: ShortcutId, e: KeyboardEvent): boolean {
-  const parts = id.split('+');
-  const key = parts[parts.length - 1];
+function matches(combo: string, e: KeyboardEvent): boolean {
+  const parsed = parseCombo(combo);
+  if (!parsed) {
+    return false;
+  }
   // Digits by physical key: Alt+1 types "¡" on a Mac keyboard, Shift+1 types "!".
-  const pressed = /^\d$/.test(key ?? '')
+  const pressed = /^\d$/.test(parsed.key)
     ? e.code.replace(/^(Digit|Numpad)/, '')
     : e.key === ' '
       ? 'space'
       : e.key.toLowerCase();
   return (
-    isModKey(e) === parts.includes('mod') &&
-    e.shiftKey === parts.includes('shift') &&
-    e.altKey === parts.includes('alt') &&
-    pressed === key
+    isModKey(e) === parsed.mods.includes('mod') &&
+    e.shiftKey === parsed.mods.includes('shift') &&
+    e.altKey === parsed.mods.includes('alt') &&
+    pressed === parsed.key
   );
 }
 
+/** One key combo bound to an action, with the places it must not fire. */
+export interface ShortcutBinding {
+  keys: string;
+  run: () => void;
+  /** Skip while typing in a text field so the field's own undo / alt-keys keep working. */
+  skipTyping?: boolean;
+  /** Skip from inside an open dialog (the action works on the library behind it). */
+  skipDialog?: boolean;
+}
+
 /**
- * Global shortcuts (single registry, UX.md §3). Undo/redo are skipped while typing in a text
- * field so the field's own undo keeps working; plain-key shortcuts yield to the focused control
+ * Global shortcuts (single registry, UX.md §3). Plain-key shortcuts yield to the focused control
  * and to anything that already handled the key (e.g. Space marks a row in the grid).
  */
-export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>): void {
+export function useShortcuts(bindings: ShortcutBinding[]): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) {
@@ -115,28 +197,23 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>):
       }
       const target = e.target instanceof Element ? e.target : null;
       const typing = target?.closest('input, textarea, [contenteditable="true"]') != null;
-      for (const [id, handler] of Object.entries(handlers) as [ShortcutId, () => void][]) {
-        if (!matches(id, e)) {
+      const inDialog = target?.closest('[role="dialog"], [role="alertdialog"]') != null;
+      for (const b of bindings) {
+        if (!matches(b.keys, e)) {
           continue;
         }
-        if (typing && (id === 'mod+z' || id === 'mod+shift+z' || id.startsWith('alt+'))) {
+        if ((typing && b.skipTyping) || (inDialog && b.skipDialog)) {
           return;
         }
-        // Rating/color, undo and F2 act on the library behind an open dialog: not from inside one.
-        const inDialog = target?.closest('[role="dialog"], [role="alertdialog"]') != null;
-        if (inDialog && (id === 'mod+z' || id === 'mod+shift+z' || id === 'f2' || id.startsWith('alt+'))) {
-          return;
-        }
-        const owner = id === 'space' ? OWNS_SPACE : OWNS_PLAIN_KEYS;
-        if (PLAIN.has(id) && target?.closest(owner) != null) {
+        if (isPlain(b.keys) && target?.closest(b.keys === 'space' ? OWNS_SPACE : OWNS_PLAIN_KEYS) != null) {
           return;
         }
         e.preventDefault();
-        handler();
+        b.run();
         return;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handlers]);
+  }, [bindings]);
 }
