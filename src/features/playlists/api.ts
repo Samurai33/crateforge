@@ -12,6 +12,7 @@ import {
   type SmartRules,
 } from '../../bindings';
 import { toApiError } from '../../lib/api';
+import { useListUi } from './store';
 
 export type { ListNode };
 
@@ -147,6 +148,43 @@ export interface Names {
   tags: Map<number, string>;
 }
 
+/**
+ * Adds tracks to a playlist. If some are already there, asks first (skip them / add again) instead
+ * of adding duplicates silently (PL-13). Resolves to true when it added right away.
+ */
+export function useAddToList() {
+  const action = useListAction();
+  const { t } = useTranslation();
+  return useCallback(
+    async (list: number, name: string, ids: number[]): Promise<boolean> => {
+      if (ids.length === 0) {
+        return false;
+      }
+      const present = await action(() => commands.listHasTracks(list, ids));
+      if (present === undefined) {
+        return false;
+      }
+      const repeats = present.filter((v): v is number => v !== null);
+      if (repeats.length > 0) {
+        useListUi.getState().open({ kind: 'repeats', list, name, ids, repeats });
+        return false;
+      }
+      await action(() => commands.listAddTracks(list, ids, null), t('lists.added', { name }));
+      return true;
+    },
+    [action, t],
+  );
+}
+
+/** Rules for "save this search as a smartlist" (PL-11): the query itself, inside the list shown. */
+export function searchRules(search: string, listId: number | null): SmartRules {
+  const rules: SmartNode[] = [{ kind: 'rule', field: 'search', op: 'matches', values: [search.trim()] }];
+  if (listId !== null) {
+    rules.push({ kind: 'rule', field: 'playlist', op: 'in', values: [String(listId)] });
+  }
+  return { match: 'all', rules, limit: null };
+}
+
 /** Short text chips summarizing a smartlist's top-level rules ("BPM 120–128", "Key ≈ 8A"). */
 export function useRuleChips(rules: SmartRules | null, names: Names): string[] {
   const { t } = useTranslation();
@@ -165,6 +203,9 @@ export function useRuleChips(rules: SmartRules | null, names: Names): string[] {
 function ruleText(rule: SmartRule, t: TFunction, names: Names): string {
   const field = t(`smart.fields.${rule.field}`);
   const raw = rule.values ?? [];
+  if (rule.field === 'search') {
+    return t('smart.chipSearch', { a: raw[0] ?? '' });
+  }
   const values =
     rule.field === 'playlist'
       ? raw.map((v) => names.lists.get(Number(v)) ?? v)

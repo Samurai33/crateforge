@@ -9,6 +9,7 @@ import {
   ListPlus,
   Minus,
   SlidersHorizontal,
+  Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from 'react-aria-components';
@@ -21,7 +22,7 @@ import { formatCount } from '../../lib/format';
 import { toRanges } from '../edit/shared';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
-import { useListAction, useLists } from '../playlists/api';
+import { searchRules, useListAction, useLists } from '../playlists/api';
 import { TRACKS_TYPE } from '../playlists/components/PlaylistTree';
 import { useListUi } from '../playlists/store';
 import { resolvedLayout, useColumnCatalog, visibleColumns } from './columns';
@@ -321,6 +322,23 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           >
             <SlidersHorizontal aria-hidden="true" size={14} />
             {t('smart.edit')}
+          </Button>
+        )}
+        {search.trim() !== '' && (
+          <Button
+            onPress={() =>
+              openListDialog({
+                kind: 'rules',
+                id: null,
+                name: search.trim().slice(0, 128),
+                parent: null,
+                rules: searchRules(search, listId),
+              })
+            }
+            className={headerBtn}
+          >
+            <Zap aria-hidden="true" size={14} />
+            {t('lists.saveSearch')}
           </Button>
         )}
         <Button onPress={() => openListDialog({ kind: 'addTo' })} className={headerBtn}>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-has-tracks"
+description = "Enables the list_has_tracks command without any pre-configured scope."
+commands.allow = ["list_has_tracks"]
+
+[[permission]]
+identifier = "deny-list-has-tracks"
+description = "Denies the list_has_tracks command without any pre-configured scope."
+commands.deny = ["list_has_tracks"]

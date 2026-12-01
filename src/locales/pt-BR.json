@@ -210,7 +210,13 @@
       "color": "Cor: {{color}}",
       "uncolor": "Remover cor",
       "manageTags": "Gerenciar tags…",
-      "saveView": "Salvar a visão atual…"
+      "saveView": "Salvar a visão atual…",
+      "newPlaylist": "Nova playlist",
+      "newSmartlist": "Nova smartlist",
+      "newFolder": "Nova pasta de playlists",
+      "addToPlaylist": "Adicionar seleção à playlist…",
+      "saveSearch": "Salvar busca como smartlist",
+      "recentlyDeleted": "Listas excluídas recentemente"
     }
   },
   "history": {
@@ -485,7 +491,16 @@
     "removeFromPlaylist": "Remover da playlist",
     "manualOrderHint": "Tire a ordenação e a busca para mudar a ordem manualmente.",
     "collapse": "Recolher",
-    "expand": "Expandir"
+    "expand": "Expandir",
+    "saveSearch": "Salvar como smartlist",
+    "noSearch": "Digite uma busca primeiro e depois salve como smartlist.",
+    "repeatsTitle": "Já está em {{name}}",
+    "repeatsBody_one": "{{formatted}} destas faixas já está em {{name}}.",
+    "repeatsBody_other": "{{formatted}} destas faixas já estão em {{name}}.",
+    "addAnyway": "Adicionar de novo",
+    "skipRepeats_one": "Pular repetidas (adicionar {{formatted}})",
+    "skipRepeats_other": "Pular repetidas (adicionar {{formatted}})",
+    "nothingNew": "Todas estas faixas já estão em {{name}}."
   },
   "smart": {
     "chipGroup_one": "({{count}} regra)",
@@ -550,7 +565,8 @@
       "tag": "Tags",
       "playlist": "Listas",
       "missing": "Arquivo ausente",
-      "has_art": "Tem capa"
+      "has_art": "Tem capa",
+      "search": "Busca (sintaxe de busca)"
     },
     "ops": {
       "is": "é",
@@ -640,7 +656,9 @@
       "text": "texto",
       "number": "número",
       "date": "dias",
-      "key": "8A ou Am"
-    }
+      "key": "8A ou Am",
+      "query": "bpm:120-128 key:8A tag:vocal"
+    },
+    "chipSearch": "Busca: {{a}}"
   }
 }

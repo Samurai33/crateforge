@@ -39,6 +39,7 @@ import {
   listPaths,
   type Names,
   type TreeNode,
+  useAddToList,
   useListAction,
   useLists,
   useRuleChips,
@@ -75,6 +76,7 @@ export function PlaylistTree({ header }: { header: string }) {
   const setList = useUi((s) => s.setList);
   const openDialog = useListUi((s) => s.open);
   const action = useListAction();
+  const addToList = useAddToList();
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<Key>>(new Set());
 
@@ -150,25 +152,23 @@ export function PlaylistTree({ header }: { header: string }) {
         return;
       }
       const { search, sort, listId: from } = useUi.getState();
-      const playlist = target.id;
-      await action(
-        async () => {
-          const ids = (
-            await commands.libraryTrackIds(
-              {
-                offset: 0,
-                limit: 1,
-                sort,
-                search: search.trim() === '' ? null : search,
-                source: sourceOf(from),
-              },
-              ranges,
-            )
-          ).filter((v): v is number => v !== null);
-          return commands.listAddTracks(playlist, ids, null);
-        },
-        t('lists.added', { name: target.name }),
+      const ids = await action(async () =>
+        (
+          await commands.libraryTrackIds(
+            {
+              offset: 0,
+              limit: 1,
+              sort,
+              search: search.trim() === '' ? null : search,
+              source: sourceOf(from),
+            },
+            ranges,
+          )
+        ).filter((v): v is number => v !== null),
       );
+      if (ids) {
+        await addToList(target.id, target.name, ids);
+      }
     },
   });
 

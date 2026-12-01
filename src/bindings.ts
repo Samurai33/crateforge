@@ -133,6 +133,8 @@ export const commands = {
 	listFreeze: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_freeze", { list, name }, options),
 	/**  Adds tracks to a playlist before position `at` (end when `None`). Returns how many. */
 	listAddTracks: (list: number | null, trackIds: (number | null)[], at: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("list_add_tracks", { list, trackIds, at }, options),
+	/**  Which of `track_ids` the playlist already holds (to ask "skip or add again" before adding). */
+	listHasTracks: (list: number | null, trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<(number | null)[]>("list_has_tracks", { list, trackIds }, options),
 	/**  Removes the entries at `positions` (0-based, as in the playlist's own order). */
 	listRemoveEntries: (list: number | null, positions: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("list_remove_entries", { list, positions }, options),
 	/**  Moves the entries at `positions` to before position `before` (manual order). */
@@ -362,7 +364,9 @@ export type ErrorCode =
 "internal";
 
 /**  What kind of value a field holds; decides its operators. */
-export type FieldKind = "text" | "number" | "date" | "key" | "color" | "tag" | "list" | "flag";
+export type FieldKind = "text" | "number" | "date" | "key" | "color" | "tag" | "list" | "flag" | 
+/**  A search query (one text value). */
+"query";
 
 /**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
 export type FieldSummary = FieldSummary_Serialize | FieldSummary_Deserialize;
@@ -568,7 +572,12 @@ export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artis
 /**  Seconds. */
 "duration" | "bitrate" | "play_count" | "date_added" | "last_played" | "key" | "color" | "tag" | 
 /**  In / not in other lists (PL-06). */
-"playlist" | "missing" | "has_art";
+"playlist" | "missing" | "has_art" | 
+/**
+ *  A saved search in the library's query syntax (`bpm:120-128 key:8A tag:vocal`), compiled by
+ *  the same parser as the search box (PL-11).
+ */
+"search";
 
 /**  A field and the operators it accepts, for the rule editor. */
 export type SmartFieldInfo = {

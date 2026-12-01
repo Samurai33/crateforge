@@ -210,7 +210,13 @@
       "color": "Color: {{color}}",
       "uncolor": "Remove color",
       "manageTags": "Manage tags…",
-      "saveView": "Save the current view…"
+      "saveView": "Save the current view…",
+      "newPlaylist": "New playlist",
+      "newSmartlist": "New smartlist",
+      "newFolder": "New playlist folder",
+      "addToPlaylist": "Add selection to playlist…",
+      "saveSearch": "Save search as smartlist",
+      "recentlyDeleted": "Recently deleted lists"
     }
   },
   "history": {
@@ -485,7 +491,16 @@
     "removeFromPlaylist": "Remove from playlist",
     "manualOrderHint": "Clear the sort and search to change the order by hand.",
     "collapse": "Collapse",
-    "expand": "Expand"
+    "expand": "Expand",
+    "saveSearch": "Save as smartlist",
+    "noSearch": "Type a search first, then save it as a smartlist.",
+    "repeatsTitle": "Already in {{name}}",
+    "repeatsBody_one": "{{formatted}} of these tracks is already in {{name}}.",
+    "repeatsBody_other": "{{formatted}} of these tracks are already in {{name}}.",
+    "addAnyway": "Add them again",
+    "skipRepeats_one": "Skip repeats (add {{formatted}})",
+    "skipRepeats_other": "Skip repeats (add {{formatted}})",
+    "nothingNew": "All of these tracks are already in {{name}}."
   },
   "smart": {
     "chipGroup_one": "({{count}} rule)",
@@ -550,7 +565,8 @@
       "tag": "Custom tags",
       "playlist": "Lists",
       "missing": "File missing",
-      "has_art": "Has album art"
+      "has_art": "Has album art",
+      "search": "Search (query syntax)"
     },
     "ops": {
       "is": "is",
@@ -640,7 +656,9 @@
       "text": "text",
       "number": "number",
       "date": "days",
-      "key": "8A or Am"
-    }
+      "key": "8A or Am",
+      "query": "bpm:120-128 key:8A tag:vocal"
+    },
+    "chipSearch": "Search: {{a}}"
   }
 }

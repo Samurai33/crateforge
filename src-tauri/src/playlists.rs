@@ -180,6 +180,31 @@ pub(crate) async fn list_add_tracks(
     .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
+/// Which of `track_ids` the playlist already holds (to ask "skip or add again" before adding).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn list_has_tracks(
+    state: State<'_, AppState>,
+    list: f64,
+    track_ids: Vec<f64>,
+) -> Result<Vec<f64>, ApiError> {
+    let list = id(list)?;
+    if track_ids.len() > MAX_ENTRIES {
+        return Err(too_many());
+    }
+    let tracks = track_ids
+        .into_iter()
+        .map(track_id)
+        .collect::<Result<Vec<_>, _>>()?;
+    let db = std::sync::Arc::clone(&state.db);
+    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+    blocking(move || {
+        db.tracks_in_list(list, &tracks)
+            .map(|v| v.into_iter().map(|id| id as f64).collect())
+    })
+    .await
+}
+
 /// Removes the entries at `positions` (0-based, as in the playlist's own order).
 #[tauri::command]
 #[specta::specta]

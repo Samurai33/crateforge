@@ -10,6 +10,8 @@ export type ListDialog =
   | { kind: 'move'; id: number; name: string }
   | { kind: 'deleted' }
   | { kind: 'addTo' }
+  /** Some tracks are already in the playlist: skip them or add them again (PL-13). */
+  | { kind: 'repeats'; list: number; name: string; ids: number[]; repeats: number[] }
   | null;
 
 interface ListUi {

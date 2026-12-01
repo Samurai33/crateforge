@@ -20,7 +20,8 @@ const MAX_NODES: usize = 200;
 const MAX_DEPTH: usize = 8;
 /// Most values in one rule, and longest value.
 const MAX_VALUES: usize = 100;
-const MAX_VALUE_LEN: usize = 256;
+/// Longest value (a saved search is up to 500 characters, like the search box).
+const MAX_VALUE_LEN: usize = 500;
 /// Deepest chain of smartlists referencing smartlists.
 const MAX_REF_DEPTH: usize = 8;
 /// Largest `limit`.
@@ -158,6 +159,9 @@ pub enum SmartField {
     Playlist,
     Missing,
     HasArt,
+    /// A saved search in the library's query syntax (`bpm:120-128 key:8A tag:vocal`), compiled by
+    /// the same parser as the search box (PL-11).
+    Search,
 }
 
 /// What kind of value a field holds; decides its operators.
@@ -172,6 +176,8 @@ pub enum FieldKind {
     Tag,
     List,
     Flag,
+    /// A search query (one text value).
+    Query,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -248,6 +254,7 @@ const ALL_FIELDS: &[SmartField] = &[
     SmartField::Playlist,
     SmartField::Missing,
     SmartField::HasArt,
+    SmartField::Search,
 ];
 
 impl SmartField {
@@ -279,6 +286,7 @@ impl SmartField {
             Self::Tag => FieldKind::Tag,
             Self::Playlist => FieldKind::List,
             Self::Missing | Self::HasArt => FieldKind::Flag,
+            Self::Search => FieldKind::Query,
         }
     }
 
@@ -312,7 +320,7 @@ impl SmartField {
             Self::Color => "t.color",
             Self::Missing => "t.missing",
             Self::HasArt => "nullif(t.art_sha, '')",
-            Self::Tag | Self::Playlist => "t.id",
+            Self::Tag | Self::Playlist | Self::Search => "t.id",
         }
     }
 }
@@ -363,6 +371,7 @@ impl FieldKind {
             Self::Tag => &[O::HasAny, O::HasAll, O::HasNone],
             Self::List => &[O::In, O::NotIn],
             Self::Flag => &[O::IsTrue, O::IsFalse],
+            Self::Query => &[O::Matches],
         }
     }
 }
@@ -652,6 +661,15 @@ fn compile_rule(
         }
         (FieldKind::Tag, op) => tag_rule(op, &ids(rule)?, params),
         (FieldKind::List, op) => list_rule(op, &ids(rule)?, params, resolve),
+        (FieldKind::Query, _) => {
+            // Same closed field set, bound values and FTS sanitizing as the search box.
+            let filter = crate::query::parse(first(rule)?);
+            if filter.conditions.is_empty() {
+                return Ok("1".to_owned());
+            }
+            params.extend(filter.params);
+            Ok(format!("({})", filter.conditions.join(" AND ")))
+        }
         (FieldKind::Flag, op) => {
             let truthy = if field == SmartField::HasArt {
                 format!("{col} IS NOT NULL")

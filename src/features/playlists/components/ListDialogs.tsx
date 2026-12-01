@@ -16,10 +16,11 @@ import {
   TextField,
 } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
+import { useUi } from '../../../app/store';
 import { commands, type ListKind } from '../../../bindings';
 import { formatCount, formatDate } from '../../../lib/format';
 import { targetIds } from '../../edit/shared';
-import { listPaths, useCreateList, useListAction, useLists } from '../api';
+import { listPaths, useAddToList, useCreateList, useListAction, useLists } from '../api';
 import { useListUi } from '../store';
 import { SmartEditor } from './SmartEditor';
 
@@ -73,6 +74,10 @@ export function ListDialogs() {
       return <DeletedDialog />;
     case 'addTo':
       return <AddToDialog />;
+    case 'repeats':
+      return (
+        <RepeatsDialog list={dialog.list} name={dialog.name} ids={dialog.ids} repeats={dialog.repeats} />
+      );
     default:
       return null;
   }
@@ -375,11 +380,13 @@ function AddToDialog() {
       (paths.get(n.id) ?? n.name).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
   );
   const count = ids?.length ?? 0;
+  const addToList = useAddToList();
   const add = (playlist: number, name: string) => {
     if (!ids || ids.length === 0) {
       return;
     }
-    void action(() => commands.listAddTracks(playlist, ids, null), t('lists.added', { name })).then(close);
+    // Closes on success; the repeats question replaces this dialog otherwise.
+    void addToList(playlist, name, ids).then((added) => added && close());
   };
   return (
     <Shell title={t('lists.addToTitle', { count, formatted: formatCount(count, locale) })}>
@@ -445,4 +452,53 @@ function AddToDialog() {
       </div>
     </Shell>
   );
+}
+
+/** Some tracks are already in the playlist: skip them (default) or add them again (PL-13). */
+function RepeatsDialog({
+  list,
+  name,
+  ids,
+  repeats,
+}: {
+  list: number;
+  name: string;
+  ids: number[];
+  repeats: number[];
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const action = useListAction();
+  const close = useListUi((s) => s.close);
+  const present = new Set(repeats);
+  const fresh = ids.filter((id) => !present.has(id));
+  const count = ids.length - fresh.length;
+  const add = (tracks: number[]) => {
+    close();
+    if (tracks.length === 0) {
+      announce(t('lists.nothingNew', { name }));
+      return;
+    }
+    void action(() => commands.listAddTracks(list, tracks, null), t('lists.added', { name }));
+  };
+  return (
+    <Shell title={t('lists.repeatsTitle', { name })}>
+      <p>{t('lists.repeatsBody', { count, formatted: formatCount(count, locale), name })}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button slot="close" className={btn}>
+          {t('common.cancel')}
+        </Button>
+        <Button onPress={() => add(ids)} className={btn}>
+          {t('lists.addAnyway')}
+        </Button>
+        <Button autoFocus onPress={() => add(fresh)} className={primary}>
+          {t('lists.skipRepeats', { count: fresh.length, formatted: formatCount(fresh.length, locale) })}
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+function announce(text: string) {
+  useUi.getState().setStatus(text);
 }

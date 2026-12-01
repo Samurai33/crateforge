@@ -649,6 +649,23 @@ impl Db {
         })
     }
 
+    /// Which of `tracks` are already in the playlist (to ask "skip or add again", PL-13).
+    pub fn tracks_in_list(&self, id: i64, tracks: &[i64]) -> Result<Vec<i64>> {
+        if tracks.len() > MAX_ENTRIES {
+            return Err(DbError::Invalid("a playlist holds at most 100,000 tracks"));
+        }
+        let json = serde_json::to_string(tracks)?;
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT DISTINCT track_id FROM playlist_track WHERE playlist_id = ?1
+                 AND track_id IN (SELECT value FROM json_each(?2))",
+            )?;
+            let rows = stmt.query_map(params![id, json], |r| r.get(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(Into::into)
+        })
+    }
+
     /// Track ids of a playlist in order.
     pub fn list_entries(&self, id: i64) -> Result<Vec<i64>> {
         self.read(|conn| entries(conn, id))
