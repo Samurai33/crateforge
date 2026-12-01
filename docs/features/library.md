@@ -28,6 +28,7 @@ Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, has
 
 ## LIB-09 Album art
 Read embedded (lofty) → thumbnails cache. Replace/paste/drag image; embed on "write tags". Bulk fetch via ONL providers (TAG-05).
+> NOTE (E05, read side): the importer reads the front cover (else the first picture) in the same pass as the tags and stores one 256 px JPEG per distinct picture, `cache/art/<sha256 of the original>.jpg`; the UI scales it for 36–160 px, so there is no separate 64 px file. `track.art_sha`: NULL = not checked yet (rows from before E05 are re-read once on the next import), `''` = no usable cover. Undecodable or > 20 MiB pictures are skipped, never fatal.
 
 ## LIB-10 Track Timeline (P1)
 Horizontal strip of tracks of a playlist: width ∝ duration, color by key (Camelot color wheel), line charts BPM & energy above. Click selects track in table. Drag to reorder.

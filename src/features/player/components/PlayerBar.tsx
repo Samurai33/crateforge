@@ -2,6 +2,7 @@ import { Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Slider, SliderThumb, SliderTrack } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
+import { useArtUrl } from '../../../lib/art';
 import { formatDuration } from '../../../lib/format';
 import { usePlayerActions } from '../api';
 import { usePlayer } from '../store';
@@ -29,6 +30,7 @@ export function PlayerBar() {
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const title = nowPlaying?.title ?? '';
   const artist = nowPlaying?.artist ?? '';
+  const cover = useArtUrl(nowPlaying?.art);
   const overview = useWaveform(loaded ? (status?.trackId ?? null) : null);
 
   return (
@@ -46,6 +48,9 @@ export function PlayerBar() {
         {playing ? <Pause aria-hidden="true" size={14} /> : <Play aria-hidden="true" size={14} />}
       </Button>
 
+      {loaded && cover && (
+        <img src={cover} alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-sm object-cover" />
+      )}
       <div className="w-56 min-w-0 shrink-0">
         {loaded ? (
           <>

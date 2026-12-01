@@ -38,17 +38,22 @@ pub struct NewTrack {
     pub key_open: Option<&'static str>,
     pub key_musical: Option<&'static str>,
     pub rating: Option<i64>,
+    /// SHA-256 of the embedded cover; `Some("")` = checked, no cover (`None` is never stored).
+    pub art_sha: Option<String>,
 }
 
 impl Db {
-    /// `path → (size, mtime)` for every track under `prefix` (a root path key ending in `/`).
-    pub fn known_files(&self, prefix: &str) -> Result<HashMap<String, (i64, i64)>> {
+    /// `path → (size, mtime, art_checked)` for every track under `prefix` (a root path key ending
+    /// in `/`). `art_checked` is false for rows imported before covers were read.
+    pub fn known_files(&self, prefix: &str) -> Result<HashMap<String, (i64, i64, bool)>> {
         self.read(|conn| {
             let mut stmt = conn.prepare_cached(
-                "SELECT path, coalesce(file_size, -1), coalesce(file_mtime, -1) FROM track
-                 WHERE substr(path, 1, length(?1)) = ?1",
+                "SELECT path, coalesce(file_size, -1), coalesce(file_mtime, -1), art_sha IS NOT NULL
+                 FROM track WHERE substr(path, 1, length(?1)) = ?1",
             )?;
-            let rows = stmt.query_map([prefix], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+            let rows = stmt.query_map([prefix], |r| {
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+            })?;
             rows.collect::<std::result::Result<HashMap<_, _>, _>>()
                 .map_err(Into::into)
         })
@@ -63,9 +68,9 @@ impl Db {
                    bitrate, sample_rate, bit_depth, channels, title, artist, remixer, album,
                    album_artist, label, genre, composer, grouping, comment, year, track_no, disc_no,
                    isrc, bpm, key_camelot, key_open, key_musical, rating, date_added, date_modified,
-                   missing)
+                   missing, art_sha)
                  VALUES (?1, lower(?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                   ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, 0)
+                   ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, 0, ?30)
                  ON CONFLICT(path) DO UPDATE SET
                    file_size = excluded.file_size, file_mtime = excluded.file_mtime,
                    format = excluded.format, duration_ms = excluded.duration_ms,
@@ -85,7 +90,8 @@ impl Db {
                    key_open = coalesce(excluded.key_open, key_open),
                    key_musical = coalesce(excluded.key_musical, key_musical),
                    rating = coalesce(excluded.rating, rating),
-                   date_modified = excluded.date_modified, missing = 0",
+                   date_modified = excluded.date_modified, missing = 0,
+                   art_sha = coalesce(excluded.art_sha, art_sha)",
             )?;
             let mut written = 0;
             for t in tracks {
@@ -94,7 +100,7 @@ impl Db {
                     t.sample_rate, t.bit_depth, t.channels, t.title, t.artist, t.remixer, t.album,
                     t.album_artist, t.label, t.genre, t.composer, t.grouping, t.comment, t.year,
                     t.track_no, t.disc_no, t.isrc, t.bpm, t.key_camelot, t.key_open, t.key_musical,
-                    t.rating, now_ms,
+                    t.rating, now_ms, t.art_sha,
                 ])?;
             }
             Ok(written)

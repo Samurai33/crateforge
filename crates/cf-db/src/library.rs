@@ -88,6 +88,8 @@ pub struct TrackRow {
     pub format: Option<String>,
     pub date_added: f64,
     pub missing: bool,
+    /// SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one.
+    pub art: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -196,7 +198,8 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
     };
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
-                t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing
+                t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
+                nullif(t.art_sha, '')
          FROM track t {filter} ORDER BY {order} LIMIT {limit_p} OFFSET {offset_p}"
     );
     let mut params: Vec<SqlValue> = Vec::with_capacity(3);
@@ -229,6 +232,7 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
             format: r.get(12)?,
             date_added: as_f64(r.get(13)?),
             missing: r.get::<_, i64>(14)? != 0,
+            art: r.get(15)?,
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

@@ -267,6 +267,8 @@ export type TrackRow_Deserialize = {
 	format?: string | null,
 	dateAdded: number | null,
 	missing: boolean,
+	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
+	art?: string | null,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -286,6 +288,8 @@ export type TrackRow_Serialize = {
 	format: string | null,
 	dateAdded: number | null,
 	missing: boolean,
+	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
+	art: string | null,
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

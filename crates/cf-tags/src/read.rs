@@ -7,6 +7,7 @@ use std::path::Path;
 use cf_core::key::parse_key;
 use lofty::{
     config::{GlobalOptions, ParseOptions, ParsingMode},
+    picture::PictureType,
     prelude::*,
     probe::Probe,
     tag::{ItemKey, Tag},
@@ -63,8 +64,19 @@ pub enum ReadError {
 
 /// Reads one file. Unknown formats and corrupt tags return an error; the importer skips the file.
 pub fn read_tags(path: &Path) -> Result<TrackTags, ReadError> {
+    read(path, false).map(|(tags, _)| tags)
+}
+
+/// Like [`read_tags`], plus the bytes of the front cover (or the first picture), if any and at
+/// most [`crate::art::MAX_PICTURE_BYTES`].
+pub fn read_tags_and_cover(path: &Path) -> Result<(TrackTags, Option<Vec<u8>>), ReadError> {
+    // A picture over the allocation cap fails the whole parse; the tags alone are still worth it.
+    read(path, true).or_else(|_| read(path, false))
+}
+
+fn read(path: &Path, cover: bool) -> Result<(TrackTags, Option<Vec<u8>>), ReadError> {
     let options = ParseOptions::new()
-        .read_cover_art(false)
+        .read_cover_art(cover)
         .parsing_mode(ParsingMode::Relaxed);
     let tagged = Probe::open(path)
         .map_err(|_| ReadError::Unsupported)?
@@ -89,10 +101,20 @@ pub fn read_tags(path: &Path) -> Result<TrackTags, ReadError> {
         ..TrackTags::default()
     };
 
-    if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
+    if let Some(tag) = tag {
         fill(&mut out, tag);
     }
-    Ok(out)
+    let picture = tag.filter(|_| cover).and_then(|t| {
+        let pics = t.pictures();
+        pics.iter()
+            .find(|p| p.pic_type() == PictureType::CoverFront)
+            .or_else(|| pics.first())
+            .map(lofty::picture::Picture::data)
+            .filter(|d| !d.is_empty() && d.len() <= crate::art::MAX_PICTURE_BYTES)
+            .map(<[u8]>::to_vec)
+    });
+    Ok((out, picture))
 }
 
 fn fill(out: &mut TrackTags, tag: &Tag) {

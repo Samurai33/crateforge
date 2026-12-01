@@ -102,6 +102,7 @@ fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, Api
         .check(&folder)
         .map_err(|_| ApiError::new(ErrorCode::PathNotAllowed, "Folder not allowed."))?;
     let db = std::sync::Arc::clone(&state.db);
+    let cache = std::sync::Arc::clone(&state.cache);
     let id = state
         .jobs
         .spawn(
@@ -118,9 +119,15 @@ fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, Api
                     ctx.progress(clamp(done), clamp(total), Some(key));
                 };
                 let cancelled = || ctx.checkpoint().is_err();
-                let report =
-                    cf_scan::import::import_folder(&db, &root, now_ms(), &progress, &cancelled)
-                        .map_err(|e| cf_jobs::JobError::failed("errors.import_failed", e))?;
+                let report = cf_scan::import::import_folder(
+                    &db,
+                    &root,
+                    now_ms(),
+                    &*cache,
+                    &progress,
+                    &cancelled,
+                )
+                .map_err(|e| cf_jobs::JobError::failed("errors.import_failed", e))?;
                 tracing::info!(?report, "import finished");
                 if report.cancelled {
                     return Err(cf_jobs::JobError::Cancelled);

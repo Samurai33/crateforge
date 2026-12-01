@@ -1,6 +1,7 @@
 //! Folder import pipeline (LIB-01, ARCHITECTURE.md §5):
-//! walk → skip unchanged (path, size, mtime) → read tags in parallel (rayon) → write in batches,
-//! one transaction each → flag missing files (only after a complete, uncancelled scan).
+//! walk → skip unchanged (path, size, mtime) → read tags + cover in parallel (rayon) → write in
+//! batches, one transaction each → flag missing files (only after a complete, uncancelled scan).
+//! Covers become content-addressed thumbnails in an [`ArtStore`] while the file is open.
 
 use std::collections::HashSet;
 
@@ -28,6 +29,14 @@ pub struct ImportReport {
     pub cancelled: bool,
 }
 
+/// Where cover thumbnails go (the app's art cache). Called from many threads at once.
+pub trait ArtStore: Sync {
+    /// Whether a thumbnail for this SHA-256 is already stored.
+    fn contains(&self, sha: &str) -> bool;
+    /// Stores a JPEG thumbnail; failures are logged by the store, never fatal for the import.
+    fn put(&self, sha: &str, jpeg: &[u8]) -> bool;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
     #[error("database error")]
@@ -41,6 +50,7 @@ pub fn import_folder(
     db: &Db,
     root: &GuardedPath,
     now_ms: i64,
+    art: &dyn ArtStore,
     progress: &(dyn Fn(Phase, usize, usize) + Sync),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<ImportReport, ImportError> {
@@ -61,8 +71,9 @@ pub fn import_folder(
     let changed: Vec<&walk::FoundFile> = found
         .iter()
         .filter(|f| {
-            known.get(&f.key).is_none_or(|&(size, mtime)| {
-                i64::try_from(f.size).ok() != Some(size) || f.mtime_ms != mtime
+            // Rows from before covers were read count as changed once, to pick up their art.
+            known.get(&f.key).is_none_or(|&(size, mtime, art_checked)| {
+                i64::try_from(f.size).ok() != Some(size) || f.mtime_ms != mtime || !art_checked
             })
         })
         .collect();
@@ -75,7 +86,7 @@ pub fn import_folder(
             report.cancelled = true;
             return Ok(report);
         }
-        let read: Vec<Option<NewTrack>> = chunk.par_iter().map(|f| to_new_track(f)).collect();
+        let read: Vec<Option<NewTrack>> = chunk.par_iter().map(|f| to_new_track(f, art)).collect();
         report.unreadable += read.iter().filter(|r| r.is_none()).count();
         let batch: Vec<NewTrack> = read.into_iter().flatten().collect();
         report.imported += db.upsert_tracks(&batch, now_ms)?;
@@ -87,8 +98,9 @@ pub fn import_folder(
 }
 
 /// Unreadable files are skipped (counted), never fatal: one bad file must not stop an import.
-fn to_new_track(f: &walk::FoundFile) -> Option<NewTrack> {
-    let tags = cf_tags::read_tags(&f.path).ok()?;
+fn to_new_track(f: &walk::FoundFile, art: &dyn ArtStore) -> Option<NewTrack> {
+    let (tags, cover) = cf_tags::read_tags_and_cover(&f.path).ok()?;
+    let art_sha = Some(cover.map_or_else(String::new, |bytes| store_cover(&bytes, art)));
     Some(NewTrack {
         path: f.key.clone(),
         file_size: i64::try_from(f.size).ok()?,
@@ -124,5 +136,19 @@ fn to_new_track(f: &walk::FoundFile) -> Option<NewTrack> {
         key_open: tags.key_open,
         key_musical: tags.key_musical,
         rating: tags.rating,
+        art_sha,
     })
+}
+
+/// Thumbnails a cover unless it's cached already. Returns its SHA-256, or `"`" when it can't be
+/// decoded (the track then simply shows no art).
+fn store_cover(bytes: &[u8], art: &dyn ArtStore) -> String {
+    let sha = cf_tags::art::sha256_hex(bytes);
+    if art.contains(&sha) {
+        return sha;
+    }
+    match cf_tags::art::thumbnail(bytes) {
+        Ok(jpeg) if art.put(&sha, &jpeg) => sha,
+        _ => String::new(),
+    }
 }

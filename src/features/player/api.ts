@@ -80,9 +80,13 @@ export function usePlayerActions(): PlayerActions {
         if (row.id === null) {
           return;
         }
-        usePlayer
-          .getState()
-          .setNowPlaying({ id: row.id, title: row.title, artist: row.artist, bpm: row.bpm });
+        usePlayer.getState().setNowPlaying({
+          id: row.id,
+          title: row.title,
+          artist: row.artist,
+          bpm: row.bpm,
+          art: row.art,
+        });
         commands.playerLoad(row.id, true).catch(report);
       },
       toggle: () => {

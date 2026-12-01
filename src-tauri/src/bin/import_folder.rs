@@ -20,10 +20,16 @@ fn main() -> anyhow::Result<()> {
     let mut policy = PathPolicy::new();
     policy.add_root(&folder).context("approving folder")?;
     let root = policy.check(&folder).context("checking folder")?;
+    let art = crateforge_lib::dev_art_store()?;
     let started = std::time::Instant::now();
-    let report = import_folder(&db, &root, cf_core::time::now_ms(), &|_, _, _| {}, &|| {
-        false
-    })?;
+    let report = import_folder(
+        &db,
+        &root,
+        cf_core::time::now_ms(),
+        &art,
+        &|_, _, _| {},
+        &|| false,
+    )?;
     eprintln!("{report:?} in {:.2?}", started.elapsed());
     Ok(())
 }

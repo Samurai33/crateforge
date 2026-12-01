@@ -8,7 +8,9 @@ publish = false
 
 [dependencies]
 cf-core.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.25.5"
+sha2 = "0.11.3"
 thiserror.workspace = true
 
 [lints]

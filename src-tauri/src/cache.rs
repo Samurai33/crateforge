@@ -77,3 +77,22 @@ impl Cache {
         Ok(())
     }
 }
+
+/// Album-art thumbnails: `art/<sha256>.jpg`, the only names `cfart://` serves (`art_protocol.rs`).
+impl cf_scan::import::ArtStore for Cache {
+    fn contains(&self, sha: &str) -> bool {
+        self.policy
+            .check(self.path("art", &format!("{sha}.jpg")))
+            .is_ok()
+    }
+
+    fn put(&self, sha: &str, jpeg: &[u8]) -> bool {
+        match self.write(&self.path("art", &format!("{sha}.jpg")), jpeg) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, "failed to cache album art");
+                false
+            }
+        }
+    }
+}

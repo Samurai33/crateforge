@@ -7,6 +7,8 @@ export interface NowPlaying {
   title: string | null;
   artist: string | null;
   bpm: number | null;
+  /** Cover thumbnail hash (`artUrl`), if any. */
+  art: string | null;
 }
 
 interface PlayerUiState {

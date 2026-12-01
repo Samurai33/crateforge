@@ -35,6 +35,37 @@ pub fn dev_data_dir() -> anyhow::Result<std::path::PathBuf> {
     Ok(base.join("dev.crateforge.desktop"))
 }
 
+/// The app's cache folder, resolved like Tauri's `app_cache_dir()` (for dev CLIs without an app).
+#[cfg(feature = "dev-tools")]
+pub fn dev_cache_dir() -> anyhow::Result<std::path::PathBuf> {
+    use anyhow::Context as _;
+    use std::path::PathBuf;
+    let home = || {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("HOME not set")
+    };
+    let base = if cfg!(target_os = "macos") {
+        home()?.join("Library/Caches")
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .context("LOCALAPPDATA not set")?
+    } else {
+        match std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from) {
+            Some(p) if p.is_absolute() => p,
+            _ => home()?.join(".cache"),
+        }
+    };
+    Ok(base.join("dev.crateforge.desktop"))
+}
+
+/// The art cache the app uses, for dev CLIs (`pnpm import:dev`).
+#[cfg(feature = "dev-tools")]
+pub fn dev_art_store() -> anyhow::Result<impl cf_scan::import::ArtStore> {
+    cache::Cache::new(dev_cache_dir()?)
+}
+
 /// Path of the generated TypeScript bindings, relative to `src-tauri/`.
 pub const BINDINGS_PATH: &str = "../src/bindings.ts";
 
