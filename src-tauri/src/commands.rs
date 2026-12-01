@@ -462,7 +462,7 @@ pub(crate) async fn track_edit(
         .into_iter()
         .map(track_id)
         .collect::<Result<Vec<_>, _>>()?;
-    exclusive(&state, move |db| {
+    exclusive_tracks(&state, ids.len(), move |db| {
         db.edit_tracks(&ids, field, value.as_deref(), now_ms())
     })
     .await
@@ -613,6 +613,49 @@ pub(crate) async fn exclusive<T: Send + 'static>(
             )
         })?
         .map_err(db_error)
+}
+
+/// Above this many tracks a synchronous edit takes an auto-backup first (SYS-01), like a write job.
+pub(crate) const BACKUP_ABOVE: usize = 1_000;
+
+/// [`exclusive`] with an auto-backup first (SYS-01): for writes that are large or can't be undone.
+/// A failed backup refuses the write.
+pub(crate) async fn exclusive_backed<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    label: &'static str,
+    f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    let jobs = state.jobs.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        jobs.try_exclusive_backed(cf_jobs::JobKind::Backup, label, || f(&db))
+    })
+    .await
+    .map_err(join_error)?
+    .ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Busy,
+            "A background task is changing the library.",
+        )
+    })?
+    .map_err(|e| {
+        tracing::error!(error = ?e, "backup before write failed");
+        ApiError::internal("backup failed")
+    })?
+    .map_err(db_error)
+}
+
+/// [`exclusive`] for edits of `n` tracks: backed up first above [`BACKUP_ABOVE`].
+pub(crate) async fn exclusive_tracks<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    n: usize,
+    f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    if n > BACKUP_ABOVE {
+        exclusive_backed(state, "jobs.bulkEdit", f).await
+    } else {
+        exclusive(state, f).await
+    }
 }
 
 pub(crate) fn join_error(e: tauri::Error) -> ApiError {

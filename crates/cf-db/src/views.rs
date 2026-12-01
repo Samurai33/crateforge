@@ -1,6 +1,7 @@
 //! Saved views (LIB-03): a named search + sort + column layout, kept in `setting`.
 //! Everything comes from the UI, so every part is validated and bounded before it's stored.
 
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -77,7 +78,7 @@ impl Db {
                 .query_row("SELECT value FROM setting WHERE key = ?1", [KEY], |r| {
                     r.get(0)
                 })
-                .ok();
+                .optional()?;
             Ok(raw
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default())

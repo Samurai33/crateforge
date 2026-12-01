@@ -9,7 +9,7 @@ use cf_db::tags::TagCategory;
 use tauri::State;
 
 use crate::{
-    commands::{blocking, exclusive, track_id},
+    commands::{blocking, exclusive, exclusive_backed, exclusive_tracks, track_id},
     state::AppState,
 };
 
@@ -60,7 +60,8 @@ pub(crate) async fn tag_category_update(
     exclusive(&state, move |db| db.update_category(category, &name, color)).await
 }
 
-/// Deletes a category with its tags and their assignments. Not undoable; the UI confirms first.
+/// Deletes a category with its tags and their assignments. Not undoable: the UI confirms first
+/// and the library is backed up before the delete (SYS-01).
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn tag_category_delete(
@@ -68,7 +69,10 @@ pub(crate) async fn tag_category_delete(
     category: f64,
 ) -> Result<(), ApiError> {
     let category = id(category)?;
-    exclusive(&state, move |db| db.delete_category(category)).await
+    exclusive_backed(&state, "jobs.tagDelete", move |db| {
+        db.delete_category(category)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -98,12 +102,13 @@ pub(crate) async fn tag_rename(
     exclusive(&state, move |db| db.rename_tag(tag, &name)).await
 }
 
-/// Deletes a tag and its assignments. Not undoable; the UI confirms first.
+/// Deletes a tag and its assignments. Not undoable: the UI confirms first and the library is
+/// backed up before the delete (SYS-01).
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn tag_delete(state: State<'_, AppState>, tag: f64) -> Result<(), ApiError> {
     let tag = id(tag)?;
-    exclusive(&state, move |db| db.delete_tag(tag)).await
+    exclusive_backed(&state, "jobs.tagDelete", move |db| db.delete_tag(tag)).await
 }
 
 /// Adds (`on`) or removes a tag on tracks, as one undoable action. Returns tracks changed.
@@ -126,7 +131,9 @@ pub(crate) async fn tracks_set_tag(
         .into_iter()
         .map(track_id)
         .collect::<Result<Vec<_>, _>>()?;
-    exclusive(&state, move |db| db.set_tag(&ids, tag, on, now_ms()))
-        .await
-        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+    exclusive_tracks(&state, ids.len(), move |db| {
+        db.set_tag(&ids, tag, on, now_ms())
+    })
+    .await
+    .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }

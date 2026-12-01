@@ -99,11 +99,17 @@ export const commands = {
 	tagsList: (options?: InvokeOptions) => __TAURI_INVOKE<TagCategory_Serialize[]>("tags_list", undefined, options),
 	tagCategoryCreate: (name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_category_create", { name, color }, options),
 	tagCategoryUpdate: (category: number | null, name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_category_update", { category, name, color }, options),
-	/**  Deletes a category with its tags and their assignments. Not undoable; the UI confirms first. */
+	/**
+	 *  Deletes a category with its tags and their assignments. Not undoable: the UI confirms first
+	 *  and the library is backed up before the delete (SYS-01).
+	 */
 	tagCategoryDelete: (category: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_category_delete", { category }, options),
 	tagCreate: (category: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_create", { category, name }, options),
 	tagRename: (tag: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_rename", { tag, name }, options),
-	/**  Deletes a tag and its assignments. Not undoable; the UI confirms first. */
+	/**
+	 *  Deletes a tag and its assignments. Not undoable: the UI confirms first and the library is
+	 *  backed up before the delete (SYS-01).
+	 */
 	tagDelete: (tag: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_delete", { tag }, options),
 	/**  Adds (`on`) or removes a tag on tracks, as one undoable action. Returns tracks changed. */
 	tracksSetTag: (trackIds: (number | null)[], tag: number | null, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_set_tag", { trackIds, tag, on }, options),

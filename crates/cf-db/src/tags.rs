@@ -179,6 +179,11 @@ impl Db {
     /// Deletes a category, its tags and their assignments (the UI confirms first; not undoable).
     pub fn delete_category(&self, id: i64) -> Result<()> {
         self.write(|tx| {
+            forget_tag_history(
+                tx,
+                "SELECT CAST(id AS TEXT) FROM tag WHERE category_id = ?1",
+                id,
+            )?;
             tx.execute(
                 "DELETE FROM track_tag WHERE tag_id IN (SELECT id FROM tag WHERE category_id = ?1)",
                 [id],
@@ -232,6 +237,7 @@ impl Db {
     /// Deletes a tag and its assignments (the UI confirms first; not undoable).
     pub fn delete_tag(&self, id: i64) -> Result<()> {
         self.write(|tx| {
+            forget_tag_history(tx, "SELECT CAST(?1 AS TEXT)", id)?;
             tx.execute("DELETE FROM track_tag WHERE tag_id = ?1", [id])?;
             tx.execute("DELETE FROM tag WHERE id = ?1", [id])?;
             Ok(())
@@ -287,6 +293,33 @@ fn check_tag_name(
         return Err(DbError::Conflict(
             "a tag with this name exists in the category",
         ));
+    }
+    Ok(())
+}
+
+/// Drops undo/redo entries of deleted tags, and batches left empty by that. Tag ids can be reused
+/// by a new tag (`INTEGER PRIMARY KEY`), so an old entry would otherwise re-apply to the wrong tag.
+/// `tag_ids` is a fixed query (never user text) yielding tag ids as text, with `?1` = `param`.
+fn forget_tag_history(
+    tx: &rusqlite::Transaction<'_>,
+    tag_ids: &'static str,
+    param: i64,
+) -> Result<()> {
+    let in_ids = format!("entity = 'track_tag' AND field IN ({tag_ids})");
+    let affected: Vec<i64> = tx
+        .prepare(&format!(
+            "SELECT DISTINCT batch_id FROM edit_log WHERE {in_ids}"
+        ))?
+        .query_map([param], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    tx.execute(&format!("DELETE FROM edit_log WHERE {in_ids}"), [param])?;
+    let mut empty = tx.prepare_cached(
+        "DELETE FROM edit_batch WHERE id = ?1
+         AND NOT EXISTS (SELECT 1 FROM edit_log WHERE batch_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM file_ops_log WHERE batch_id = ?1)",
+    )?;
+    for batch in affected {
+        empty.execute([batch])?;
     }
     Ok(())
 }

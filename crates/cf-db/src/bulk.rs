@@ -2,7 +2,9 @@
 //! tracks, previewed first, then applied as one undoable action.
 //!
 //! Regexes use the `regex` crate (linear-time matching, no catastrophic backtracking) with a
-//! compiled-size cap, so a hostile or accidental pattern can't hang the app.
+//! compiled-size cap, and replacement output is capped while it's built (a pattern that matches
+//! the empty string inserts at every position), so a hostile or accidental pattern can't hang the
+//! app or blow up memory. Every new value goes through the same `parse_value` as a single edit.
 
 use std::collections::HashMap;
 
@@ -24,6 +26,11 @@ const MAX_PATTERN: usize = 500;
 const REGEX_SIZE: usize = 1 << 20;
 /// Example changes returned by a preview.
 const PREVIEW_ROWS: usize = 200;
+/// Text built by prepend/append/replace stops growing here (bytes); `parse_value` then trims
+/// it to the field's limit (at most 2048 chars = 8 KiB of UTF-8).
+const MAX_BUILT: usize = 8 * 1024;
+/// Most disjoint position ranges a grid selection may resolve at once (each one is a query).
+const MAX_RANGES: usize = 1_000;
 
 /// What to do to one field.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -126,13 +133,16 @@ fn compile(edit: &BulkEdit) -> Result<Compiled> {
     Ok(match &edit.op {
         BulkOp::Set { value } => Compiled::Fixed(parse_value(edit.field, Some(value))?),
         BulkOp::Clear => Compiled::Fixed(parse_value(edit.field, None)?),
-        BulkOp::Prepend { value } => {
+        BulkOp::Prepend { value } | BulkOp::Append { value } => {
             text_only()?;
-            Compiled::Prepend(value.clone())
-        }
-        BulkOp::Append { value } => {
-            text_only()?;
-            Compiled::Append(value.clone())
+            if value.is_empty() || value.len() > MAX_PATTERN {
+                return Err(DbError::Invalid("text to add is empty or too long"));
+            }
+            if matches!(edit.op, BulkOp::Prepend { .. }) {
+                Compiled::Prepend(value.clone())
+            } else {
+                Compiled::Append(value.clone())
+            }
         }
         BulkOp::Replace {
             find,
@@ -171,15 +181,33 @@ fn apply_text(op: &Compiled, current: Option<&str>) -> Option<String> {
     let next = match op {
         Compiled::Prepend(v) => format!("{v}{cur}"),
         Compiled::Append(v) => format!("{cur}{v}"),
-        Compiled::Replace(re, with) => {
-            if !re.is_match(cur) {
-                return None;
-            }
-            re.replace_all(cur, with.as_str()).into_owned()
-        }
+        Compiled::Replace(re, with) => replace_capped(re, with, cur)?,
         Compiled::Fixed(_) => return None,
     };
     (next != cur).then_some(next)
+}
+
+/// `re.replace_all(cur, with)`, but stops once the output passes [`MAX_BUILT`]. `None` if
+/// nothing matches.
+fn replace_capped(re: &Regex, with: &str, cur: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut last = 0;
+    let mut matched = false;
+    for caps in re.captures_iter(cur) {
+        let Some(m) = caps.get(0) else { continue };
+        matched = true;
+        out.push_str(cur.get(last..m.start()).unwrap_or_default());
+        caps.expand(with, &mut out);
+        last = m.end();
+        if out.len() > MAX_BUILT {
+            return Some(out);
+        }
+    }
+    if !matched {
+        return None;
+    }
+    out.push_str(cur.get(last..).unwrap_or_default());
+    Some(out)
 }
 
 /// `(track id, title, current value)`.
@@ -229,13 +257,14 @@ fn plan(conn: &Connection, ids: &str, edits: &[(EditField, Compiled)]) -> Result
                 }
                 _ => {
                     if let Some(next) = apply_text(op, cur.as_deref()) {
-                        let next: String = next.chars().take(2048).collect();
-                        let value = if next.trim().is_empty() {
-                            Json::Null
-                        } else {
-                            Json::String(next)
-                        };
-                        out.push((id, title, *field, cur, value));
+                        // Same cleaning and length limit as a single edit (text fields: one value).
+                        let value = parse_value(*field, Some(&next))?
+                            .into_iter()
+                            .next()
+                            .map_or(Json::Null, |(_, v)| v);
+                        if json_text(&value) != cur {
+                            out.push((id, title, *field, cur, value));
+                        }
                     }
                 }
             }
@@ -255,6 +284,12 @@ fn json_text(v: &Json) -> Option<String> {
 fn compile_all(edits: &[BulkEdit]) -> Result<Vec<(EditField, Compiled)>> {
     if edits.is_empty() || edits.len() > BULK_FIELDS.len() {
         return Err(DbError::Invalid("no fields to change"));
+    }
+    // One operation per field: apply looks Set/Clear values up by field.
+    for (i, e) in edits.iter().enumerate() {
+        if edits[..i].iter().any(|o| o.field == e.field) {
+            return Err(DbError::Invalid("a field appears twice"));
+        }
     }
     edits.iter().map(|e| Ok((e.field, compile(e)?))).collect()
 }
@@ -366,13 +401,14 @@ impl Db {
             "SELECT t.id FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
             filter.where_clause()
         );
+        let ranges = merge_ranges(ranges);
+        if ranges.len() > MAX_RANGES {
+            return Err(DbError::Invalid("selection has too many separate ranges"));
+        }
         self.read(|conn| {
             let mut stmt = conn.prepare_cached(&sql)?;
             let mut out = Vec::new();
-            for &(start, end) in ranges {
-                if end <= start {
-                    continue;
-                }
+            for (start, end) in ranges {
                 let mut params: Vec<SqlValue> = filter.params.clone();
                 params.push(SqlValue::Integer(i64::from(end - start)));
                 params.push(SqlValue::Integer(i64::from(start)));
@@ -386,5 +422,44 @@ impl Db {
             }
             Ok(out)
         })
+    }
+}
+
+/// Sorted, non-empty, with overlapping or touching ranges joined.
+fn merge_ranges(ranges: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut sorted: Vec<(u32, u32)> = ranges.iter().copied().filter(|(s, e)| e > s).collect();
+    sorted.sort_unstable();
+    let mut out: Vec<(u32, u32)> = Vec::with_capacity(sorted.len());
+    for (start, end) in sorted {
+        match out.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => out.push((start, end)),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_output_is_capped() {
+        let re = Regex::new("").unwrap(); // matches at every position
+        let big = "x".repeat(500);
+        let out = replace_capped(&re, &big, &"a".repeat(2048)).unwrap();
+        assert!(out.len() <= MAX_BUILT + big.len());
+        assert_eq!(replace_capped(&Regex::new("z").unwrap(), "y", "abc"), None);
+        let re = Regex::new("(o)").unwrap();
+        assert_eq!(replace_capped(&re, "[$1]", "foo").unwrap(), "f[o][o]");
+    }
+
+    #[test]
+    fn ranges_merge() {
+        assert_eq!(
+            merge_ranges(&[(5, 8), (0, 2), (2, 3), (7, 10), (4, 4)]),
+            vec![(0, 3), (5, 10)]
+        );
     }
 }
