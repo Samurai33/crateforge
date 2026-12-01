@@ -256,7 +256,8 @@
         "rekordbox": "Exportar para o Rekordbox",
         "traktor": "Exportar para o Traktor"
       },
-      "welcome": "Mostrar o guia de boas-vindas"
+      "welcome": "Mostrar o guia de boas-vindas",
+      "importFolderAsPlaylists": "Importar uma pasta como playlists"
     }
   },
   "history": {
@@ -1376,6 +1377,12 @@
       "memoryDropped_other": "{{count}} cues de memória que o destino não comporta foram descartados",
       "loopsToHot_one": "{{count}} loop virou hot cue",
       "loopsToHot_other": "{{count}} loops viraram hot cues"
+    },
+    "folder": {
+      "title": "Pasta de músicas",
+      "kind": "Qualquer pasta com arquivos de áudio",
+      "import": "Importar pasta",
+      "asPlaylists": "Importar pasta como playlists"
     }
   },
   "welcome": {

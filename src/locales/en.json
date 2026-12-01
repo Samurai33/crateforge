@@ -256,7 +256,8 @@
         "rekordbox": "Export to Rekordbox",
         "traktor": "Export to Traktor"
       },
-      "welcome": "Show the welcome guide"
+      "welcome": "Show the welcome guide",
+      "importFolderAsPlaylists": "Import a folder as playlists"
     }
   },
   "history": {
@@ -1376,6 +1377,12 @@
       "memoryDropped_other": "{{count}} memory cues the target can't hold were dropped",
       "loopsToHot_one": "{{count}} loop was turned into a hot cue",
       "loopsToHot_other": "{{count}} loops were turned into hot cues"
+    },
+    "folder": {
+      "title": "Music folder",
+      "kind": "Any folder of audio files",
+      "import": "Import folder",
+      "asPlaylists": "Import folder as playlists"
     }
   },
   "welcome": {

@@ -7,6 +7,7 @@
 
 pub mod apple;
 pub mod error;
+pub mod folders;
 pub mod m3u;
 pub use cf_core::offsets;
 pub mod rekordbox;

@@ -19,6 +19,11 @@ export const commands = {
 	 *  permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
 	 */
 	libraryImportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_import_folder", undefined, options),
+	/**
+	 *  Like [`library_import_folder`], then mirrors the folder tree as playlists under a top folder
+	 *  named after it (SYNC-21): one playlist per folder holding audio files.
+	 */
+	libraryImportFolderAsPlaylists: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_import_folder_as_playlists", undefined, options),
 	/**  Current and recently finished background jobs, newest first. */
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */

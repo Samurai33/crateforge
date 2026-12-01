@@ -88,6 +88,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::library_page,
             commands::library_suggest,
             commands::library_import_folder,
+            commands::library_import_folder_as_playlists,
             commands::jobs_list,
             commands::job_cancel,
             commands::track_details,

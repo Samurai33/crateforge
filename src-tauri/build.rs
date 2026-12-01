@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "library_page",
     "library_suggest",
     "library_import_folder",
+    "library_import_folder_as_playlists",
     "jobs_list",
     "job_cancel",
     "track_details",

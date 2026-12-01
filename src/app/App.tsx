@@ -258,6 +258,11 @@ export function App() {
       { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
       { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
+      {
+        id: 'importFolderAsPlaylists',
+        label: t('palette.actions.importFolderAsPlaylists'),
+        run: () => void importFolder(true),
+      },
       ...(['rekordbox', 'traktor', 'apple_music', 'm3u'] as const).map((app) => ({
         id: `sync-import-${app}`,
         label: t(`palette.actions.syncImport.${app}`),

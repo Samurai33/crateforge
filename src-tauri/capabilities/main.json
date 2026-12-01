@@ -8,6 +8,7 @@
     "allow-library-page",
     "allow-library-suggest",
     "allow-library-import-folder",
+    "allow-library-import-folder-as-playlists",
     "allow-jobs-list",
     "allow-job-cancel",
     "allow-track-details",

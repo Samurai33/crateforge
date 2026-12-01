@@ -1,4 +1,4 @@
-import { Download, FileText, Settings2, Upload, X } from 'lucide-react';
+import { Download, FileText, FolderInput, FolderTree, Settings2, Upload, X } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -112,6 +112,35 @@ export function SyncView() {
             </li>
           );
         })}
+        <li>
+          <section
+            aria-labelledby="sync-card-folder"
+            className="flex h-full flex-col gap-2 rounded-lg border border-border bg-surface p-3"
+          >
+            <div className="flex items-center gap-2">
+              <FolderTree aria-hidden="true" size={16} className="shrink-0 text-fg-muted" />
+              <h2
+                id="sync-card-folder"
+                tabIndex={-1}
+                className="min-w-0 flex-1 truncate font-semibold outline-none focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                {t('sync.folder.title')}
+              </h2>
+              <span className="text-fg-muted text-xs">{t('sync.importOnly')}</span>
+            </div>
+            <p className="text-fg-muted text-xs">{t('sync.folder.kind')}</p>
+            <div className="mt-auto flex flex-wrap gap-2 pt-1">
+              <Button className={btn} onPress={() => void actions.importFolder()}>
+                <FolderInput aria-hidden="true" size={14} />
+                {t('sync.folder.import')}
+              </Button>
+              <Button className={btn} onPress={() => void actions.importFolder(true)}>
+                <FolderTree aria-hidden="true" size={14} />
+                {t('sync.folder.asPlaylists')}
+              </Button>
+            </div>
+          </section>
+        </li>
       </ul>
     </div>
   );
