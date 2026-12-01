@@ -40,6 +40,7 @@ pub enum EditField {
     Key,
     Rating,
     Energy,
+    /// A color name (`red`, `blue`…; `cf_core::color`), stored as RGB.
     Color,
 }
 
@@ -131,7 +132,9 @@ pub fn parse_value(field: EditField, value: Option<&str>) -> Result<Vec<(TrackFi
         EditField::TrackNo | EditField::DiscNo => int(1, 9999, "number must be 1–9999")?,
         EditField::Rating => int(0, 5, "rating must be 0–5")?,
         EditField::Energy => int(1, 10, "energy must be 1–10")?,
-        EditField::Color => int(0, 0x00FF_FFFF, "color out of range")?,
+        EditField::Color => cf_core::color::TrackColor::from_name(&text)
+            .map(|c| Json::from(c.rgb()))
+            .ok_or(DbError::Invalid("unknown color"))?,
         EditField::Bpm => {
             let bpm: f64 = text
                 .replace(',', ".")

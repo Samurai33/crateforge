@@ -53,11 +53,14 @@
     "rating": "Rating",
     "bitrate": "Bitrate",
     "format": "Format",
-    "added": "Added"
+    "added": "Added",
+    "color": "Color"
   },
   "rating": {
     "stars_one": "{{count}} star",
-    "stars_other": "{{count}} stars"
+    "stars_other": "{{count}} stars",
+    "none": "No rating",
+    "noneShort": "0"
   },
   "library": {
     "gridLabel": "Tracks",
@@ -157,7 +160,12 @@
       "relocateReview": "Review relocate matches",
       "edit": "Edit track details",
       "bulkEdit": "Edit selected tracks…",
-      "findReplace": "Find and replace…"
+      "findReplace": "Find and replace…",
+      "rate_one": "Rate: {{count}} star",
+      "rate_other": "Rate: {{count}} stars",
+      "unrate": "Remove rating",
+      "color": "Color: {{color}}",
+      "uncolor": "Remove color"
     }
   },
   "history": {
@@ -288,6 +296,22 @@
       "fields": "In these fields",
       "replaceAll": "Replace all",
       "badRegex": "This regular expression is not valid."
-    }
+    },
+    "rated_one": "{{count}} star on the selected tracks ({{formatted}}).",
+    "rated_other": "{{count}} stars on the selected tracks ({{formatted}}).",
+    "unrated": "Rating removed from the selected tracks ({{formatted}}).",
+    "colored": "{{color}} on the selected tracks ({{formatted}}).",
+    "uncolored": "Color removed from the selected tracks ({{formatted}})."
+  },
+  "colors": {
+    "none": "No color",
+    "pink": "Pink",
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "green": "Green",
+    "aqua": "Aqua",
+    "blue": "Blue",
+    "purple": "Purple"
   }
 }

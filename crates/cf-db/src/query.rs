@@ -32,6 +32,8 @@ pub enum Field {
     Duration,
     /// Matches Camelot, Open Key or musical notation (normalized to Camelot).
     Key,
+    /// A palette color name (`cf_core::color`).
+    Color,
 }
 
 /// Names users can type before `:`, with aliases. Also the autocomplete list.
@@ -56,6 +58,7 @@ pub const FIELD_NAMES: &[(&str, Field)] = &[
     ("duration", Field::Duration),
     ("time", Field::Duration),
     ("key", Field::Key),
+    ("color", Field::Color),
 ];
 
 impl Field {
@@ -81,6 +84,7 @@ impl Field {
             Self::Bitrate => "t.bitrate",
             Self::Duration => "t.duration_ms",
             Self::Key => "t.key_camelot",
+            Self::Color => "t.color",
         }
     }
 
@@ -100,7 +104,7 @@ impl Field {
 }
 
 /// `is:` / `has:` / `no:` values.
-pub const FLAG_NAMES: &[&str] = &["missing", "incoming", "art", "cues"];
+pub const FLAG_NAMES: &[&str] = &["missing", "incoming", "art", "cues", "color"];
 
 /// The WHERE part of a track query.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -245,6 +249,7 @@ fn flag(value: &str, present: bool) -> Option<String> {
         "incoming" => "t.incoming = 1",
         "art" => "coalesce(t.art_sha, '') != ''",
         "cues" => "EXISTS (SELECT 1 FROM cue c WHERE c.track_id = t.id)",
+        "color" => "t.color IS NOT NULL",
         _ => return None,
     };
     Some(if present {
@@ -277,6 +282,11 @@ fn field_value(field: Field, value: &str, params: &mut Vec<SqlValue>) -> Option<
 
 fn single(field: Field, value: &str, params: &mut Vec<SqlValue>) -> Option<String> {
     let col = field.column();
+    if field == Field::Color {
+        let color = cf_core::color::TrackColor::from_name(value)?;
+        params.push(SqlValue::Integer(i64::from(color.rgb())));
+        return Some(format!("{col} = ?"));
+    }
     if field == Field::Key {
         let key = cf_core::key::parse_key(value)?;
         params.push(SqlValue::Text(key.camelot.to_owned()));
@@ -429,6 +439,11 @@ impl crate::Db {
                 distinct(c, "SELECT name FROM tag WHERE name LIKE ? ESCAPE '\\' GROUP BY name ORDER BY name LIMIT 8", partial)
             })?,
             _ => match Field::by_name(name) {
+                Some(Field::Color) => cf_core::color::TrackColor::ALL
+                    .iter()
+                    .map(|c| c.name().to_owned())
+                    .filter(|n| starts(n))
+                    .collect(),
                 Some(Field::Key) => (1..=12)
                     .flat_map(|n| [format!("{n}A"), format!("{n}B")])
                     .filter(|k| starts(k))

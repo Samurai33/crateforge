@@ -53,11 +53,14 @@
     "rating": "Nota",
     "bitrate": "Bitrate",
     "format": "Formato",
-    "added": "Adicionada"
+    "added": "Adicionada",
+    "color": "Cor"
   },
   "rating": {
     "stars_one": "{{count}} estrela",
-    "stars_other": "{{count}} estrelas"
+    "stars_other": "{{count}} estrelas",
+    "none": "Sem nota",
+    "noneShort": "0"
   },
   "library": {
     "gridLabel": "Faixas",
@@ -157,7 +160,12 @@
       "relocateReview": "Revisar as correspondências encontradas",
       "edit": "Editar detalhes da faixa",
       "bulkEdit": "Editar faixas selecionadas…",
-      "findReplace": "Localizar e substituir…"
+      "findReplace": "Localizar e substituir…",
+      "rate_one": "Nota: {{count}} estrela",
+      "rate_other": "Nota: {{count}} estrelas",
+      "unrate": "Remover nota",
+      "color": "Cor: {{color}}",
+      "uncolor": "Remover cor"
     }
   },
   "history": {
@@ -288,6 +296,22 @@
       "fields": "Nestes campos",
       "replaceAll": "Substituir tudo",
       "badRegex": "Esta expressão regular não é válida."
-    }
+    },
+    "rated_one": "{{count}} estrela nas faixas selecionadas ({{formatted}}).",
+    "rated_other": "{{count}} estrelas nas faixas selecionadas ({{formatted}}).",
+    "unrated": "Nota removida das faixas selecionadas ({{formatted}}).",
+    "colored": "{{color}} nas faixas selecionadas ({{formatted}}).",
+    "uncolored": "Cor removida das faixas selecionadas ({{formatted}})."
+  },
+  "colors": {
+    "none": "Sem cor",
+    "pink": "Rosa",
+    "red": "Vermelho",
+    "orange": "Laranja",
+    "yellow": "Amarelo",
+    "green": "Verde",
+    "aqua": "Água",
+    "blue": "Azul",
+    "purple": "Roxo"
   }
 }

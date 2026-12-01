@@ -90,6 +90,7 @@ pub struct TrackRow {
     pub missing: bool,
     /// SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one.
     pub art: Option<String>,
+    pub color: Option<cf_core::color::TrackColor>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -128,7 +129,7 @@ pub struct TrackDetails {
     pub key_musical: Option<String>,
     pub rating: Option<u32>,
     pub energy: Option<u32>,
-    pub color: Option<u32>,
+    pub color: Option<cf_core::color::TrackColor>,
     pub format: Option<String>,
     pub bitrate: Option<u32>,
     pub sample_rate: Option<u32>,
@@ -193,7 +194,7 @@ impl Db {
                     key_musical: r.get(18)?,
                     rating: u(19)?,
                     energy: u(20)?,
-                    color: u(21)?,
+                    color: color(r.get(21)?),
                     format: r.get(22)?,
                     bitrate: u(23)?,
                     sample_rate: u(24)?,
@@ -252,6 +253,12 @@ impl Db {
     }
 }
 
+/// Stored RGB → palette color (arbitrary imported colors snap to the nearest).
+fn color(rgb: Option<i64>) -> Option<cf_core::color::TrackColor> {
+    rgb.and_then(|v| u32::try_from(v).ok())
+        .map(cf_core::color::TrackColor::nearest)
+}
+
 /// `ORDER BY` for the grid's sort (closed column set), ties broken by id.
 pub(crate) fn order_by(sort: Option<SortSpec>) -> String {
     sort.map_or_else(
@@ -279,7 +286,7 @@ fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackR
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
-                nullif(t.art_sha, '')
+                nullif(t.art_sha, ''), t.color
          FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
         filter.where_clause()
     );
@@ -311,6 +318,7 @@ fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackR
             date_added: as_f64(r.get(13)?),
             missing: r.get::<_, i64>(14)? != 0,
             art: r.get(15)?,
+            color: color(r.get(16)?),
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

@@ -17,6 +17,14 @@
   --color-selection: var(--cf-selection);
   --color-selection-fg: var(--cf-selection-fg);
   --color-scrim: var(--cf-scrim);
+  --color-label-pink: var(--cf-label-pink);
+  --color-label-red: var(--cf-label-red);
+  --color-label-orange: var(--cf-label-orange);
+  --color-label-yellow: var(--cf-label-yellow);
+  --color-label-green: var(--cf-label-green);
+  --color-label-aqua: var(--cf-label-aqua);
+  --color-label-blue: var(--cf-label-blue);
+  --color-label-purple: var(--cf-label-purple);
 }
 
 html,

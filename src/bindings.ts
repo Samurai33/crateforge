@@ -190,7 +190,9 @@ export type BulkPreview_Serialize = {
 /**  Fields the UI may edit. */
 export type EditField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | 
 /**  Any notation; stored as Camelot + Open Key + musical. */
-"key" | "rating" | "energy" | "color";
+"key" | "rating" | "energy" | 
+/**  A color name (`red`, `blue`…; `cf_core::color`), stored as RGB. */
+"color";
 
 /**  Stable, machine-readable error categories. The UI maps each code to an i18n message. */
 export type ErrorCode = 
@@ -375,6 +377,8 @@ export type Suggestion = {
 	isField: boolean,
 };
 
+export type TrackColor = "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";
+
 /**  Columns the grid can sort by. */
 export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added";
 
@@ -404,7 +408,7 @@ export type TrackDetails_Deserialize = {
 	keyMusical?: string | null,
 	rating?: number | null,
 	energy?: number | null,
-	color?: number | null,
+	color?: TrackColor | null,
 	format?: string | null,
 	bitrate?: number | null,
 	sampleRate?: number | null,
@@ -441,7 +445,7 @@ export type TrackDetails_Serialize = {
 	keyMusical: string | null,
 	rating: number | null,
 	energy: number | null,
-	color: number | null,
+	color: TrackColor | null,
 	format: string | null,
 	bitrate: number | null,
 	sampleRate: number | null,
@@ -515,6 +519,7 @@ export type TrackRow_Deserialize = {
 	missing: boolean,
 	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
 	art?: string | null,
+	color?: TrackColor | null,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -536,6 +541,7 @@ export type TrackRow_Serialize = {
 	missing: boolean,
 	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
 	art: string | null,
+	color: TrackColor | null,
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

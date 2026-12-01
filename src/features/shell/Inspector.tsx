@@ -6,12 +6,14 @@ import { useUi } from '../../app/store';
 import {
   commands,
   type EditField,
+  type TrackColor,
   type TrackDetails_Serialize as TrackDetails,
   type TrackRow_Serialize as TrackRow,
 } from '../../bindings';
 import { toApiError } from '../../lib/api';
 import { useArtUrl } from '../../lib/art';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { ColorPicker, RatingPicker } from '../edit/quickTags';
 
 /** DOM id of the first editable field; F2 / "Edit track" focuses it. */
 export const FIRST_FIELD_ID = 'inspector-field-title';
@@ -93,6 +95,7 @@ export function Inspector({
                   />
                 ))}
               </form>
+              <QuickFields d={d} onEdited={onEdited} />
               <FileFacts d={d} locale={locale} />
             </>
           )}
@@ -258,6 +261,31 @@ function EditMany({ count, locale }: { count: number; locale: string }) {
       >
         {t('inspector.editMany', { count, formatted })}
       </Button>
+    </div>
+  );
+}
+
+/** Rating and color of the focused track; each change is one undo step. */
+function QuickFields({ d, onEdited }: { d: TrackDetails; onEdited: () => void }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const setStatus = useUi((s) => s.setStatus);
+  const save = (field: EditField, value: string | null) => {
+    if (d.id === null) {
+      return;
+    }
+    commands.trackEdit([d.id], field, value).then(
+      () => {
+        void queryClient.invalidateQueries({ queryKey: ['track', d.id] });
+        onEdited();
+      },
+      (e) => setStatus(t(`errors.${toApiError(e).code}`)),
+    );
+  };
+  return (
+    <div className="mt-3 flex flex-col gap-3">
+      <RatingPicker value={d.rating ?? 0} onChange={(n) => save('rating', n === 0 ? null : String(n))} />
+      <ColorPicker value={d.color} onChange={(c: TrackColor | null) => save('color', c)} />
     </div>
   );
 }

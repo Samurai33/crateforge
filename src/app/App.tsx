@@ -11,6 +11,7 @@ import {
 } from '../bindings';
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
 import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
+import { useQuickTags } from '../features/edit/quickTags';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
@@ -23,6 +24,7 @@ import { FIRST_FIELD_ID, Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
 import { toApiError } from '../lib/api';
+import { TRACK_COLORS } from '../lib/colors';
 import { LANGUAGES } from '../lib/i18n';
 import { type ShortcutId, useShortcuts } from '../lib/shortcuts';
 import { useUi } from './store';
@@ -116,6 +118,7 @@ export function App() {
     requestAnimationFrame(() => document.getElementById(FIRST_FIELD_ID)?.focus());
   }, [toggleInspector]);
   const onEdited = useCallback(() => setRefreshToken((n) => n + 1), []);
+  const quick = useQuickTags(onEdited);
 
   const runHistory = useCallback(
     async (kind: 'undo' | 'redo') => {
@@ -146,13 +149,16 @@ export function App() {
       'mod+shift+z': () => void runHistory('redo'),
       f2: editTrack,
       'mod+e': () => setDialog('bulkEdit'),
+      ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((n) => [`alt+${n}`, () => quick.rate(n)])),
+      'alt+shift+0': () => quick.color(null),
+      ...Object.fromEntries(TRACK_COLORS.map((c, i) => [`alt+shift+${i + 1}`, () => quick.color(c)])),
       space: player.toggle,
       arrowleft: () => player.seekBars(-1),
       arrowright: () => player.seekBars(1),
       'shift+arrowleft': () => player.seekBig(-1),
       'shift+arrowright': () => player.seekBig(1),
     }),
-    [editTrack, player, runHistory, setDialog, setPaletteOpen, toggleInspector],
+    [editTrack, player, quick, runHistory, setDialog, setPaletteOpen, toggleInspector],
   );
   useShortcuts(shortcuts);
 
@@ -179,6 +185,24 @@ export function App() {
         run: () => setDialog('bulkEdit'),
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
+      ...[0, 1, 2, 3, 4, 5].map((n) => ({
+        id: `rate-${n}`,
+        label: n === 0 ? t('palette.actions.unrate') : t('palette.actions.rate', { count: n }),
+        shortcut: `alt+${n}` as ShortcutId,
+        run: () => quick.rate(n),
+      })),
+      ...TRACK_COLORS.map((c, i) => ({
+        id: `color-${c}`,
+        label: t('palette.actions.color', { color: t(`colors.${c}`) }),
+        shortcut: `alt+shift+${i + 1}` as ShortcutId,
+        run: () => quick.color(c),
+      })),
+      {
+        id: 'color-none',
+        label: t('palette.actions.uncolor'),
+        shortcut: 'alt+shift+0',
+        run: () => quick.color(null),
+      },
       { id: 'inspector', label: t('palette.actions.inspector'), shortcut: 'mod+i', run: toggleInspector },
       { id: 'undo', label: t('palette.actions.undo'), shortcut: 'mod+z', run: () => void runHistory('undo') },
       {
@@ -227,6 +251,7 @@ export function App() {
     [
       editTrack,
       files,
+      quick,
       setDialog,
       i18n,
       importFolder,

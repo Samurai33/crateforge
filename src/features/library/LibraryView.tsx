@@ -1,10 +1,11 @@
-import { AlertTriangle, FolderInput, Library } from 'lucide-react';
+import { AlertTriangle, FolderInput, Library, Star } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
+import { ColorLabel } from '../../lib/colors';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
@@ -103,9 +104,16 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
       {
         id: 'rating',
         header: t('columns.rating'),
-        width: 70,
+        width: 86,
         sortable: true,
-        cell: (r) => (r.rating ? t('rating.stars', { count: r.rating }) : ''),
+        cell: (r) =>
+          r.rating ? <Stars count={r.rating} label={t('rating.stars', { count: r.rating })} /> : '',
+      },
+      {
+        id: 'color',
+        header: t('columns.color'),
+        width: 96,
+        cell: (r) => (r.color ? <ColorLabel color={r.color} /> : ''),
       },
       {
         id: 'bitrate',
@@ -256,5 +264,18 @@ function MissingBanner({ count }: { count: number }) {
         {t('missing.check')}
       </Button>
     </div>
+  );
+}
+
+/** Filled stars for a rating; the text equivalent is for assistive tech (icons are hidden). */
+function Stars({ count, label }: { count: number; label: string }) {
+  return (
+    <span className="inline-flex items-center">
+      {Array.from({ length: count }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length decorative icons
+        <Star key={i} aria-hidden="true" size={11} className="fill-current" />
+      ))}
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }
