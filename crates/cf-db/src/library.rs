@@ -103,6 +103,44 @@ pub struct TrackPage {
     pub missing: u32,
 }
 
+/// Everything the inspector shows and edits for one track (LIB-06).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackDetails {
+    pub id: f64,
+    pub path: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub remixer: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub label: Option<String>,
+    pub genre: Option<String>,
+    pub composer: Option<String>,
+    pub grouping: Option<String>,
+    pub comment: Option<String>,
+    pub year: Option<u32>,
+    pub track_no: Option<u32>,
+    pub disc_no: Option<u32>,
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+    pub key_open: Option<String>,
+    pub key_musical: Option<String>,
+    pub rating: Option<u32>,
+    pub energy: Option<u32>,
+    pub color: Option<u32>,
+    pub format: Option<String>,
+    pub bitrate: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
+    pub channels: Option<u32>,
+    pub duration_ms: Option<f64>,
+    pub file_size: Option<f64>,
+    pub date_added: f64,
+    pub date_modified: f64,
+    pub missing: bool,
+    pub art: Option<String>,
+}
 /// What opening a track's file needs (player, waveform, art).
 #[derive(Debug, Clone)]
 pub struct TrackFile {
@@ -115,6 +153,64 @@ pub struct TrackFile {
 }
 
 impl Db {
+    /// All fields of one track, or `None` if it doesn't exist.
+    pub fn track_details(&self, id: i64) -> Result<Option<TrackDetails>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, path, title, artist, remixer, album, album_artist, label, genre, composer,
+                        grouping, comment, year, track_no, disc_no, bpm, key_camelot, key_open,
+                        key_musical, rating, energy, color, format, bitrate, sample_rate, bit_depth,
+                        channels, duration_ms, file_size, date_added, date_modified, missing,
+                        nullif(art_sha, '')
+                 FROM track WHERE id = ?1",
+            )?;
+            let mut rows = stmt.query_map([id], |r| {
+                let u = |i: usize| -> rusqlite::Result<Option<u32>> {
+                    Ok(r.get::<_, Option<i64>>(i)?
+                        .and_then(|v| u32::try_from(v).ok()))
+                };
+                #[allow(clippy::cast_precision_loss)] // ids/ms/sizes stay far below 2^53
+                let f = |v: i64| v as f64;
+                Ok(TrackDetails {
+                    id: f(r.get(0)?),
+                    path: r.get(1)?,
+                    title: r.get(2)?,
+                    artist: r.get(3)?,
+                    remixer: r.get(4)?,
+                    album: r.get(5)?,
+                    album_artist: r.get(6)?,
+                    label: r.get(7)?,
+                    genre: r.get(8)?,
+                    composer: r.get(9)?,
+                    grouping: r.get(10)?,
+                    comment: r.get(11)?,
+                    year: u(12)?,
+                    track_no: u(13)?,
+                    disc_no: u(14)?,
+                    bpm: r.get(15)?,
+                    key: r.get(16)?,
+                    key_open: r.get(17)?,
+                    key_musical: r.get(18)?,
+                    rating: u(19)?,
+                    energy: u(20)?,
+                    color: u(21)?,
+                    format: r.get(22)?,
+                    bitrate: u(23)?,
+                    sample_rate: u(24)?,
+                    bit_depth: u(25)?,
+                    channels: u(26)?,
+                    duration_ms: r.get::<_, Option<i64>>(27)?.map(f),
+                    file_size: r.get::<_, Option<i64>>(28)?.map(f),
+                    date_added: f(r.get(29)?),
+                    date_modified: f(r.get(30)?),
+                    missing: r.get::<_, i64>(31)? != 0,
+                    art: r.get(32)?,
+                })
+            })?;
+            Ok(rows.next().transpose()?)
+        })
+    }
+
     /// `None` when the track doesn't exist.
     pub fn track_file(&self, id: i64) -> Result<Option<TrackFile>> {
         self.read(|conn| {

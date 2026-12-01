@@ -17,7 +17,7 @@ import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
 import { PlayerBar } from '../features/player/components/PlayerBar';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
-import { Inspector } from '../features/shell/Inspector';
+import { FIRST_FIELD_ID, Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
 import { toApiError } from '../lib/api';
@@ -103,6 +103,15 @@ export function App() {
     return () => unlisten?.();
   }, [setStatus, t]);
 
+  // F2 / "Edit track": open the inspector if needed and put the cursor in the first tag field.
+  const editTrack = useCallback(() => {
+    if (!useUi.getState().inspectorOpen) {
+      toggleInspector();
+    }
+    requestAnimationFrame(() => document.getElementById(FIRST_FIELD_ID)?.focus());
+  }, [toggleInspector]);
+  const onEdited = useCallback(() => setRefreshToken((n) => n + 1), []);
+
   const runHistory = useCallback(
     async (kind: 'undo' | 'redo') => {
       try {
@@ -130,13 +139,14 @@ export function App() {
       'mod+i': toggleInspector,
       'mod+z': () => void runHistory('undo'),
       'mod+shift+z': () => void runHistory('redo'),
+      f2: editTrack,
       space: player.toggle,
       arrowleft: () => player.seekBars(-1),
       arrowright: () => player.seekBars(1),
       'shift+arrowleft': () => player.seekBig(-1),
       'shift+arrowright': () => player.seekBig(1),
     }),
-    [player, runHistory, setPaletteOpen, toggleInspector],
+    [editTrack, player, runHistory, setPaletteOpen, toggleInspector],
   );
   useShortcuts(shortcuts);
 
@@ -155,6 +165,7 @@ export function App() {
         shortcut: 'mod+f',
         run: () => searchRef.current?.focus(),
       },
+      { id: 'edit', label: t('palette.actions.edit'), shortcut: 'f2', run: editTrack },
       { id: 'inspector', label: t('palette.actions.inspector'), shortcut: 'mod+i', run: toggleInspector },
       { id: 'undo', label: t('palette.actions.undo'), shortcut: 'mod+z', run: () => void runHistory('undo') },
       {
@@ -201,6 +212,7 @@ export function App() {
       })),
     ],
     [
+      editTrack,
       files,
       i18n,
       importFolder,
@@ -239,7 +251,7 @@ export function App() {
           <ComingSoon />
         )}
       </main>
-      {inspectorOpen && <Inspector track={selected.track} count={selected.count} />}
+      {inspectorOpen && <Inspector track={selected.track} count={selected.count} onEdited={onEdited} />}
       <div className="col-span-full grid">
         <PlayerBar />
       </div>

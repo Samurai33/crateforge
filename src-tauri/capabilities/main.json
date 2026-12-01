@@ -10,6 +10,8 @@
     "allow-library-import-folder",
     "allow-jobs-list",
     "allow-job-cancel",
+    "allow-track-details",
+    "allow-track-edit",
     "allow-history-list",
     "allow-history-undo",
     "allow-history-redo",

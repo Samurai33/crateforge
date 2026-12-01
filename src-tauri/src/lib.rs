@@ -80,6 +80,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::library_import_folder,
             commands::jobs_list,
             commands::job_cancel,
+            commands::track_details,
+            commands::track_edit,
             commands::history_list,
             commands::history_undo,
             commands::history_redo,

@@ -380,6 +380,49 @@ pub(crate) fn job_cancel(state: State<'_, AppState>, id: u32) -> bool {
     state.jobs.cancel(id)
 }
 
+/// Every field of one track, for the inspector (LIB-06). `None` if it no longer exists.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_details(
+    state: State<'_, AppState>,
+    track: f64,
+) -> Result<Option<cf_db::library::TrackDetails>, ApiError> {
+    let id = track_id(track)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.track_details(id)).await
+}
+
+/// Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
+/// the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
+/// changed.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_edit(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+    field: cf_db::edit::EditField,
+    value: Option<String>,
+) -> Result<u32, ApiError> {
+    if track_ids.is_empty() || track_ids.len() > cf_db::edit::MAX_EDIT_TRACKS {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "track count out of range",
+        ));
+    }
+    if value.as_ref().is_some_and(|v| v.len() > 8192) {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "value too long"));
+    }
+    let ids = track_ids
+        .into_iter()
+        .map(track_id)
+        .collect::<Result<Vec<_>, _>>()?;
+    exclusive(&state, move |db| {
+        db.edit_tracks(&ids, field, value.as_deref(), now_ms())
+    })
+    .await
+    .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
 /// Undo history, newest first (at most 200 entries).
 #[tauri::command]
 #[specta::specta]

@@ -23,6 +23,14 @@ export const commands = {
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */
 	jobCancel: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("job_cancel", { id }, options),
+	/**  Every field of one track, for the inspector (LIB-06). `None` if it no longer exists. */
+	trackDetails: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackDetails_Serialize | null>("track_details", { track }, options),
+	/**
+	 *  Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
+	 *  the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
+	 *  changed.
+	 */
+	trackEdit: (trackIds: (number | null)[], field: EditField, value: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("track_edit", { trackIds, field, value }, options),
 	/**  Undo history, newest first (at most 200 entries). */
 	historyList: (limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary[]>("history_list", { limit }, options),
 	/**  Reverts the latest action. `None` when there is nothing to undo. */
@@ -116,6 +124,11 @@ export type BatchSummary = {
 	changes: number,
 	undone: boolean,
 };
+
+/**  Fields the UI may edit. */
+export type EditField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | 
+/**  Any notation; stored as Camelot + Open Key + musical. */
+"key" | "rating" | "energy" | "color";
 
 /**  Stable, machine-readable error categories. The UI maps each code to an i18n message. */
 export type ErrorCode = 
@@ -283,6 +296,83 @@ export type Suggestion = {
 
 /**  Columns the grid can sort by. */
 export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added";
+
+/**  Everything the inspector shows and edits for one track (LIB-06). */
+export type TrackDetails = TrackDetails_Serialize | TrackDetails_Deserialize;
+
+/**  Everything the inspector shows and edits for one track (LIB-06). */
+export type TrackDetails_Deserialize = {
+	id: number | null,
+	path: string,
+	title?: string | null,
+	artist?: string | null,
+	remixer?: string | null,
+	album?: string | null,
+	albumArtist?: string | null,
+	label?: string | null,
+	genre?: string | null,
+	composer?: string | null,
+	grouping?: string | null,
+	comment?: string | null,
+	year?: number | null,
+	trackNo?: number | null,
+	discNo?: number | null,
+	bpm?: number | null,
+	key?: string | null,
+	keyOpen?: string | null,
+	keyMusical?: string | null,
+	rating?: number | null,
+	energy?: number | null,
+	color?: number | null,
+	format?: string | null,
+	bitrate?: number | null,
+	sampleRate?: number | null,
+	bitDepth?: number | null,
+	channels?: number | null,
+	durationMs?: number | null,
+	fileSize?: number | null,
+	dateAdded: number | null,
+	dateModified: number | null,
+	missing: boolean,
+	art?: string | null,
+};
+
+/**  Everything the inspector shows and edits for one track (LIB-06). */
+export type TrackDetails_Serialize = {
+	id: number | null,
+	path: string,
+	title: string | null,
+	artist: string | null,
+	remixer: string | null,
+	album: string | null,
+	albumArtist: string | null,
+	label: string | null,
+	genre: string | null,
+	composer: string | null,
+	grouping: string | null,
+	comment: string | null,
+	year: number | null,
+	trackNo: number | null,
+	discNo: number | null,
+	bpm: number | null,
+	key: string | null,
+	keyOpen: string | null,
+	keyMusical: string | null,
+	rating: number | null,
+	energy: number | null,
+	color: number | null,
+	format: string | null,
+	bitrate: number | null,
+	sampleRate: number | null,
+	bitDepth: number | null,
+	channels: number | null,
+	durationMs: number | null,
+	fileSize: number | null,
+	dateAdded: number | null,
+	dateModified: number | null,
+	missing: boolean,
+	art: string | null,
+};
 
 export type TrackPage = TrackPage_Serialize | TrackPage_Deserialize;
 

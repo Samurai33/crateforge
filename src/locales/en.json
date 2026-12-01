@@ -78,7 +78,9 @@
     "title": "Track details",
     "empty": "Select a track to see its details.",
     "multi": "{{formatted}} tracks selected — showing the focused one.",
-    "none": "—"
+    "none": "—",
+    "tags": "Tags",
+    "file": "File"
   },
   "player": {
     "label": "Player",
@@ -148,7 +150,8 @@
       "relocate": "Relocate missing files…",
       "remap": "Remap a drive…",
       "mute": "Mute or unmute",
-      "relocateReview": "Review relocate matches"
+      "relocateReview": "Review relocate matches",
+      "edit": "Edit track details"
     }
   },
   "history": {
@@ -156,7 +159,8 @@
     "redoDone": "Redid: {{action}}",
     "nothingToUndo": "Nothing to undo.",
     "nothingToRedo": "Nothing to redo.",
-    "relocate": "Relocate missing files"
+    "relocate": "Relocate missing files",
+    "edit": "Edit tags"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -212,5 +216,30 @@
     "added": "Rule added. Checking your files again…",
     "removed": "Rule removed. Checking your files again…",
     "invalidFrom": "Enter the old location as a full path, for example, E:\\Music."
+  },
+  "fields": {
+    "remixer": "Remixer",
+    "albumArtist": "Album artist",
+    "composer": "Composer",
+    "grouping": "Grouping",
+    "trackNo": "Track number",
+    "discNo": "Disc number",
+    "comment": "Comment",
+    "sampleRate": "Sample rate",
+    "size": "Size",
+    "keyOpen": "Open Key",
+    "keyMusical": "Musical key",
+    "path": "Location"
+  },
+  "edit": {
+    "saved": "{{field}} saved. You can undo this.",
+    "invalid": {
+      "generic": "This value is not valid.",
+      "year": "Enter a year between 1000 and 2999.",
+      "track_no": "Enter a number from 1 to 9999.",
+      "disc_no": "Enter a number from 1 to 9999.",
+      "bpm": "Enter a BPM between 20 and 400, for example 124 or 124.5.",
+      "key": "Enter a key, for example 8A, Am or F#m."
+    }
   }
 }

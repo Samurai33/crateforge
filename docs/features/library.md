@@ -47,6 +47,7 @@ Ctrl/Cmd+Z / Shift+Z over `edit_log` batches; History panel lists batches ("Smar
 
 ## TAG-01..08
 - Inline edit cell (Enter/Tab), bulk edit dialog: per field mode `keep | set | clear | prepend | append | replace(regex)`; "Mixed" placeholder for differing values.
+> NOTE (E06): single-track editing lives in the inspector (save on Enter/blur, Escape restores, one undo batch per save; F2 / palette "Edit track details" focuses it). Editing inside a grid cell waits for APG cell navigation (columns slice), since in the row-based grid Enter plays. The UI edits only `cf_db::edit::EditField` (no path/missing); values are parsed in Rust.
 - Custom tags (TAG-03): categories with color; tag chips column; tag panel for fast toggling with number keys; drag tags onto tracks. Mapping to file/app fields per sync.md §4.
 - TAG-05 Find Tags: providers in `cf-online` behind `TagProvider` trait — **MusicBrainz** (free, 1 req/s, set User-Agent with app name only), **Discogs** (user token), **Beatport** (search page / API if available — VERIFY ToS), **Spotify** (client credentials: year, popularity), **iTunes Search API** (free art), **Deezer** (free). Matching: artist+title+duration ±5 s scoring; show candidates with confidence; user picks or auto-accept ≥ 0.9.
 - TAG-07 write: lofty write ID3v2.4 (option v2.3 for older CDJs), keep unknown frames, SAFE-03 guard.

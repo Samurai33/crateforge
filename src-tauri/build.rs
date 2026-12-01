@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "library_import_folder",
     "jobs_list",
     "job_cancel",
+    "track_details",
+    "track_edit",
     "history_list",
     "history_undo",
     "history_redo",

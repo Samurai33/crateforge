@@ -78,7 +78,9 @@
     "title": "Detalhes da faixa",
     "empty": "Selecione uma faixa para ver os detalhes.",
     "multi": "{{formatted}} faixas selecionadas — mostrando a que está em foco.",
-    "none": "—"
+    "none": "—",
+    "tags": "Tags",
+    "file": "Arquivo"
   },
   "player": {
     "label": "Player",
@@ -148,7 +150,8 @@
       "relocate": "Relocalizar arquivos ausentes…",
       "remap": "Remapear unidade…",
       "mute": "Silenciar ou reativar som",
-      "relocateReview": "Revisar as correspondências encontradas"
+      "relocateReview": "Revisar as correspondências encontradas",
+      "edit": "Editar detalhes da faixa"
     }
   },
   "history": {
@@ -156,7 +159,8 @@
     "redoDone": "Refeito: {{action}}",
     "nothingToUndo": "Nada para desfazer.",
     "nothingToRedo": "Nada para refazer.",
-    "relocate": "Relocalizar arquivos ausentes"
+    "relocate": "Relocalizar arquivos ausentes",
+    "edit": "Editar tags"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -212,5 +216,30 @@
     "added": "Regra adicionada. Verificando seus arquivos de novo…",
     "removed": "Regra removida. Verificando seus arquivos de novo…",
     "invalidFrom": "Digite o local antigo como um caminho completo, por exemplo, E:\\Music."
+  },
+  "fields": {
+    "remixer": "Remixer",
+    "albumArtist": "Artista do álbum",
+    "composer": "Compositor",
+    "grouping": "Agrupamento",
+    "trackNo": "Número da faixa",
+    "discNo": "Número do disco",
+    "comment": "Comentário",
+    "sampleRate": "Taxa de amostragem",
+    "size": "Tamanho",
+    "keyOpen": "Open Key",
+    "keyMusical": "Tom musical",
+    "path": "Local"
+  },
+  "edit": {
+    "saved": "{{field}} salvo. Dá para desfazer.",
+    "invalid": {
+      "generic": "Este valor não é válido.",
+      "year": "Digite um ano entre 1000 e 2999.",
+      "track_no": "Digite um número de 1 a 9999.",
+      "disc_no": "Digite um número de 1 a 9999.",
+      "bpm": "Digite um BPM entre 20 e 400, por exemplo 124 ou 124,5.",
+      "key": "Digite um tom, por exemplo 8A, Am ou F#m."
+    }
   }
 }

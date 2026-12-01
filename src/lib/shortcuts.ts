@@ -19,7 +19,8 @@ export type ShortcutId =
   | 'arrowleft'
   | 'arrowright'
   | 'shift+arrowleft'
-  | 'shift+arrowright';
+  | 'shift+arrowright'
+  | 'f2';
 
 /**
  * Shortcuts without the primary modifier (player transport, LIB-05). They yield to whatever has
@@ -44,6 +45,7 @@ const KEY_LABEL: Record<string, [mac: string, other: string]> = {
   space: ['Space', 'Space'],
   arrowleft: ['←', '←'],
   arrowright: ['→', '→'],
+  f2: ['F2', 'F2'],
 };
 const ARIA_KEY: Record<string, string> = {
   mod: IS_MAC ? 'Meta' : 'Control',
@@ -51,6 +53,7 @@ const ARIA_KEY: Record<string, string> = {
   space: 'Space',
   arrowleft: 'ArrowLeft',
   arrowright: 'ArrowRight',
+  f2: 'F2',
 };
 
 export function formatShortcut(id: ShortcutId): string {
