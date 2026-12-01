@@ -80,3 +80,17 @@ For each group, for each dupe → keeper, in one DB transaction + edit_log batch
 - Actions: mark all/none/invert, Make keeper, Remove from results, Add to ignore list (pair), Reveal in Finder/Explorer, A/B preview (play both, switch with Tab), Merge marked, Export CSV.
 - Filter box over whole path (simple with `*` wildcard, or regex), case-insensitive; groups shown if ≥1 dupe matches; non-matching dupes are locked.
 - Progress: phase (indexing/hashing/comparing/grouping) + counts; cancellable.
+
+> NOTE (E09 storage): the ignore list (DD-05) is stored as ordered **track-id pairs** (`dupe_ignore_pair`, migration 0005),
+> not path hashes: it survives Relocate and goes away with either track. The V1 `dupe_ignore` table stays unused.
+> NOTE (E09 storage): a merge archives the losers (`track.date_archived`, LIB-16/DD-08); their files are not touched. Trash /
+> move / hardlink of files (§6 "File") waits for FILE-04 so the merge stays fully undoable. Archived tracks are hidden from the
+> library, search (`is:archived` shows them), counts, smartlists and are skipped by scans.
+> NOTE (E09 storage): the hash cache is cleared on re-import when size or mtime changed (`upsert_tracks`); `set_hashes` is a
+> cache write (no history). Cue copy is all-or-nothing from the first duplicate that has cues, only onto a keeper with none
+> (per-slot union is deferred). App links move only for apps where the keeper has no link; play history entries are re-pointed.
+> NOTE (E09 UI): Export CSV is "Copy as CSV" to the clipboard (no safe save-path command yet; RFC 4180,
+> formula-prefixed cells escaped). A/B: "Play A/B" / B key switches keeper and dupe at the same position.
+> Not in this epic: audio fingerprint scan (DD-01 audio, E17) and the Rekordbox "remove these" list
+> (DD-09, moved to E10 with the XML export). 100k synthetic tracks: fuzzy scans 0.2-0.35 s, exact (cached) 0.6 s. While a path filter is active, non-matching dupes are hidden rather than shown locked.
+> "Make keeper" is client-side until the next results refresh.

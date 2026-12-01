@@ -42,8 +42,8 @@ impl Db {
                           WHERE p.kind = 'playlist' AND p.deleted_at IS NULL
                             AND NOT EXISTS (SELECT 1 FROM playlist_track pt WHERE pt.playlist_id = p.id)),
                         (SELECT count(DISTINCT lower(trim(genre))) FROM track
-                          WHERE trim(coalesce(genre, '')) != '')
-                 FROM track t"
+                          WHERE trim(coalesce(genre, '')) != '' AND date_archived IS NULL)
+                 FROM track t WHERE t.date_archived IS NULL"
             );
             let n = |v: i64| u32::try_from(v).unwrap_or(u32::MAX);
             conn.prepare_cached(&sql)?

@@ -195,6 +195,26 @@ export const commands = {
 	recipePreview: (trackIds: (number | null)[], steps: RecipeStep_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<RecipePreview_Serialize>("recipe_preview", { trackIds, steps }, options),
 	/**  Applies the recipe as one undoable action, in a write job (backup first). Returns the job id. */
 	recipeApply: (trackIds: (number | null)[], steps: RecipeStep_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<number>("recipe_apply", { trackIds, steps }, options),
+	/**  Starts a scan; results land in [`dupes_results`]. Returns the job id. */
+	dupesScan: (options: DupeScanOptions_Deserialize, _options?: InvokeOptions) => __TAURI_INVOKE<number>("dupes_scan", { options }, _options),
+	/**  The last scan's groups with track details and a keeper picked by `criteria` (empty = default). */
+	dupesResults: (criteria: Criterion[], options?: InvokeOptions) => __TAURI_INVOKE<DupeResults_Serialize>("dupes_results", { criteria }, options),
+	/**
+	 *  Merges groups `(keeper, dupes)` as one undoable write job (backup first): playlists, cues,
+	 *  tags, history and app links move to the keeper; the dupes go to Archive. Returns the job id.
+	 */
+	dupesMerge: (groups: ([number | null, (number | null)[]])[], options: MergeOptions, _options?: InvokeOptions) => __TAURI_INVOKE<number>("dupes_merge", { groups, options }, _options),
+	/**  Never report these pairs again (DD-05). Each pair is `(a, b)` track ids. */
+	dupesIgnore: (pairs: ([number | null, number | null])[], options?: InvokeOptions) => __TAURI_INVOKE<number>("dupes_ignore", { pairs }, options),
+	/**  Forgets the whole ignore list. */
+	dupesClearIgnores: (options?: InvokeOptions) => __TAURI_INVOKE<number>("dupes_clear_ignores", undefined, options),
+	/**  Archives (or brings back) tracks: hidden from lists without deleting anything (LIB-16). */
+	tracksArchive: (trackIds: (number | null)[], archived: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_archive", { trackIds, archived }, options),
+	/**
+	 *  Shows the track's file in Finder / Explorer (`tauri-plugin-opener`'s Rust API only; nothing
+	 *  is exposed to the webview, SECURITY.md §4). The path is checked through `fs_guard`.
+	 */
+	trackReveal: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("track_reveal", { track }, options),
 };
 
 /** Events */
@@ -322,6 +342,8 @@ export type ColumnLayout = {
 	widths: ([string, number])[],
 };
 
+export type Criterion = "inReferenceFolder" | "lossless" | "bitrate" | "sampleRate" | "duration" | "cues" | "beatgrid" | "playlists" | "playCount" | "oldestAdded" | "cleanPath" | "notMissing";
+
 export type CueInfo = CueInfo_Serialize | CueInfo_Deserialize;
 
 export type CueInfo_Deserialize = {
@@ -350,6 +372,78 @@ export type DeletedList = {
 	deletedAt: number | null,
 	/**  Lists inside it (deleted with it). */
 	children: number,
+};
+
+export type DupeGroupView = DupeGroupView_Serialize | DupeGroupView_Deserialize;
+
+export type DupeGroupView_Deserialize = {
+	/**  Index into `members` of the keeper chosen by the criteria. */
+	keeper: number,
+	members: DupeMember_Deserialize[],
+};
+
+export type DupeGroupView_Serialize = {
+	/**  Index into `members` of the keeper chosen by the criteria. */
+	keeper: number,
+	members: DupeMember_Serialize[],
+};
+
+export type DupeMember = DupeMember_Serialize | DupeMember_Deserialize;
+
+export type DupeMember_Deserialize = {
+	facts: FactsRow_Deserialize,
+	/**  Match with the group's reference (100 for the keeper itself when it is the reference). */
+	score: number,
+	inReference: boolean,
+};
+
+export type DupeMember_Serialize = {
+	facts: FactsRow_Serialize,
+	/**  Match with the group's reference (100 for the keeper itself when it is the reference). */
+	score: number,
+	inReference: boolean,
+};
+
+export type DupeResults = DupeResults_Serialize | DupeResults_Deserialize;
+
+export type DupeResults_Deserialize = {
+	scannedAt?: number | null,
+	kind?: ScanKind | null,
+	/**  Groups in total (only the first [`MAX_GROUPS`] are in `groups`). */
+	total: number,
+	groups: DupeGroupView_Deserialize[],
+};
+
+export type DupeResults_Serialize = {
+	scannedAt: number | null,
+	kind: ScanKind | null,
+	/**  Groups in total (only the first [`MAX_GROUPS`] are in `groups`). */
+	total: number,
+	groups: DupeGroupView_Serialize[],
+};
+
+export type DupeScanOptions = DupeScanOptions_Serialize | DupeScanOptions_Deserialize;
+
+export type DupeScanOptions_Deserialize = {
+	kind: ScanKind,
+	matching: MatchOptions_Deserialize,
+	/**  Fields of a `tags` scan, in order (default artist, title, remixer). */
+	tags: EditField[],
+	/**  Tracks under these folders always win and are never merged away (DD-06). */
+	referenceFolders: string[],
+	/**  Tracks under these folders are left out of the scan (DD-06). */
+	excludedFolders: string[],
+};
+
+export type DupeScanOptions_Serialize = {
+	kind: ScanKind,
+	matching: MatchOptions_Serialize,
+	/**  Fields of a `tags` scan, in order (default artist, title, remixer). */
+	tags: EditField[],
+	/**  Tracks under these folders always win and are never merged away (DD-06). */
+	referenceFolders: string[],
+	/**  Tracks under these folders are left out of the scan (DD-06). */
+	excludedFolders: string[],
 };
 
 export type EditEntry = EditEntry_Serialize | EditEntry_Deserialize;
@@ -413,6 +507,61 @@ export type ErrorCode =
 "conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
+
+/**  Per-track facts for keeper selection and the review table. */
+export type FactsRow = FactsRow_Serialize | FactsRow_Deserialize;
+
+/**  Per-track facts for keeper selection and the review table. */
+export type FactsRow_Deserialize = {
+	id: number | null,
+	path: string,
+	format?: string | null,
+	bitrate?: number | null,
+	sampleRate?: number | null,
+	durationMs?: number | null,
+	cueCount: number,
+	hasBeatgrid: boolean,
+	/**  Distinct playlists (not in "Recently deleted") holding the track. */
+	playlistCount: number,
+	playCount: number,
+	dateAdded: number | null,
+	missing: boolean,
+	title?: string | null,
+	artist?: string | null,
+	album?: string | null,
+	genre?: string | null,
+	year?: number | null,
+	comment?: string | null,
+	bpm?: number | null,
+	keyCamelot?: string | null,
+	fileSize?: number | null,
+};
+
+/**  Per-track facts for keeper selection and the review table. */
+export type FactsRow_Serialize = {
+	id: number | null,
+	path: string,
+	format: string | null,
+	bitrate: number | null,
+	sampleRate: number | null,
+	durationMs: number | null,
+	cueCount: number,
+	hasBeatgrid: boolean,
+	/**  Distinct playlists (not in "Recently deleted") holding the track. */
+	playlistCount: number,
+	playCount: number,
+	dateAdded: number | null,
+	missing: boolean,
+	title: string | null,
+	artist: string | null,
+	album: string | null,
+	genre: string | null,
+	year: number | null,
+	comment: string | null,
+	bpm: number | null,
+	keyCamelot: string | null,
+	fileSize: number | null,
+};
 
 /**  A suggested value for one field (`None` clears it). */
 export type FieldChange = FieldChange_Serialize | FieldChange_Deserialize;
@@ -644,6 +793,29 @@ export type ListSource = { kind: "library" } |
 /**  How the rules of a list or group combine. */
 export type Match = "all" | "any";
 
+/**  Worded-match options (docs/features/duplicates.md §1/§2). */
+export type MatchOptions = MatchOptions_Serialize | MatchOptions_Deserialize;
+
+/**  Worded-match options (docs/features/duplicates.md §1/§2). */
+export type MatchOptions_Deserialize = {
+	/**  Minimum score, `1..=100`. */
+	threshold: number,
+	wordWeighting: boolean,
+	matchSimilarWords: boolean,
+	/**  Pairs whose known durations differ by more than this are not matches. */
+	durationToleranceMs?: number | null,
+};
+
+/**  Worded-match options (docs/features/duplicates.md §1/§2). */
+export type MatchOptions_Serialize = {
+	/**  Minimum score, `1..=100`. */
+	threshold: number,
+	wordWeighting: boolean,
+	matchSimilarWords: boolean,
+	/**  Pairs whose known durations differ by more than this are not matches. */
+	durationToleranceMs: number | null,
+};
+
 /**  A merge suggestion: `members` (each with its track count) all become `target`. */
 export type MergeGroup = {
 	target: string,
@@ -651,6 +823,14 @@ export type MergeGroup = {
 	members: string[],
 	/**  Tracks across the whole group (target included). */
 	tracks: number,
+};
+
+/**  What a merge carries over besides playlists, tags, ratings, play history and app links. */
+export type MergeOptions = {
+	/**  Copy the cues of a duplicate onto a keeper that has none. */
+	copyCues: boolean,
+	/**  Fill the keeper's empty tag fields from its duplicates. */
+	fillEmptyFields: boolean,
 };
 
 /**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
@@ -802,6 +982,9 @@ export type SavedView = {
 	sort: SortSpec[],
 	columns: ColumnLayout,
 };
+
+/**  Which comparison a scan uses. */
+export type ScanKind = "exact" | "tags" | "filename" | "filenameFields" | "fieldsNoOrder";
 
 export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "format" | "location" | 
 /**  The file name only (no folders). */

@@ -52,6 +52,10 @@ pub enum TrackField {
     Incoming,
     /// Epoch ms (edit recipe "date added from file", TAG-10). Never null.
     DateAdded,
+    /// Epoch ms the track was archived at, null = live (LIB-16, duplicate merge).
+    DateArchived,
+    /// Summed by a duplicate merge (DD-08).
+    PlayCount,
 }
 
 impl TrackField {
@@ -82,6 +86,8 @@ impl TrackField {
             Self::Missing => "missing",
             Self::Incoming => "incoming",
             Self::DateAdded => "date_added",
+            Self::DateArchived => "date_archived",
+            Self::PlayCount => "play_count",
         }
     }
 
@@ -115,6 +121,8 @@ const ALL_FIELDS: &[TrackField] = &[
     TrackField::Missing,
     TrackField::Incoming,
     TrackField::DateAdded,
+    TrackField::DateArchived,
+    TrackField::PlayCount,
 ];
 
 /// One entry of the History panel.
@@ -223,6 +231,34 @@ fn write_tag(tx: &Transaction<'_>, track_id: i64, tag_id: i64, on: bool) -> Resu
             other => other.into(),
         })?;
     Ok(())
+}
+
+impl Batch {
+    /// Records a change the caller already wrote, for an entity outside the closed set above
+    /// (`crate::dupes` owns their replay). Values are JSON text.
+    pub(crate) fn log_raw(
+        self,
+        tx: &Transaction<'_>,
+        entity: &'static str,
+        entity_id: i64,
+        field: &str,
+        old: &Json,
+        new: &Json,
+    ) -> Result<()> {
+        tx.execute(
+            "INSERT INTO edit_log (batch_id, entity, entity_id, field, old, new)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                self.id,
+                entity,
+                entity_id,
+                field,
+                old.to_string(),
+                new.to_string()
+            ],
+        )?;
+        Ok(())
+    }
 }
 
 impl Batch {
@@ -421,6 +457,18 @@ fn replay(tx: &Transaction<'_>, batch_id: i64, dir: Direction, now_ms: i64) -> R
             write_aspect(tx, track_id, aspect, &value)?;
             continue;
         }
+        if crate::dupes::replay_merge_entity(
+            tx,
+            &entity,
+            track_id,
+            &column,
+            match dir {
+                Direction::Undo => (&new, &old),
+                Direction::Redo => (&old, &new),
+            },
+        )? {
+            continue;
+        }
         if entity == TRACK_TAG {
             let tag_id: i64 = column
                 .parse()
@@ -501,7 +549,7 @@ fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<BatchSummary> {
     })
 }
 
-fn sql_to_json(v: SqlValue) -> Json {
+pub(crate) fn sql_to_json(v: SqlValue) -> Json {
     match v {
         SqlValue::Null | SqlValue::Blob(_) => Json::Null,
         SqlValue::Integer(i) => Json::from(i),

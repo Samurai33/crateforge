@@ -650,7 +650,8 @@ impl Db {
                 crate::smart::compile_list(tx, id, &mut crate::smart::Compile::new(None))?;
             let tracks: Vec<i64> = tx
                 .prepare(&format!(
-                    "SELECT t.id FROM track t WHERE {sql} ORDER BY t.id LIMIT ?"
+                    "SELECT t.id FROM track t WHERE ({sql}) AND {live} ORDER BY t.id LIMIT ?",
+                    live = crate::query::LIVE_SQL
                 ))?
                 .query_map(
                     rusqlite::params_from_iter(params.into_iter().chain([
@@ -887,7 +888,10 @@ impl Db {
         self.read(|conn| {
             let (cond, params) = compile_rules(conn, rules, &mut crate::smart::Compile::new(id))?;
             let n: i64 = conn
-                .prepare(&format!("SELECT count(*) FROM track t WHERE {cond}"))?
+                .prepare(&format!(
+                    "SELECT count(*) FROM track t WHERE ({cond}) AND {live}",
+                    live = crate::query::LIVE_SQL
+                ))?
                 .query_row(rusqlite::params_from_iter(params), |r| r.get(0))?;
             Ok(u32::try_from(n).unwrap_or(u32::MAX))
         })

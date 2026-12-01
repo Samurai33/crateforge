@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dupes-merge"
+description = "Enables the dupes_merge command without any pre-configured scope."
+commands.allow = ["dupes_merge"]
+
+[[permission]]
+identifier = "deny-dupes-merge"
+description = "Denies the dupes_merge command without any pre-configured scope."
+commands.deny = ["dupes_merge"]

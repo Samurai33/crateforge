@@ -72,6 +72,10 @@ impl Db {
                  VALUES (?1, lower(?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
                    ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, 0, ?30)
                  ON CONFLICT(path) DO UPDATE SET
+                   hash_partial = CASE WHEN file_size IS excluded.file_size
+                       AND file_mtime IS excluded.file_mtime THEN hash_partial END,
+                   file_hash = CASE WHEN file_size IS excluded.file_size
+                       AND file_mtime IS excluded.file_mtime THEN file_hash END,
                    file_size = excluded.file_size, file_mtime = excluded.file_mtime,
                    format = excluded.format, duration_ms = excluded.duration_ms,
                    bitrate = excluded.bitrate, sample_rate = excluded.sample_rate,

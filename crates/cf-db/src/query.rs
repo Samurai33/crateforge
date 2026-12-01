@@ -104,7 +104,12 @@ impl Field {
 }
 
 /// `is:` / `has:` / `no:` values.
-pub const FLAG_NAMES: &[&str] = &["missing", "incoming", "art", "cues", "color", "analyzed"];
+pub const FLAG_NAMES: &[&str] = &[
+    "missing", "incoming", "art", "cues", "color", "analyzed", "archived",
+];
+
+/// Condition that hides archived tracks (LIB-16); added unless the search asks for them.
+pub(crate) const LIVE_SQL: &str = "t.date_archived IS NULL";
 
 /// The WHERE part of a track query.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -129,8 +134,29 @@ impl Filter {
 /// Longest query we parse (the command already caps the string; this bounds the work).
 const MAX_TERMS: usize = 16;
 
-/// Parses a search string into SQL conditions.
+/// Parses a search string into SQL conditions. Archived tracks are hidden unless the search
+/// mentions `is:archived` / `no:archived` (LIB-16).
 pub fn parse(input: &str) -> Filter {
+    let mut filter = parse_rule(input);
+    if !mentions_archived(input) {
+        filter.conditions.push(LIVE_SQL.to_owned());
+    }
+    filter
+}
+
+fn mentions_archived(input: &str) -> bool {
+    tokenize(input).iter().take(MAX_TERMS).any(|t| {
+        let text = t.text.trim_start_matches('-').to_ascii_lowercase();
+        !t.quoted
+            && ["is:archived", "has:archived", "no:archived"]
+                .iter()
+                .any(|p| text == *p)
+    })
+}
+
+/// Like [`parse`] but without the archive default: for a rule inside a smartlist, whose own
+/// result is filtered once at the top.
+pub(crate) fn parse_rule(input: &str) -> Filter {
     let mut filter = Filter::default();
     let mut free: Vec<String> = Vec::new();
     for token in tokenize(input).into_iter().take(MAX_TERMS) {
@@ -251,6 +277,7 @@ fn flag(value: &str, present: bool) -> Option<String> {
         "cues" => "EXISTS (SELECT 1 FROM cue c WHERE c.track_id = t.id)",
         "color" => "t.color IS NOT NULL",
         "analyzed" => crate::health::ANALYZED_SQL,
+        "archived" => "t.date_archived IS NOT NULL",
         _ => return None,
     };
     Some(if present {
