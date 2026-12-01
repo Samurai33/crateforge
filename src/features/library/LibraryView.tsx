@@ -19,6 +19,7 @@ import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from 
 import { Grid, type GridSort } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
+import { isModKey } from '../../lib/shortcuts';
 import { toRanges } from '../edit/shared';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
@@ -180,6 +181,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const current = listId === null ? undefined : lists.data?.find((n) => n.id === listId);
   const openListDialog = useListUi((s) => s.open);
   const listAction = useListAction();
+  const [focusRow, setFocusRow] = useState({ index: 0, nonce: 0 });
   const isPlaylist = current?.kind === 'playlist';
   // Manual order: a playlist with no sort and no search; only then rows = entries in order.
   const manualOrder = isPlaylist && sort.length === 0 && search.trim() === '';
@@ -219,6 +221,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
       const first = positions[0] ?? 0;
       const last = positions[positions.length - 1] ?? 0;
       if ((delta < 0 && first === 0) || (delta > 0 && last >= total - 1)) {
+        setStatus(t(delta < 0 ? 'lists.atTop' : 'lists.atBottom'));
         return;
       }
       const before = delta < 0 ? first - 1 : last + 2;
@@ -227,23 +230,33 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
         // The block moved as one: keep it selected at its new place.
         const start = delta < 0 ? first - 1 : first + 1;
         setSelection(new Set(positions.map((_, i) => start + i)));
-        setStatus(t(delta < 0 ? 'lists.movedUp' : 'lists.movedDown'));
+        setFocusRow((f) => ({ index: start, nonce: f.nonce + 1 }));
+        setStatus(
+          t('lists.movedTo', {
+            position: formatCount(start + 1, locale),
+            total: formatCount(total, locale),
+          }),
+        );
       }
     },
-    [listAction, listId, manualOrder, selection, setStatus, t, total],
+    [listAction, listId, manualOrder, selection, setStatus, t, total, locale],
   );
   // Delete removes from the playlist; Alt+↑/↓ moves the selection (manual order only).
   const onListKeys = (e: React.KeyboardEvent) => {
     if (!isPlaylist || e.target instanceof HTMLInputElement) {
       return;
     }
-    if (e.key === 'Delete' || (e.key === 'Backspace' && isModKeyLike(e))) {
+    if (e.key === 'Delete' || (e.key === 'Backspace' && isModKey(e))) {
       e.preventDefault();
       e.stopPropagation();
       void removeEntries();
     } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       e.stopPropagation();
+      if (!manualOrder) {
+        setStatus(t('lists.manualOrderHint'));
+        return;
+      }
       void moveEntries(e.key === 'ArrowUp' ? -1 : 1);
     }
   };
@@ -252,11 +265,28 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     (index: number, e: React.DragEvent) => {
       const rows = selection.has(index) ? [...selection] : [index];
       e.dataTransfer.setData(TRACKS_TYPE, JSON.stringify({ ranges: toRanges(rows) }));
-      e.dataTransfer.setData('text/plain', t('lists.dragTracks', { count: rows.length }));
+      e.dataTransfer.setData(
+        'text/plain',
+        t('lists.dragTracks', { count: rows.length, formatted: formatCount(rows.length, locale) }),
+      );
       e.dataTransfer.effectAllowed = 'copy';
     },
-    [selection, t],
+    [locale, selection, t],
   );
+  // Palette: the same entry actions as the header buttons and keys.
+  const setEntryActions = useListUi((s) => s.setEntryActions);
+  useEffect(() => {
+    setEntryActions(
+      isPlaylist
+        ? {
+            remove: () => void removeEntries(),
+            moveUp: () => void moveEntries(-1),
+            moveDown: () => void moveEntries(1),
+          }
+        : null,
+    );
+    return () => setEntryActions(null);
+  }, [isPlaylist, moveEntries, removeEntries, setEntryActions]);
   const headerBtn =
     'flex min-h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
 
@@ -387,6 +417,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onActiveChange={setActiveIndex}
           onActivate={onActivate}
           onRowDragStart={onRowDragStart}
+          focusRow={focusRow}
           loadingLabel={t('app.loading')}
           resetKey={`${listId ?? ''}\u0000${search}\u0000${JSON.stringify(sort)}`}
           empty={
@@ -451,9 +482,4 @@ function MissingBanner({ count }: { count: number }) {
       </Button>
     </div>
   );
-}
-
-/** Mod+Backspace also removes (the Mac habit for "delete"). */
-function isModKeyLike(e: React.KeyboardEvent): boolean {
-  return e.metaKey || e.ctrlKey;
 }

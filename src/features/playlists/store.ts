@@ -14,14 +14,25 @@ export type ListDialog =
   | { kind: 'repeats'; list: number; name: string; ids: number[]; repeats: number[] }
   | null;
 
+/** Actions on the shown playlist's selected entries, registered by the library view (palette). */
+export interface EntryActions {
+  remove: () => void;
+  moveUp: () => void;
+  moveDown: () => void;
+}
+
 interface ListUi {
   dialog: ListDialog;
+  entryActions: EntryActions | null;
+  setEntryActions: (actions: EntryActions | null) => void;
   open: (dialog: ListDialog) => void;
   close: () => void;
 }
 
 export const useListUi = create<ListUi>((set) => ({
   dialog: null,
+  entryActions: null,
+  setEntryActions: (entryActions) => set({ entryActions }),
   open: (dialog) => set({ dialog }),
   close: () => set({ dialog: null }),
 }));

@@ -78,6 +78,7 @@ export function App() {
   const setDialog = useUi((s) => s.setDialog);
   const setStatus = useUi((s) => s.setStatus);
   const setError = useUi((s) => s.setError);
+  const entryActions = useListUi((s) => s.entryActions);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
     track: undefined,
@@ -250,6 +251,17 @@ export function App() {
           });
         },
       },
+      ...(entryActions
+        ? [
+            {
+              id: 'list-remove-entries',
+              label: t('palette.actions.removeFromPlaylist'),
+              run: entryActions.remove,
+            },
+            { id: 'list-move-up', label: t('palette.actions.moveEntriesUp'), run: entryActions.moveUp },
+            { id: 'list-move-down', label: t('palette.actions.moveEntriesDown'), run: entryActions.moveDown },
+          ]
+        : []),
       {
         id: 'list-deleted',
         label: t('palette.actions.recentlyDeleted'),
@@ -341,6 +353,7 @@ export function App() {
       t,
       toggleInspector,
       setError,
+      entryActions,
     ],
   );
 

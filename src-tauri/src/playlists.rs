@@ -61,6 +61,53 @@ pub(crate) async fn list_create(
     .map(|id| id as f64)
 }
 
+/// Creates (`list = None`) or updates a smartlist's name and rules as one undoable action.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn list_save_smart(
+    state: State<'_, AppState>,
+    list: Option<f64>,
+    parent: Option<f64>,
+    name: String,
+    rules: SmartRules,
+) -> Result<f64, ApiError> {
+    let list = list.map(id).transpose()?;
+    let parent = parent.map(id).transpose()?;
+    name_ok(&name)?;
+    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+    exclusive(&state, move |db| {
+        db.save_smart(list, parent, &name, &rules, now_ms())
+    })
+    .await
+    .map(|id| id as f64)
+}
+
+/// Creates a playlist holding `track_ids` (one undoable action). Returns its id.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn list_create_with_tracks(
+    state: State<'_, AppState>,
+    parent: Option<f64>,
+    name: String,
+    track_ids: Vec<f64>,
+) -> Result<f64, ApiError> {
+    let parent = parent.map(id).transpose()?;
+    name_ok(&name)?;
+    if track_ids.len() > MAX_ENTRIES {
+        return Err(too_many());
+    }
+    let tracks = track_ids
+        .into_iter()
+        .map(track_id)
+        .collect::<Result<Vec<_>, _>>()?;
+    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+    exclusive_tracks(&state, tracks.len(), move |db| {
+        db.create_playlist_with(parent, &name, &tracks, now_ms())
+    })
+    .await
+    .map(|id| id as f64)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn list_rename(

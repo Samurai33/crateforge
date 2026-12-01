@@ -216,7 +216,10 @@
       "newFolder": "New playlist folder",
       "addToPlaylist": "Add selection to playlist…",
       "saveSearch": "Save search as smartlist",
-      "recentlyDeleted": "Recently deleted lists"
+      "recentlyDeleted": "Recently deleted lists",
+      "removeFromPlaylist": "Remove selection from playlist",
+      "moveEntriesUp": "Move selection up in playlist",
+      "moveEntriesDown": "Move selection down in playlist"
     }
   },
   "history": {
@@ -445,7 +448,6 @@
     "newSmartlistHere": "New smartlist inside",
     "newFolderHere": "New folder inside",
     "copyName": "{{name}} copy",
-    "deduped": "Repeated tracks removed from {{name}}.",
     "deleted": "{{name}} moved to Recently deleted. Undo with Ctrl/⌘+Z.",
     "actions": "Actions for {{name}}",
     "rename": "Rename",
@@ -482,12 +484,10 @@
     "newPlaylistFromSelection": "Or a new playlist named",
     "removed_one": "{{formatted}} track removed from the playlist.",
     "removed_other": "{{formatted}} tracks removed from the playlist.",
-    "dragTracks_one": "{{count}} track",
-    "dragTracks_other": "{{count}} tracks",
+    "dragTracks_one": "{{formatted}} track",
+    "dragTracks_other": "{{formatted}} tracks",
     "moveUp": "Move up",
     "moveDown": "Move down",
-    "movedUp": "Moved up.",
-    "movedDown": "Moved down.",
     "removeFromPlaylist": "Remove from playlist",
     "manualOrderHint": "Clear the sort and search to change the order by hand.",
     "collapse": "Collapse",
@@ -500,7 +500,21 @@
     "addAnyway": "Add them again",
     "skipRepeats_one": "Skip repeats (add {{formatted}})",
     "skipRepeats_other": "Skip repeats (add {{formatted}})",
-    "nothingNew": "All of these tracks are already in {{name}}."
+    "nothingNew": "All of these tracks are already in {{name}}.",
+    "dragHandle": "Drag {{name}} (Enter, then arrows)",
+    "kind": {
+      "folder": "folder",
+      "playlist": "playlist",
+      "smart": "smartlist"
+    },
+    "trackCount_one": "{{formatted}} track",
+    "trackCount_other": "{{formatted}} tracks",
+    "deduped_one": "{{formatted}} repeated track removed from {{name}}.",
+    "deduped_other": "{{formatted}} repeated tracks removed from {{name}}.",
+    "addToLoading": "Add to a playlist",
+    "atTop": "Already at the top.",
+    "atBottom": "Already at the bottom.",
+    "movedTo": "Moved to position {{position}} of {{total}}."
   },
   "smart": {
     "chipGroup_one": "({{count}} rule)",
@@ -659,6 +673,8 @@
       "key": "8A or Am",
       "query": "bpm:120-128 key:8A tag:vocal"
     },
-    "chipSearch": "Search: {{a}}"
+    "chipSearch": "Search: {{a}}",
+    "removeRuleNamed": "Remove the {{field}} rule",
+    "valuesFor": "Values for {{field}}"
   }
 }

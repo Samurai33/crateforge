@@ -48,6 +48,8 @@
     "allow-lists-tree",
     "allow-list-create",
     "allow-list-rename",
+    "allow-list-save-smart",
+    "allow-list-create-with-tracks",
     "allow-list-move",
     "allow-list-delete",
     "allow-list-restore",

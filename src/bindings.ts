@@ -118,6 +118,10 @@ export const commands = {
 	/**  Creates a folder, playlist or smartlist inside `parent` (a folder) or at the top level. */
 	listCreate: (parent: number | null, name: string, kind: ListKind, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_create", { parent, name, kind }, options),
 	listRename: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_rename", { list, name }, options),
+	/**  Creates (`list = None`) or updates a smartlist's name and rules as one undoable action. */
+	listSaveSmart: (list: number | null, parent: number | null, name: string, rules: SmartRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_save_smart", { list, parent, name, rules }, options),
+	/**  Creates a playlist holding `track_ids` (one undoable action). Returns its id. */
+	listCreateWithTracks: (parent: number | null, name: string, trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_create_with_tracks", { parent, name, trackIds }, options),
 	/**  Moves a list into `parent` (a folder; `None` = top level) at `index` among its children. */
 	listMove: (list: number | null, parent: number | null, index: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_move", { list, parent, index }, options),
 	/**  Moves a list and everything in it to "Recently deleted" (undoable; kept 30 days). */

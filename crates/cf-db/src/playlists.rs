@@ -790,6 +790,74 @@ impl Db {
         })
     }
 
+    /// Creates (`id = None`, inside `parent`) or updates a smartlist's name and rules as **one**
+    /// undoable action. Returns its id.
+    pub fn save_smart(
+        &self,
+        id: Option<i64>,
+        parent: Option<i64>,
+        name: &str,
+        rules: &SmartRules,
+        now_ms: i64,
+    ) -> Result<i64> {
+        let name = clean_name(name)?;
+        crate::smart::validate(rules)?;
+        let json = serde_json::to_string(rules)?;
+        self.write(|tx| match id {
+            None => {
+                let id = insert_list(tx, parent, &name, ListKind::Smart, Some(&json), now_ms)?;
+                // References and cycles are checked against the saved list (rolled back on error).
+                compile_rules(tx, rules, &mut crate::smart::Compile::new(Some(id)))?;
+                let batch = Batch::begin(tx, PLAYLIST_LABEL, now_ms)?;
+                batch.log_list(tx, id, Aspect::Deleted, &Json::from(now_ms), &Json::Null)?;
+                Ok(id)
+            }
+            Some(id) => {
+                live(tx, id, Some(ListKind::Smart))?;
+                compile_rules(tx, rules, &mut crate::smart::Compile::new(Some(id)))?;
+                let wanted = [
+                    (Aspect::Name, Json::String(name.clone())),
+                    (Aspect::Rules, Json::String(json.clone())),
+                ];
+                let mut changed = Vec::new();
+                for (aspect, value) in wanted {
+                    if read_aspect(tx, id, aspect)? != value {
+                        changed.push((aspect, value));
+                    }
+                }
+                if !changed.is_empty() {
+                    let batch = Batch::begin(tx, PLAYLIST_LABEL, now_ms)?;
+                    for (aspect, value) in &changed {
+                        batch.set_list(tx, id, *aspect, value)?;
+                    }
+                }
+                Ok(id)
+            }
+        })
+    }
+
+    /// Creates a playlist already holding `tracks` (e.g. "new playlist from the selection"), as one
+    /// undoable action. Returns its id.
+    pub fn create_playlist_with(
+        &self,
+        parent: Option<i64>,
+        name: &str,
+        tracks: &[i64],
+        now_ms: i64,
+    ) -> Result<i64> {
+        let name = clean_name(name)?;
+        if tracks.len() > MAX_ENTRIES {
+            return Err(DbError::Invalid("a playlist holds at most 100,000 tracks"));
+        }
+        self.write(|tx| {
+            let id = insert_list(tx, parent, &name, ListKind::Playlist, None, now_ms)?;
+            set_entries(tx, id, tracks)?;
+            let batch = Batch::begin(tx, PLAYLIST_LABEL, now_ms)?;
+            batch.log_list(tx, id, Aspect::Deleted, &Json::from(now_ms), &Json::Null)?;
+            Ok(id)
+        })
+    }
+
     /// How many tracks a rule set matches right now (editor preview; nothing saved).
     pub fn count_rules(&self, id: Option<i64>, rules: &SmartRules) -> Result<u32> {
         self.read(|conn| {
@@ -800,6 +868,29 @@ impl Db {
             Ok(u32::try_from(n).unwrap_or(u32::MAX))
         })
     }
+}
+
+/// Inserts a list at the end of `parent` after the count and parent checks; returns its id.
+fn insert_list(
+    tx: &Transaction<'_>,
+    parent: Option<i64>,
+    name: &str,
+    kind: ListKind,
+    rules: Option<&str>,
+    now_ms: i64,
+) -> Result<i64> {
+    let count: i64 = tx.query_row("SELECT count(*) FROM playlist", [], |r| r.get(0))?;
+    if count >= MAX_LISTS {
+        return Err(DbError::Invalid("too many lists"));
+    }
+    check_parent(tx, None, parent)?;
+    tx.execute(
+        "INSERT INTO playlist (parent_id, name, kind, sort_index, smart_rules, created_at, updated_at)
+         VALUES (?1, ?2, ?3, (SELECT coalesce(max(sort_index), -1) + 1 FROM playlist
+                              WHERE parent_id IS ?1), ?4, ?5, ?5)",
+        params![parent, name, kind.sql(), rules, now_ms],
+    )?;
+    Ok(tx.last_insert_rowid())
 }
 
 /// One change as its own undoable action; no history entry when nothing changes.

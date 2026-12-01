@@ -200,20 +200,8 @@ export function SmartEditor({
   const save = async () => {
     const trimmed = name.trim();
     const saved = await action(
-      async () => {
-        if (id === null) {
-          const created = await commands.listCreate(parent, trimmed, 'smart');
-          if (created !== null) {
-            await commands.listSetRules(created, rules);
-          }
-          return created;
-        }
-        if (trimmed !== initialName) {
-          await commands.listRename(id, trimmed);
-        }
-        await commands.listSetRules(id, rules);
-        return id;
-      },
+      // One command = one undo step (create/rename + rules together).
+      () => commands.listSaveSmart(id, parent, trimmed, rules),
       t('smart.saved', { name: trimmed }),
     );
     if (typeof saved === 'number') {
@@ -235,7 +223,7 @@ export function SmartEditor({
           <Heading slot="title" className="font-semibold text-base">
             {t(id === null ? 'smart.newTitle' : 'smart.editTitle')}
           </Heading>
-          <TextField value={name} onChange={setName} className="flex flex-col gap-1">
+          <TextField autoFocus value={name} onChange={setName} className="flex flex-col gap-1">
             <Label className="font-semibold">{t('lists.name')}</Label>
             <Input className={input} />
           </TextField>
@@ -295,16 +283,14 @@ export function SmartEditor({
               </>
             )}
           </fieldset>
+          {/* Polite: an incomplete rule right after "Add rule" is normal, not an alarm. */}
           <div role="status" className="min-h-5">
-            {problem === null && count !== null && (
-              <p>{t('smart.matches', { count, formatted: formatCount(count, locale) })}</p>
+            {problem !== null ? (
+              <p className="text-danger">{problem}</p>
+            ) : (
+              count !== null && <p>{t('smart.matches', { count, formatted: formatCount(count, locale) })}</p>
             )}
           </div>
-          {problem && (
-            <p role="alert" className="text-danger">
-              {problem}
-            </p>
-          )}
           <div className="flex justify-end gap-2">
             <Button slot="close" className={btn}>
               {t('common.cancel')}
@@ -484,6 +470,7 @@ function RuleRow({
   } else if (n === 'many') {
     value = (
       <MultiPick
+        label={t('smart.valuesFor', { field: t(`smart.fields.${rule.field}`) })}
         options={info?.kind === 'tag' ? ctx.tags : ctx.lists}
         selected={values}
         onChange={(v) => onChange({ ...rule, values: v })}
@@ -545,7 +532,11 @@ function RuleRow({
       />
       {value}
       <span className="flex-1" />
-      <Button aria-label={t('smart.removeRule')} onPress={onRemove} className={iconBtn}>
+      <Button
+        aria-label={t('smart.removeRuleNamed', { field: t(`smart.fields.${rule.field}`) })}
+        onPress={onRemove}
+        className={iconBtn}
+      >
         <X aria-hidden="true" size={14} />
       </Button>
     </div>
@@ -554,10 +545,12 @@ function RuleRow({
 
 /** Pick several tags or lists from a popover of checkboxes. */
 function MultiPick({
+  label,
   options,
   selected,
   onChange,
 }: {
+  label: string;
   options: { id: string; label: string }[];
   selected: string[];
   onChange: (v: string[]) => void;
@@ -566,7 +559,10 @@ function MultiPick({
   const labels = options.filter((o) => selected.includes(o.id)).map((o) => o.label);
   return (
     <DialogTrigger>
-      <Button className="flex min-h-8 max-w-72 items-center gap-1 rounded-md border border-border-strong bg-bg px-2 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus">
+      <Button
+        aria-label={`${label}: ${labels.length > 0 ? labels.join(', ') : t('smart.choose')}`}
+        className="flex min-h-8 max-w-72 items-center gap-1 rounded-md border border-border-strong bg-bg px-2 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      >
         <span className="truncate">{labels.length > 0 ? labels.join(', ') : t('smart.choose')}</span>
         <ChevronDown aria-hidden="true" size={14} className="shrink-0" />
       </Button>

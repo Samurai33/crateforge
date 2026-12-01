@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronRight,
   Folder,
+  GripVertical,
   ListMusic,
   MoreHorizontal,
   Plus,
@@ -13,6 +14,7 @@ import {
 import { type ReactElement, useMemo, useState } from 'react';
 import {
   Button,
+  DropIndicator,
   Input,
   type Key,
   Menu,
@@ -69,7 +71,7 @@ function KindIcon({ kind }: { kind: ListKind }) {
  * menu alternative ("Move to…", "Add to playlist…").
  */
 export function PlaylistTree({ header }: { header: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const lists = useLists();
   const tags = useQuery({ queryKey: ['tags'], queryFn: () => commands.tagsList() });
   const listId = useUi((s) => s.listId);
@@ -102,7 +104,27 @@ export function PlaylistTree({ header }: { header: string }) {
 
   const siblingsOf = (parent: number | null) => flat.filter((n) => n.parent === parent && n.id !== null);
 
+  /** Accessible name of a row: name, kind, size, repeats (the icons are hidden). */
+  const rowLabel = (node: TreeNode) =>
+    [
+      node.name,
+      t(`lists.kind.${node.kind}`),
+      node.tracks === null
+        ? null
+        : t('lists.trackCount', {
+            count: node.tracks,
+            formatted: formatCount(node.tracks, i18n.resolvedLanguage ?? 'en'),
+          }),
+      node.duplicates ? t('lists.hasDuplicates') : null,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
   const { dragAndDropHooks } = useDragAndDrop({
+    // Visible line between rows for "before/after" drops (drops "on" a row outline it).
+    renderDropIndicator: (target) => (
+      <DropIndicator target={target} className="h-0.5 rounded data-[drop-target]:bg-accent" />
+    ),
     getItems: (keys) =>
       [...keys].map((key) => ({ [LIST_TYPE]: String(key), 'text/plain': byId.get(Number(key))?.name ?? '' })),
     acceptedDragTypes: [LIST_TYPE, TRACKS_TYPE],
@@ -177,7 +199,8 @@ export function PlaylistTree({ header }: { header: string }) {
       key={node.id}
       id={node.id}
       textValue={node.name}
-      className="cursor-default rounded-md outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised data-[selected]:bg-selection data-[selected]:text-selection-fg data-[drop-target]:outline-2 data-[drop-target]:outline-accent"
+      aria-label={rowLabel(node)}
+      className="group cursor-default rounded-md outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised data-[selected]:bg-selection data-[selected]:text-selection-fg data-[drop-target]:outline-2 data-[drop-target]:outline-accent"
     >
       <TreeItemContent>
         {({ isExpanded, hasChildItems, level }) => (
@@ -220,6 +243,7 @@ export function PlaylistTree({ header }: { header: string }) {
         </p>
       ) : (
         <Tree
+          id="playlist-tree"
           aria-label={t('nav.playlists')}
           selectionMode="single"
           selectedKeys={listId === null ? [] : [listId]}
@@ -299,22 +323,29 @@ function ListRow({
         ) : (
           <span className="w-6 shrink-0" />
         )}
+        <Button slot="drag" aria-label={t('lists.dragHandle', { name: node.name })} className={iconBtn}>
+          <GripVertical aria-hidden="true" size={12} />
+        </Button>
         <KindIcon kind={node.kind} />
         <span className="min-w-0 flex-1 truncate">{node.name}</span>
         {node.duplicates && (
-          <span className="flex shrink-0 items-center text-fg-muted">
+          <span className="flex shrink-0 items-center text-fg-muted group-data-[selected]:text-selection-fg">
             <AlertTriangle aria-hidden="true" size={13} />
             <span className="sr-only">{t('lists.hasDuplicates')}</span>
           </span>
         )}
         {node.tracks !== null && (
-          <span className="shrink-0 text-fg-muted text-xs tabular-nums">
+          <span className="shrink-0 text-fg-muted text-xs tabular-nums group-data-[selected]:text-selection-fg">
             {formatCount(node.tracks, i18n.resolvedLanguage ?? 'en')}
           </span>
         )}
         <ListMenu node={node} />
       </div>
-      {chips.length > 0 && <span className="truncate pl-14 text-fg-muted text-xs">{chips.join(' · ')}</span>}
+      {chips.length > 0 && (
+        <span className="truncate pl-20 text-fg-muted text-xs group-data-[selected]:text-selection-fg">
+          {chips.join(' · ')}
+        </span>
+      )}
     </div>
   );
 }
@@ -392,6 +423,14 @@ function ListMenu({ node }: { node: TreeNode }) {
   const { t } = useTranslation();
   const open = useListUi((s) => s.open);
   const action = useListAction();
+  const { i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const setStatus = useUi((s) => s.setStatus);
+  // Place among its siblings: the keyboard path for reordering (2.5.7).
+  const all = useLists().data ?? [];
+  const sibs = all.filter((n) => n.parent === node.parent);
+  const index = sibs.findIndex((n) => n.id === node.id);
+  const siblings = sibs.length;
   const run = async (key: Key) => {
     switch (String(key)) {
       case 'newPlaylist':
@@ -435,15 +474,35 @@ function ListMenu({ node }: { node: TreeNode }) {
           asPlaylist: true,
         });
         break;
-      case 'dedupe':
-        void action(() => commands.listDedupe(node.id), t('lists.deduped', { name: node.name }));
+      case 'dedupe': {
+        const removed = await action(() => commands.listDedupe(node.id));
+        if (removed !== undefined) {
+          setStatus(
+            t('lists.deduped', { name: node.name, count: removed, formatted: formatCount(removed, locale) }),
+          );
+        }
         break;
+      }
+      case 'moveUp':
+      case 'moveDown': {
+        const to = index + (String(key) === 'moveUp' ? -1 : 1);
+        void action(() => commands.listMove(node.id, node.parent, to), t('lists.moved', { name: node.name }));
+        break;
+      }
       case 'move':
         open({ kind: 'move', id: node.id, name: node.name });
         break;
-      case 'delete':
-        void action(() => commands.listDelete(node.id), t('lists.deleted', { name: node.name }));
+      case 'delete': {
+        const done = await action(
+          () => commands.listDelete(node.id),
+          t('lists.deleted', { name: node.name }),
+        );
+        if (done !== undefined) {
+          // The row (and the button that had focus) is gone: focus the tree instead of <body>.
+          setTimeout(() => document.querySelector<HTMLElement>('#playlist-tree [role="row"]')?.focus(), 50);
+        }
         break;
+      }
       default:
     }
   };
@@ -490,6 +549,12 @@ function ListMenu({ node }: { node: TreeNode }) {
               {t('lists.removeDuplicates')}
             </MenuItem>
           )}
+          <MenuItem id="moveUp" isDisabled={index <= 0} className={menuItem}>
+            {t('lists.moveUp')}
+          </MenuItem>
+          <MenuItem id="moveDown" isDisabled={index >= siblings - 1} className={menuItem}>
+            {t('lists.moveDown')}
+          </MenuItem>
           <MenuItem id="move" className={menuItem}>
             {t('lists.moveTo')}
           </MenuItem>

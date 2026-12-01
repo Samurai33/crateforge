@@ -120,6 +120,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             playlists::lists_tree,
             playlists::list_create,
             playlists::list_rename,
+            playlists::list_save_smart,
+            playlists::list_create_with_tracks,
             playlists::list_move,
             playlists::list_delete,
             playlists::list_restore,

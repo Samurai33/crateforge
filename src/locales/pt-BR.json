@@ -216,7 +216,10 @@
       "newFolder": "Nova pasta de playlists",
       "addToPlaylist": "Adicionar seleção à playlist…",
       "saveSearch": "Salvar busca como smartlist",
-      "recentlyDeleted": "Listas excluídas recentemente"
+      "recentlyDeleted": "Listas excluídas recentemente",
+      "removeFromPlaylist": "Remover seleção da playlist",
+      "moveEntriesUp": "Subir seleção na playlist",
+      "moveEntriesDown": "Descer seleção na playlist"
     }
   },
   "history": {
@@ -445,7 +448,6 @@
     "newSmartlistHere": "Nova smartlist dentro",
     "newFolderHere": "Nova pasta dentro",
     "copyName": "{{name}} cópia",
-    "deduped": "Faixas repetidas removidas de {{name}}.",
     "deleted": "{{name}} foi para Excluídas recentemente. Desfaça com Ctrl/⌘+Z.",
     "actions": "Ações de {{name}}",
     "rename": "Renomear",
@@ -482,12 +484,10 @@
     "newPlaylistFromSelection": "Ou uma nova playlist chamada",
     "removed_one": "{{formatted}} faixa removida da playlist.",
     "removed_other": "{{formatted}} faixas removidas da playlist.",
-    "dragTracks_one": "{{count}} faixa",
-    "dragTracks_other": "{{count}} faixas",
+    "dragTracks_one": "{{formatted}} faixa",
+    "dragTracks_other": "{{formatted}} faixas",
     "moveUp": "Subir",
     "moveDown": "Descer",
-    "movedUp": "Movidas para cima.",
-    "movedDown": "Movidas para baixo.",
     "removeFromPlaylist": "Remover da playlist",
     "manualOrderHint": "Tire a ordenação e a busca para mudar a ordem manualmente.",
     "collapse": "Recolher",
@@ -500,7 +500,21 @@
     "addAnyway": "Adicionar de novo",
     "skipRepeats_one": "Pular repetidas (adicionar {{formatted}})",
     "skipRepeats_other": "Pular repetidas (adicionar {{formatted}})",
-    "nothingNew": "Todas estas faixas já estão em {{name}}."
+    "nothingNew": "Todas estas faixas já estão em {{name}}.",
+    "dragHandle": "Arrastar {{name}} (Enter, depois setas)",
+    "kind": {
+      "folder": "pasta",
+      "playlist": "playlist",
+      "smart": "smartlist"
+    },
+    "trackCount_one": "{{formatted}} faixa",
+    "trackCount_other": "{{formatted}} faixas",
+    "deduped_one": "{{formatted}} faixa repetida removida de {{name}}.",
+    "deduped_other": "{{formatted}} faixas repetidas removidas de {{name}}.",
+    "addToLoading": "Adicionar a uma playlist",
+    "atTop": "Já está no topo.",
+    "atBottom": "Já está no fim.",
+    "movedTo": "Movidas para a posição {{position}} de {{total}}."
   },
   "smart": {
     "chipGroup_one": "({{count}} regra)",
@@ -659,6 +673,8 @@
       "key": "8A ou Am",
       "query": "bpm:120-128 key:8A tag:vocal"
     },
-    "chipSearch": "Busca: {{a}}"
+    "chipSearch": "Busca: {{a}}",
+    "removeRuleNamed": "Remover a regra de {{field}}",
+    "valuesFor": "Valores de {{field}}"
   }
 }

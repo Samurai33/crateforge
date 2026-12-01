@@ -47,6 +47,8 @@ const COMMANDS: &[&str] = &[
     "lists_tree",
     "list_create",
     "list_rename",
+    "list_save_smart",
+    "list_create_with_tracks",
     "list_move",
     "list_delete",
     "list_restore",

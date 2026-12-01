@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Folder, ListMusic, RotateCcw, Zap } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -223,7 +223,6 @@ function MoveDialog({ id, name }: { id: number; name: string }) {
     <Shell title={t('lists.moveTitle', { name })}>
       <ListBox
         aria-label={t('lists.moveTo')}
-        selectionMode="single"
         onAction={(key) => move(key === 'top' ? null : Number(key))}
         className="flex max-h-72 flex-col gap-0.5 overflow-auto rounded-md border border-border p-1 outline-none"
       >
@@ -255,6 +254,7 @@ function MoveDialog({ id, name }: { id: number; name: string }) {
 /** "Recently deleted": restore, or empty it for good (asks first). */
 function DeletedDialog() {
   const { t, i18n } = useTranslation();
+  const closeRef = useRef<HTMLButtonElement>(null);
   const locale = i18n.resolvedLanguage ?? 'en';
   const deleted = useQuery({ queryKey: ['listsDeleted'], queryFn: () => commands.listsDeleted() });
   const action = useListAction();
@@ -291,7 +291,10 @@ function DeletedDialog() {
               <Button
                 aria-label={t('lists.restoreLabel', { name: d.name })}
                 onPress={() =>
-                  void action(() => commands.listRestore(d.id ?? 0), t('lists.restored', { name: d.name }))
+                  void action(
+                    () => commands.listRestore(d.id ?? 0),
+                    t('lists.restored', { name: d.name }),
+                  ).then(() => closeRef.current?.focus())
                 }
                 className={btn}
               >
@@ -304,7 +307,7 @@ function DeletedDialog() {
       )}
       <div className="flex justify-between gap-2">
         {items.length > 0 ? <EmptyDeleted count={items.length} /> : <span />}
-        <Button slot="close" className={btn}>
+        <Button ref={closeRef} slot="close" className={btn}>
           {t('common.close')}
         </Button>
       </div>
@@ -364,7 +367,6 @@ function AddToDialog() {
   const lists = useLists();
   const action = useListAction();
   const close = useListUi((s) => s.close);
-  const create = useCreateList();
   const [ids, setIds] = useState<number[] | null>(null);
   const [filter, setFilter] = useState('');
   const [newName, setNewName] = useState('');
@@ -389,7 +391,13 @@ function AddToDialog() {
     void addToList(playlist, name, ids).then((added) => added && close());
   };
   return (
-    <Shell title={t('lists.addToTitle', { count, formatted: formatCount(count, locale) })}>
+    <Shell
+      title={
+        ids === null
+          ? t('lists.addToLoading')
+          : t('lists.addToTitle', { count, formatted: formatCount(count, locale) })
+      }
+    >
       {ids !== null && ids.length === 0 ? (
         <p role="alert" className="text-danger">
           {t('edit.noSelection')}
@@ -427,10 +435,14 @@ function AddToDialog() {
                 return;
               }
               void (async () => {
-                const id = await create('playlist', name, null);
-                if (id !== undefined) {
-                  await action(() => commands.listAddTracks(id, ids, null), t('lists.added', { name }));
+                // One command = one undo step (create + add).
+                const id = await action(
+                  () => commands.listCreateWithTracks(null, name, ids),
+                  t('lists.created', { name }),
+                );
+                if (typeof id === 'number') {
                   close();
+                  useUi.getState().setList(id);
                 }
               })();
             }}
