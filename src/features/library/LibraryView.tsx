@@ -6,6 +6,7 @@ import { useUi } from '../../app/store';
 import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { usePlayerActions } from '../player/api';
 import { useImportFolder } from './useImport';
 import { useTrackWindow } from './useTrackWindow';
 
@@ -25,7 +26,8 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const data = useTrackWindow(search, sort);
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
-  const { refresh } = data;
+  const { refresh, getRow } = data;
+  const player = usePlayerActions();
 
   useEffect(() => {
     if (refreshToken > 0) {
@@ -132,6 +134,17 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     setActiveIndex(index);
   }, []);
 
+  // Enter / double-click plays the row (UX.md §2: Enter opens/plays).
+  const onActivate = useCallback(
+    (index: number) => {
+      const row = getRow(index);
+      if (row) {
+        player.play(row);
+      }
+    },
+    [getRow, player],
+  );
+
   const total = data.total ?? 0;
   const gridSort = sort ? { columnId: sort.column, descending: sort.descending } : undefined;
 
@@ -170,6 +183,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           selection={selection}
           onSelectionChange={onSelectionChange}
           onActiveChange={setActiveIndex}
+          onActivate={onActivate}
           loadingLabel={t('app.loading')}
           resetKey={`${search}\u0000${sort?.column ?? ''}\u0000${String(sort?.descending ?? '')}`}
           empty={

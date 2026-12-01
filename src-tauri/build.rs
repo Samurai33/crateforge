@@ -11,6 +11,11 @@ const COMMANDS: &[&str] = &[
     "history_list",
     "history_undo",
     "history_redo",
+    "player_load",
+    "player_toggle",
+    "player_seek",
+    "player_stop",
+    "player_set_volume",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

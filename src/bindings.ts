@@ -27,11 +27,25 @@ export const commands = {
 	historyUndo: (options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary | null>("history_undo", undefined, options),
 	/**  Re-applies the most recently undone action. `None` when there is nothing to redo. */
 	historyRedo: (options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary | null>("history_redo", undefined, options),
+	/**
+	 *  Loads a track into the preview player (LIB-05) and optionally starts it. State changes arrive
+	 *  as `playerChanged` events.
+	 */
+	playerLoad: (track: number | null, autoplay: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_load", { track, autoplay }, options),
+	/**  Play ↔ pause (restarts a track that ended). */
+	playerToggle: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_toggle", undefined, options),
+	/**  Jumps to `position_ms` (clamped to the track). */
+	playerSeek: (positionMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_seek", { positionMs }, options),
+	/**  Unloads the current track. */
+	playerStop: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_stop", undefined, options),
+	/**  Output volume, 0.0 ..= 1.0. */
+	playerSetVolume: (volume: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_set_volume", { volume }, options),
 };
 
 /** Events */
 export const events = {
 	jobUpdated: makeEvent<JobUpdated_Serialize, JobUpdated_Deserialize>("job-updated"),
+	playerChanged: makeEvent<PlayerChanged_Serialize, PlayerChanged_Deserialize>("player-changed"),
 };
 
 /* Types */
@@ -140,6 +154,44 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
+
+export type PlaybackState = "idle" | "playing" | "paused" | "ended" | "error";
+
+/**  Player state changed, or a 30 Hz position update while playing (LIB-05). */
+export type PlayerChanged = PlayerChanged_Serialize | PlayerChanged_Deserialize;
+
+/**  Player state changed, or a 30 Hz position update while playing (LIB-05). */
+export type PlayerChanged_Deserialize = PlayerStatus_Deserialize;
+
+/**  Player state changed, or a 30 Hz position update while playing (LIB-05). */
+export type PlayerChanged_Serialize = PlayerStatus_Serialize;
+
+/**  What the UI shows. Sent on every change and at 30 Hz while playing. */
+export type PlayerStatus = PlayerStatus_Serialize | PlayerStatus_Deserialize;
+
+/**  What the UI shows. Sent on every change and at 30 Hz while playing. */
+export type PlayerStatus_Deserialize = {
+	trackId?: number | null,
+	state: PlaybackState,
+	positionMs: number | null,
+	durationMs: number | null,
+	/**  0.0 ..= 1.0 */
+	volume: number | null,
+	/**  i18n key when `state == error`. */
+	error?: string | null,
+};
+
+/**  What the UI shows. Sent on every change and at 30 Hz while playing. */
+export type PlayerStatus_Serialize = {
+	trackId: number | null,
+	state: PlaybackState,
+	positionMs: number | null,
+	durationMs: number | null,
+	/**  0.0 ..= 1.0 */
+	volume: number | null,
+	/**  i18n key when `state == error`. */
+	error: string | null,
+};
 
 export type SortSpec = {
 	column: TrackColumn,

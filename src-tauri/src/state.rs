@@ -9,7 +9,7 @@ use cf_scan::PathPolicy;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event as _;
 
-use crate::events::JobUpdated;
+use crate::events::{JobUpdated, PlayerChanged};
 
 /// Backups kept by the automatic pre-write snapshot (E11 replaces this with the full policy).
 const KEEP_BACKUPS: usize = 20;
@@ -19,7 +19,8 @@ pub(crate) struct AppState {
     pub(crate) db: Arc<Db>,
     pub(crate) jobs: JobManager,
     /// Folders the user approved for the library (`fs_guard` roots), persisted in `setting`.
-    pub(crate) roots: std::sync::Mutex<PathPolicy>,
+    pub(crate) roots: Arc<std::sync::Mutex<PathPolicy>>,
+    pub(crate) player: cf_audio::player::Player,
 }
 
 const ROOTS_KEY: &str = "library_roots";
@@ -48,10 +49,64 @@ impl AppState {
                 policy,
             })),
         );
-        let roots = std::sync::Mutex::new(load_roots(&db));
-        Ok(Self { db, jobs, roots })
+        let roots = Arc::new(std::sync::Mutex::new(load_roots(&db)));
+        let player = cf_audio::player::Player::spawn(Arc::new(Emitter(app.clone())))
+            .context("starting the audio player")?;
+        Ok(Self {
+            db,
+            jobs,
+            roots,
+            player,
+        })
     }
 
+    /// A `'static` handle for opening track files off the IPC thread.
+    pub(crate) fn files(&self) -> TrackFiles {
+        TrackFiles {
+            db: Arc::clone(&self.db),
+            roots: Arc::clone(&self.roots),
+        }
+    }
+}
+
+/// Opens library files through `fs_guard`; cheap to clone into blocking tasks.
+#[derive(Debug, Clone)]
+pub(crate) struct TrackFiles {
+    db: Arc<Db>,
+    roots: Arc<std::sync::Mutex<PathPolicy>>,
+}
+
+impl TrackFiles {
+    /// Opens a library track's file for reading, through `fs_guard` (SECURITY.md §2).
+    pub(crate) fn open(
+        &self,
+        id: i64,
+    ) -> Result<(std::fs::File, cf_db::library::TrackFile), cf_core::ApiError> {
+        use cf_core::{ApiError, ErrorCode};
+        let track = self
+            .db
+            .track_file(id)
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "Track not found."))?;
+        let guarded = self
+            .roots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .check(&track.path)
+            .map_err(|e| {
+                // Gone (unplugged drive, moved file) or no longer inside an approved folder.
+                tracing::info!(error = %e, "track file not available");
+                ApiError::new(ErrorCode::NotFound, "The file is missing.")
+            })?;
+        let file = std::fs::File::open(guarded.as_path()).map_err(|e| {
+            tracing::info!(error = %e, "track file could not be opened");
+            ApiError::new(ErrorCode::NotFound, "The file is missing.")
+        })?;
+        Ok((file, track))
+    }
+}
+
+impl AppState {
     /// Approves `folder` as a library root and persists the list.
     pub(crate) fn approve_root(&self, folder: &std::path::Path) -> anyhow::Result<()> {
         let mut roots = self
@@ -109,6 +164,14 @@ impl cf_jobs::JobEvents for Emitter {
     fn updated(&self, job: &JobInfo) {
         if let Err(e) = JobUpdated(job.clone()).emit(&self.0) {
             tracing::warn!(error = %e, "failed to emit job update");
+        }
+    }
+}
+
+impl cf_audio::player::PlayerEvents for Emitter {
+    fn changed(&self, status: &cf_audio::player::PlayerStatus) {
+        if let Err(e) = PlayerChanged(status.clone()).emit(&self.0) {
+            tracing::warn!(error = %e, "failed to emit player update");
         }
     }
 }

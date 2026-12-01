@@ -49,8 +49,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::history_list,
             commands::history_undo,
             commands::history_redo,
+            commands::player_load,
+            commands::player_toggle,
+            commands::player_seek,
+            commands::player_stop,
+            commands::player_set_volume,
         ])
-        .events(collect_events![events::JobUpdated])
+        .events(collect_events![events::JobUpdated, events::PlayerChanged])
         // The error contract every fallible command uses (ARCHITECTURE.md §3).
         .typ::<cf_core::ApiError>()
 }

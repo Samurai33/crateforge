@@ -11,9 +11,10 @@ import {
 } from '../bindings';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
+import { usePlayerActions, usePlayerEvents } from '../features/player/api';
+import { PlayerBar } from '../features/player/components/PlayerBar';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
-import { PlayerBar } from '../features/shell/PlayerBar';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
 import { toApiError } from '../lib/api';
@@ -60,6 +61,8 @@ export function App() {
   const [refreshToken, setRefreshToken] = useState(0);
   const queryClient = useQueryClient();
   const importFolder = useImportFolder();
+  const player = usePlayerActions();
+  usePlayerEvents();
 
   // Job tray: initial list + live updates.
   useEffect(() => {
@@ -106,8 +109,13 @@ export function App() {
       'mod+i': toggleInspector,
       'mod+z': () => void runHistory('undo'),
       'mod+shift+z': () => void runHistory('redo'),
+      space: player.toggle,
+      arrowleft: () => player.seekBars(-1),
+      arrowright: () => player.seekBars(1),
+      'shift+arrowleft': () => player.seekBig(-1),
+      'shift+arrowright': () => player.seekBig(1),
     }),
-    [runHistory, setPaletteOpen, toggleInspector],
+    [player, runHistory, setPaletteOpen, toggleInspector],
   );
   useShortcuts(shortcuts);
 
@@ -127,6 +135,19 @@ export function App() {
         label: t('palette.actions.redo'),
         shortcut: 'mod+shift+z',
         run: () => void runHistory('redo'),
+      },
+      { id: 'play-pause', label: t('palette.actions.playPause'), shortcut: 'space', run: player.toggle },
+      {
+        id: 'seek-back',
+        label: t('palette.actions.seekBack'),
+        shortcut: 'shift+arrowleft',
+        run: () => player.seekBig(-1),
+      },
+      {
+        id: 'seek-forward',
+        label: t('palette.actions.seekForward'),
+        shortcut: 'shift+arrowright',
+        run: () => player.seekBig(1),
       },
       { id: 'theme-system', label: t('palette.actions.themeSystem'), run: () => setTheme('system') },
       { id: 'theme-dark', label: t('palette.actions.themeDark'), run: () => setTheme('dark') },
@@ -151,7 +172,7 @@ export function App() {
         run: () => void i18n.changeLanguage(l.code),
       })),
     ],
-    [i18n, importFolder, runHistory, setSort, setTheme, sort, t, toggleInspector],
+    [i18n, importFolder, player, runHistory, setSort, setTheme, sort, t, toggleInspector],
   );
 
   const onSelectTrack = useCallback(

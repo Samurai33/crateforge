@@ -81,7 +81,19 @@
   "player": {
     "label": "Player",
     "play": "Play",
-    "idle": "Nothing playing. Playback arrives in the next update."
+    "pause": "Pause",
+    "idle": "Nothing playing. Press Enter on a track to play it.",
+    "position": "Playback position",
+    "volume": "Volume",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "errors": {
+      "missing": "This track's file is missing. Find it with Relocate.",
+      "unsupported": "This file can't be played: the format is not supported or the file is damaged.",
+      "decode": "Playback stopped: part of the file is damaged.",
+      "device": "The audio output stopped working. Play the track again to reconnect.",
+      "noDevice": "No audio output found. Check your speakers or headphones."
+    }
   },
   "jobs": {
     "title": "Background tasks",
@@ -118,7 +130,10 @@
       "language": "Language: {{language}}",
       "sortBy": "Sort by {{column}}",
       "reverseSort": "Reverse sort order",
-      "import": "Import a music folder"
+      "import": "Import a music folder",
+      "playPause": "Play or pause",
+      "seekBack": "Skip back 10 seconds",
+      "seekForward": "Skip forward 10 seconds"
     }
   },
   "history": {

@@ -1,0 +1,26 @@
+import { create } from 'zustand';
+import type { PlayerStatus_Serialize as PlayerStatus } from '../../bindings';
+
+/** What the player bar shows about the loaded track (taken from the grid row when loading). */
+export interface NowPlaying {
+  id: number;
+  title: string | null;
+  artist: string | null;
+  bpm: number | null;
+}
+
+interface PlayerUiState {
+  /** Last status pushed by the Rust engine (`playerChanged`), `null` until the first event. */
+  status: PlayerStatus | null;
+  nowPlaying: NowPlaying | null;
+  setStatus: (status: PlayerStatus) => void;
+  setNowPlaying: (track: NowPlaying | null) => void;
+}
+
+/** Player UI state (LIB-05). The engine is the source of truth; this mirrors its events. */
+export const usePlayer = create<PlayerUiState>()((set) => ({
+  status: null,
+  nowPlaying: null,
+  setStatus: (status) => set({ status }),
+  setNowPlaying: (nowPlaying) => set({ nowPlaying }),
+}));

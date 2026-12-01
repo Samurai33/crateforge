@@ -99,7 +99,32 @@ pub struct TrackPage {
     pub rows: Vec<TrackRow>,
 }
 
+/// What opening a track's file needs (player, waveform, art).
+#[derive(Debug, Clone)]
+pub struct TrackFile {
+    /// Stored library path (NFC, forward slashes).
+    pub path: String,
+    pub format: Option<String>,
+    pub duration_ms: Option<i64>,
+}
+
 impl Db {
+    /// `None` when the track doesn't exist.
+    pub fn track_file(&self, id: i64) -> Result<Option<TrackFile>> {
+        self.read(|conn| {
+            let mut stmt =
+                conn.prepare_cached("SELECT path, format, duration_ms FROM track WHERE id = ?1")?;
+            let mut rows = stmt.query_map([id], |r| {
+                Ok(TrackFile {
+                    path: r.get(0)?,
+                    format: r.get(1)?,
+                    duration_ms: r.get(2)?,
+                })
+            })?;
+            Ok(rows.next().transpose()?)
+        })
+    }
+
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
         let fts = q.search.as_deref().and_then(fts_query);
         self.read(|conn| {

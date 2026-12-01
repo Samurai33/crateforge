@@ -9,19 +9,53 @@ export function isModKey(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
 }
 
 /** Canonical shortcut ids, e.g. `mod+k`, `mod+shift+z`. Displayed via `formatShortcut`. */
-export type ShortcutId = 'mod+k' | 'mod+f' | 'mod+i' | 'mod+z' | 'mod+shift+z';
+export type ShortcutId =
+  | 'mod+k'
+  | 'mod+f'
+  | 'mod+i'
+  | 'mod+z'
+  | 'mod+shift+z'
+  | 'space'
+  | 'arrowleft'
+  | 'arrowright'
+  | 'shift+arrowleft'
+  | 'shift+arrowright';
+
+/**
+ * Shortcuts without the primary modifier (player transport, LIB-05). They yield to whatever has
+ * focus when that control uses the key itself: text fields, buttons, sliders, menus, dialogs.
+ */
+const PLAIN = new Set<ShortcutId>([
+  'space',
+  'arrowleft',
+  'arrowright',
+  'shift+arrowleft',
+  'shift+arrowright',
+]);
+const OWNS_PLAIN_KEYS =
+  'input, textarea, select, button, a[href], [contenteditable="true"], [role="slider"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"]';
+
+const KEY_LABEL: Record<string, [mac: string, other: string]> = {
+  mod: ['⌘', 'Ctrl'],
+  shift: ['⇧', 'Shift'],
+  space: ['Space', 'Space'],
+  arrowleft: ['←', '←'],
+  arrowright: ['→', '→'],
+};
+const ARIA_KEY: Record<string, string> = {
+  mod: IS_MAC ? 'Meta' : 'Control',
+  shift: 'Shift',
+  space: 'Space',
+  arrowleft: 'ArrowLeft',
+  arrowright: 'ArrowRight',
+};
 
 export function formatShortcut(id: ShortcutId): string {
   return id
     .split('+')
     .map((part) => {
-      if (part === 'mod') {
-        return IS_MAC ? '⌘' : 'Ctrl';
-      }
-      if (part === 'shift') {
-        return IS_MAC ? '⇧' : 'Shift';
-      }
-      return part.toUpperCase();
+      const label = KEY_LABEL[part];
+      return label ? label[IS_MAC ? 0 : 1] : part.toUpperCase();
     })
     .join(IS_MAC ? '' : '+');
 }
@@ -30,37 +64,43 @@ export function formatShortcut(id: ShortcutId): string {
 export function ariaShortcut(id: ShortcutId): string {
   return id
     .split('+')
-    .map((part) =>
-      part === 'mod' ? (IS_MAC ? 'Meta' : 'Control') : part === 'shift' ? 'Shift' : part.toUpperCase(),
-    )
+    .map((part) => ARIA_KEY[part] ?? part.toUpperCase())
     .join('+');
 }
 
 function matches(id: ShortcutId, e: KeyboardEvent): boolean {
   const parts = id.split('+');
   const key = parts[parts.length - 1];
+  const pressed = e.key === ' ' ? 'space' : e.key.toLowerCase();
   return (
     isModKey(e) === parts.includes('mod') &&
     e.shiftKey === parts.includes('shift') &&
     !e.altKey &&
-    e.key.toLowerCase() === key
+    pressed === key
   );
 }
 
 /**
  * Global shortcuts (single registry, UX.md §3). Undo/redo are skipped while typing in a text
- * field so the field's own undo keeps working.
+ * field so the field's own undo keeps working; plain-key shortcuts yield to the focused control
+ * and to anything that already handled the key (e.g. Space marks a row in the grid).
  */
 export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const typing = target?.closest('input, textarea, [contenteditable="true"]') !== null && target !== null;
+      if (e.defaultPrevented) {
+        return;
+      }
+      const target = e.target instanceof Element ? e.target : null;
+      const typing = target?.closest('input, textarea, [contenteditable="true"]') != null;
       for (const [id, handler] of Object.entries(handlers) as [ShortcutId, () => void][]) {
         if (!matches(id, e)) {
           continue;
         }
         if (typing && (id === 'mod+z' || id === 'mod+shift+z')) {
+          return;
+        }
+        if (PLAIN.has(id) && target?.closest(OWNS_PLAIN_KEYS) != null) {
           return;
         }
         e.preventDefault();

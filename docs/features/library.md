@@ -15,6 +15,8 @@
 
 ## LIB-05 Player
 Rust-side playback (`cpal` + symphonia) to avoid webview audio limits on formats like AIFF/ALAC; UI controls via commands; position events 30 Hz. Keys: Space play/pause, ←/→ seek 1 bar, 1–8 jump hot cue, ↑/↓ next/prev track (auto-play option), Shift+←/→ ±10 s.
+> NOTE: Space marks rows in the grid (UX.md §2), so in the grid **Enter / double-click plays** the focused track; Space toggles play/pause when focus is anywhere else. ←/→ seek one bar from the track's BPM tag (2 s when it has none) until E13 grids exist. Hot cues 1–8 arrive with cues (E14); ↑/↓ move the grid focus without auto-play for now.
+> NOTE: Output is the system default device at its default rate, f32; other rates are resampled (rubato, polynomial). Position = seek point + frames the audio callback played, so it never drifts from what is heard.
 
 ## LIB-06 Inspector
 Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, hashes), Playlists (membership), History, Sync (per-app link status).

@@ -12,6 +12,11 @@
     "allow-history-list",
     "allow-history-undo",
     "allow-history-redo",
+    "allow-player-load",
+    "allow-player-toggle",
+    "allow-player-seek",
+    "allow-player-stop",
+    "allow-player-set-volume",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

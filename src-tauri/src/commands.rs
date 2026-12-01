@@ -132,6 +132,81 @@ fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, Api
     Ok(id)
 }
 
+/// Track ids cross IPC as JS numbers; only positive integers are valid.
+fn track_id(id: f64) -> Result<i64, ApiError> {
+    #[allow(clippy::cast_possible_truncation)] // checked: integral and within i64 below 2^53
+    let as_int = id as i64;
+    if (1.0..=9_007_199_254_740_991.0).contains(&id) && id.fract() == 0.0 {
+        Ok(as_int)
+    } else {
+        Err(ApiError::new(ErrorCode::InvalidInput, "invalid track id"))
+    }
+}
+
+/// Loads a track into the preview player (LIB-05) and optionally starts it. State changes arrive
+/// as `playerChanged` events.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn player_load(
+    state: State<'_, AppState>,
+    track: f64,
+    autoplay: bool,
+) -> Result<(), ApiError> {
+    let id = track_id(track)?;
+    let files = state.files();
+    // Opening may wake a sleeping drive: keep it off the IPC thread.
+    let (file, info) = tauri::async_runtime::spawn_blocking(move || files.open(id))
+        .await
+        .map_err(join_error)??;
+    let extension = std::path::Path::new(&info.path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    #[allow(clippy::cast_precision_loss)] // ms stay far below 2^53
+    let hint = info.duration_ms.map(|ms| ms as f64);
+    state.player.load(track, file, extension, hint, autoplay);
+    Ok(())
+}
+
+/// Play ↔ pause (restarts a track that ended).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn player_toggle(state: State<'_, AppState>) {
+    state.player.toggle();
+}
+
+/// Jumps to `position_ms` (clamped to the track).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn player_seek(state: State<'_, AppState>, position_ms: f64) -> Result<(), ApiError> {
+    if !position_ms.is_finite() {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "invalid position"));
+    }
+    state.player.seek(position_ms);
+    Ok(())
+}
+
+/// Unloads the current track.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn player_stop(state: State<'_, AppState>) {
+    state.player.stop();
+}
+
+/// Output volume, 0.0 ..= 1.0.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn player_set_volume(state: State<'_, AppState>, volume: f64) -> Result<(), ApiError> {
+    if !(0.0..=1.0).contains(&volume) {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "volume out of range",
+        ));
+    }
+    state.player.set_volume(volume);
+    Ok(())
+}
+
 /// Current and recently finished background jobs, newest first.
 #[tauri::command]
 #[specta::specta]

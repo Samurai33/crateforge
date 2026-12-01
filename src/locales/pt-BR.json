@@ -81,7 +81,19 @@
   "player": {
     "label": "Player",
     "play": "Tocar",
-    "idle": "Nada tocando. A reprodução chega na próxima atualização."
+    "pause": "Pausar",
+    "idle": "Nada tocando. Pressione Enter numa faixa para tocá-la.",
+    "position": "Posição da reprodução",
+    "volume": "Volume",
+    "mute": "Silenciar",
+    "unmute": "Reativar som",
+    "errors": {
+      "missing": "O arquivo desta faixa sumiu. Encontre-o com Localizar arquivos.",
+      "unsupported": "Este arquivo não pode ser tocado: o formato não é suportado ou o arquivo está danificado.",
+      "decode": "A reprodução parou: parte do arquivo está danificada.",
+      "device": "A saída de áudio parou de funcionar. Toque a faixa de novo para reconectar.",
+      "noDevice": "Nenhuma saída de áudio encontrada. Verifique os alto-falantes ou fones."
+    }
   },
   "jobs": {
     "title": "Tarefas em segundo plano",
@@ -118,7 +130,10 @@
       "language": "Idioma: {{language}}",
       "sortBy": "Ordenar por {{column}}",
       "reverseSort": "Inverter a ordem",
-      "import": "Importar uma pasta de músicas"
+      "import": "Importar uma pasta de músicas",
+      "playPause": "Tocar ou pausar",
+      "seekBack": "Voltar 10 segundos",
+      "seekForward": "Avançar 10 segundos"
     }
   },
   "history": {
