@@ -70,16 +70,31 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const onSortChange = useCallback(
     (list: GridSort[]) => {
       setSort(list.map((s) => ({ column: s.columnId as TrackColumn, descending: s.descending })));
-      const first = list[0];
-      const col = catalog.find((c) => c.id === first?.columnId);
-      const count = formatCount(data.total ?? 0, locale);
-      if (first) {
-        const key = first.descending ? 'grid.sortedDesc' : 'grid.sortedAsc';
-        const levels = list.length > 1 ? t('grid.thenBy', { count: list.length - 1 }) : '';
-        setStatus(`${t(key, { column: col?.header ?? '', count })}${levels}`);
+      if (list.length === 0) {
+        return;
       }
+      // "Sorted by BPM ascending, then Artist descending. 12,430 tracks" — one message per locale.
+      const levels = list.map((s) =>
+        t(s.descending ? 'grid.levelDesc' : 'grid.levelAsc', {
+          column: catalog.find((c) => c.id === s.columnId)?.header ?? '',
+        }),
+      );
+      const total = data.total ?? 0;
+      setStatus(
+        t('grid.sorted', {
+          levels: new Intl.ListFormat(locale, { type: 'unit', style: 'long' }).format(levels),
+          count: total,
+          formatted: formatCount(total, locale),
+        }),
+      );
     },
     [catalog, data.total, locale, setSort, setStatus, t],
+  );
+  const onSortLimit = useCallback(() => setStatus(t('grid.sortLimit', { count: 3 })), [setStatus, t]);
+  const sortLevelLabel = useCallback(
+    (level: number, descending: boolean) =>
+      t(descending ? 'grid.sortLevelDesc' : 'grid.sortLevelAsc', { level }),
+    [t],
   );
 
   const onColumnResize = useCallback(
@@ -182,6 +197,8 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onRangeChange={data.onRangeChange}
           sort={gridSort}
           onSortChange={onSortChange}
+          onSortLimit={onSortLimit}
+          sortLevelLabel={sortLevelLabel}
           onColumnResize={onColumnResize}
           onCellEdit={onCellEdit}
           selection={selection}

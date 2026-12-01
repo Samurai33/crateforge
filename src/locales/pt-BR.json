@@ -1,7 +1,8 @@
 {
   "common": {
     "cancel": "Cancelar",
-    "close": "Fechar"
+    "close": "Fechar",
+    "dismiss": "Dispensar"
   },
   "app": {
     "name": "CrateForge",
@@ -63,13 +64,17 @@
     "choose": "Colunas",
     "moveUp": "Mover {{column}} para cima",
     "moveDown": "Mover {{column}} para baixo",
-    "resizeHint": "Redimensione arrastando a borda do cabeçalho da coluna, ou com Ctrl/⌘+← → na linha de cabeçalho.",
+    "resizeHint": "Redimensione com − e + aqui, arrastando a borda do cabeçalho da coluna, ou com Ctrl/⌘+← → na linha de cabeçalho.",
     "reset": "Restaurar colunas",
     "folder": "Pasta",
     "extension": "Extensão",
     "modified": "Modificada",
     "plays": "Execuções",
-    "lastPlayed": "Última execução"
+    "lastPlayed": "Última execução",
+    "narrower": "Estreitar {{column}}",
+    "wider": "Alargar {{column}}",
+    "moved": "{{column}} movida para a posição {{position}} de {{total}}.",
+    "resized": "{{column}} tem {{width}} px de largura."
   },
   "rating": {
     "stars_one": "{{count}} estrela",
@@ -90,10 +95,14 @@
     "missing": "Arquivo ausente"
   },
   "grid": {
-    "sortedAsc": "Ordenado por {{column}}, crescente. {{count}} faixas",
-    "sortedDesc": "Ordenado por {{column}}, decrescente. {{count}} faixas",
-    "thenBy_one": ", depois por mais {{count}} coluna",
-    "thenBy_other": ", depois por mais {{count}} colunas"
+    "sorted_one": "Ordenado por {{levels}}. {{formatted}} faixa",
+    "sorted_other": "Ordenado por {{levels}}. {{formatted}} faixas",
+    "levelAsc": "{{column}} crescente",
+    "levelDesc": "{{column}} decrescente",
+    "sortLimit_one": "No máximo {{count}} nível de ordenação.",
+    "sortLimit_other": "No máximo {{count}} níveis de ordenação.",
+    "sortLevelAsc": "Nível de ordenação {{level}}, crescente",
+    "sortLevelDesc": "Nível de ordenação {{level}}, decrescente"
   },
   "inspector": {
     "title": "Detalhes da faixa",
@@ -310,11 +319,13 @@
     "preview": {
       "button": "Pré-visualizar",
       "none": "Nada mudaria.",
-      "summary_one": "{{formatted}} alteração em {{tracks}} faixas",
-      "summary_other": "{{formatted}} alterações em {{tracks}} faixas",
       "row": "{{title}} · {{field}}",
       "change": "{{old}} → {{new}}",
-      "more": "e mais {{formatted}}."
+      "more": "e mais {{formatted}}.",
+      "summary_one": "{{changes}} em {{formatted}} faixa",
+      "summary_other": "{{changes}} em {{formatted}} faixas",
+      "changes_one": "{{formatted}} alteração",
+      "changes_other": "{{formatted}} alterações"
     },
     "apply": "Aplicar",
     "bulkStarted": "Aplicando suas alterações…",
@@ -355,8 +366,6 @@
     "manage": "Gerenciar tags",
     "empty": "Nenhuma tag ainda. Crie categorias e tags em Gerenciar tags.",
     "hint": "Vale para todas as faixas selecionadas. As teclas 1–9 alternam as nove primeiras.",
-    "added": "{{tag}} adicionada a {{formatted}} faixas.",
-    "removed": "{{tag}} removida de {{formatted}} faixas.",
     "manageTitle": "Gerenciar tags",
     "manageIntro": "Agrupe as tags em categorias, por exemplo Clima (dark, pra cima) ou Momento (aquecimento, pico).",
     "newCategory": "Nova categoria",
@@ -380,7 +389,13 @@
     "confirmDeleteTagBody_other": "Ela vai sair de {{formatted}} faixas. Não dá para desfazer.",
     "confirmDeleteCategoryTitle": "Excluir a categoria {{name}}?",
     "confirmDeleteCategoryBody_one": "A {{formatted}} tag dela vai ser excluída e sair de todas as faixas. Não dá para desfazer.",
-    "confirmDeleteCategoryBody_other": "As {{formatted}} tags dela vão ser excluídas e sair de todas as faixas. Não dá para desfazer."
+    "confirmDeleteCategoryBody_other": "As {{formatted}} tags dela vão ser excluídas e sair de todas as faixas. Não dá para desfazer.",
+    "chip": "{{category}}: {{name}}",
+    "chipCategory": "{{category}}:",
+    "added_one": "{{tag}} adicionada a {{formatted}} faixa.",
+    "added_other": "{{tag}} adicionada a {{formatted}} faixas.",
+    "removed_one": "{{tag}} removida de {{formatted}} faixa.",
+    "removed_other": "{{tag}} removida de {{formatted}} faixas."
   },
   "cues": {
     "hot": "Hot cue",
@@ -400,6 +415,8 @@
     "applied": "Visão {{name}} aplicada.",
     "deleted": "Visão {{name}} removida.",
     "delete": "Remover a visão {{name}}",
-    "badName": "Os nomes precisam ter de 1 a 64 caracteres."
+    "badName": "Os nomes precisam ter de 1 a 64 caracteres.",
+    "restored": "Visão {{name}} restaurada.",
+    "undoDelete": "Desfazer"
   }
 }

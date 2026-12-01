@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Construction } from 'lucide-react';
+import { AlertTriangle, Construction, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import {
   commands,
@@ -21,7 +22,7 @@ import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
 import { PlayerBar } from '../features/player/components/PlayerBar';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
-import { FIRST_FIELD_ID, Inspector } from '../features/shell/Inspector';
+import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
 import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
@@ -73,6 +74,7 @@ export function App() {
   const relocateReady = useUi((s) => s.relocateReady);
   const setDialog = useUi((s) => s.setDialog);
   const setStatus = useUi((s) => s.setStatus);
+  const setError = useUi((s) => s.setError);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
     track: undefined,
@@ -103,14 +105,14 @@ export function App() {
             setStatus(t(done));
           }
         } else if (job.state === 'failed' && !QUIET_JOBS.has(job.label)) {
-          setStatus(t(job.error ?? 'errors.internal'));
+          setError(t(job.error ?? 'errors.internal'));
         }
       })
       .then((fn) => {
         unlisten = fn;
       });
     return () => unlisten?.();
-  }, [queryClient, setStatus, t]);
+  }, [queryClient, setError, setStatus, t]);
 
   // F2 / "Edit track": open the inspector if needed and put the cursor in the first tag field.
   const editTrack = useCallback(() => {
@@ -118,7 +120,8 @@ export function App() {
       toggleInspector();
     }
     useUi.getState().setInspectorTab('tags');
-    requestAnimationFrame(() => document.getElementById(FIRST_FIELD_ID)?.focus());
+    // The title field focuses itself once it exists (the inspector may still be loading).
+    useUi.getState().requestTitleFocus(true);
   }, [toggleInspector]);
   const onEdited = useCallback(() => setRefreshToken((n) => n + 1), []);
   const quick = useQuickTags(onEdited);
@@ -137,10 +140,10 @@ export function App() {
           void queryClient.invalidateQueries();
         }
       } catch (e) {
-        setStatus(t(`errors.${toApiError(e).code}`));
+        setError(t(`errors.${toApiError(e).code}`));
       }
     },
-    [queryClient, setStatus, t],
+    [queryClient, setError, setStatus, t],
   );
 
   const shortcuts = useMemo<Partial<Record<ShortcutId, () => void>>>(
@@ -293,12 +296,15 @@ export function App() {
         <Toolbar jobs={jobs} searchRef={searchRef} />
       </div>
       <Sidebar />
-      <main className="min-h-0 min-w-0">
-        {view === 'library' ? (
-          <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
-        ) : (
-          <ComingSoon />
-        )}
+      <main className="flex min-h-0 min-w-0 flex-col">
+        {status.error && <ErrorBar text={status.text} />}
+        <div className="min-h-0 flex-1">
+          {view === 'library' ? (
+            <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
+          ) : (
+            <ComingSoon />
+          )}
+        </div>
       </main>
       {inspectorOpen && <Inspector track={selected.track} count={selected.count} onEdited={onEdited} />}
       <div className="col-span-full grid">
@@ -311,11 +317,33 @@ export function App() {
       <ManageTagsDialog onEdited={onEdited} />
       <SaveViewDialog />
       <RemapDialog />
-      <p aria-live="polite" className="sr-only">
+      {/* data-live-announcer: React Aria keeps this region visible to assistive tech while a modal
+          dialog hides the rest of the app, so messages still get announced. */}
+      <p aria-live="polite" data-live-announcer="true" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}
         {status.text}
         {status.nonce % 2 ? '\u200b' : ''}
       </p>
+    </div>
+  );
+}
+
+/** Errors that have no field to sit next to (shortcuts, jobs, undo). Announced by the live region;
+ *  this is the visible copy, kept until dismissed or replaced. */
+function ErrorBar({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const clearError = useUi((s) => s.clearError);
+  return (
+    <div className="mx-3 mt-2 flex items-center gap-2 rounded-md border border-danger px-3 py-1.5">
+      <AlertTriangle aria-hidden="true" size={14} className="shrink-0 text-danger" />
+      <p className="flex-1">{text}</p>
+      <Button
+        aria-label={t('common.dismiss')}
+        onPress={clearError}
+        className="flex min-h-6 min-w-6 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      >
+        <X aria-hidden="true" size={14} />
+      </Button>
     </div>
   );
 }

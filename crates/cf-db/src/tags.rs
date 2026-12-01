@@ -22,6 +22,8 @@ const MAX_TAGS: i64 = 1024;
 pub struct TagChip {
     pub id: f64,
     pub name: String,
+    /// The category's name: what the color dot stands for (assistive tech reads it, not the color).
+    pub category: String,
     /// The category's color, if it has one.
     pub color: Option<TrackColor>,
 }
@@ -56,7 +58,7 @@ fn clean_name(name: &str) -> Result<String> {
 
 /// SQL that reads a track's chips as a JSON array (`t` = the track alias).
 pub(crate) const CHIPS_SQL: &str = "(SELECT json_group_array(json_object('id', g.id, 'name', g.name, \
-     'color', c.color)) FROM track_tag tt JOIN tag g ON g.id = tt.tag_id \
+     'category', c.name, 'color', c.color)) FROM track_tag tt JOIN tag g ON g.id = tt.tag_id \
      JOIN tag_category c ON c.id = g.category_id WHERE tt.track_id = t.id)";
 
 /// Parses [`CHIPS_SQL`] output; sorted by name.
@@ -65,6 +67,8 @@ pub(crate) fn parse_chips(json: Option<String>) -> Vec<TagChip> {
     struct Raw {
         id: i64,
         name: String,
+        #[serde(default)]
+        category: String,
         color: Option<i64>,
     }
     let mut chips: Vec<TagChip> = json
@@ -75,6 +79,7 @@ pub(crate) fn parse_chips(json: Option<String>) -> Vec<TagChip> {
             #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
             id: r.id as f64,
             name: r.name,
+            category: r.category,
             color: r
                 .color
                 .and_then(|v| u32::try_from(v).ok())

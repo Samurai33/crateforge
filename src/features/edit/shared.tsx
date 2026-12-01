@@ -69,21 +69,46 @@ export async function targetIds(allIfNone: boolean): Promise<number[]> {
   return ids.filter((id): id is number => id !== null);
 }
 
-/** "12 changes on 8 tracks" + the first changes, old → new. Bounded (≤ 200 rows from Rust). */
+/** "12 changes on 8 tracks", or "Nothing would change." */
+function usePreviewSummary(preview: BulkPreview | null): string {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  if (preview === null) {
+    return '';
+  }
+  if (preview.changes === 0) {
+    return t('edit.preview.none');
+  }
+  return t('edit.preview.summary', {
+    count: preview.tracks,
+    formatted: formatCount(preview.tracks, locale),
+    changes: t('edit.preview.changes', {
+      count: preview.changes,
+      formatted: formatCount(preview.changes, locale),
+    }),
+  });
+}
+
+/** Announces the preview's summary (the region exists before the preview does, so it's read). */
+export function PreviewStatus({ preview }: { preview: BulkPreview | null }) {
+  const summary = usePreviewSummary(preview);
+  return (
+    <p role="status" className="sr-only">
+      {summary}
+    </p>
+  );
+}
+
+/** The summary + the first changes, old → new. Bounded (≤ 200 rows from Rust). */
 export function PreviewList({ preview }: { preview: BulkPreview }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
+  const summary = usePreviewSummary(preview);
   const none = t('inspector.none');
   return (
     <section aria-labelledby="bulk-preview" className="flex min-h-0 flex-col gap-2">
       <h3 id="bulk-preview" className="font-semibold">
-        {preview.changes === 0
-          ? t('edit.preview.none')
-          : t('edit.preview.summary', {
-              count: preview.changes,
-              formatted: formatCount(preview.changes, locale),
-              tracks: formatCount(preview.tracks, locale),
-            })}
+        {summary}
       </h3>
       {preview.sample.length > 0 && (
         <ul className="max-h-64 overflow-auto rounded-md border border-border">

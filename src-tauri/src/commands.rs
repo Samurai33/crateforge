@@ -535,10 +535,13 @@ pub(crate) fn tracks_bulk_apply(
             cf_jobs::JobKind::SmartFix,
             cf_jobs::JobMode::Write,
             "jobs.bulkEdit",
-            move |_ctx| {
+            move |ctx| {
                 let changed = db
-                    .bulk_apply(&ids, &edits, now_ms())
-                    .map_err(|e| cf_jobs::JobError::failed("errors.edit_failed", e))?;
+                    .bulk_apply(&ids, &edits, now_ms(), &|| ctx.checkpoint().is_err())
+                    .map_err(|e| match e {
+                        cf_db::DbError::Cancelled => cf_jobs::JobError::Cancelled,
+                        other => cf_jobs::JobError::failed("errors.edit_failed", other),
+                    })?;
                 tracing::info!(changed, "bulk edit applied");
                 Ok(())
             },
@@ -671,6 +674,7 @@ pub(crate) fn db_error(e: cf_db::DbError) -> ApiError {
         cf_db::DbError::NotUndoable => {
             ApiError::new(ErrorCode::Conflict, "This action can't be undone.")
         }
+        cf_db::DbError::Cancelled => ApiError::new(ErrorCode::Cancelled, "cancelled"),
         other => ApiError::internal(other.to_string()),
     }
 }

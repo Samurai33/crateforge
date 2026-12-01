@@ -18,7 +18,7 @@ import { useUi } from '../../app/store';
 import { type BulkPreview_Serialize as BulkPreview, commands, type EditField } from '../../bindings';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
-import { FIELD_LABEL, PreviewList, TEXT_FIELDS, targetIds } from './shared';
+import { FIELD_LABEL, PreviewList, PreviewStatus, TEXT_FIELDS, targetIds } from './shared';
 
 const DEFAULT_FIELDS: EditField[] = ['title', 'artist', 'remixer', 'album', 'label', 'genre'];
 const btn =
@@ -170,6 +170,7 @@ export function FindReplaceDialog() {
               ))}
             </div>
           </CheckboxGroup>
+          <PreviewStatus preview={preview} />
           {preview && <PreviewList preview={preview} />}
           {error && (
             <p role="alert" className="text-danger">

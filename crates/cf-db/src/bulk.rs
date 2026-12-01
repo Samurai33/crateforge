@@ -6,7 +6,7 @@
 //! the empty string inserts at every position), so a hostile or accidental pattern can't hang the
 //! app or blow up memory. Every new value goes through the same `parse_value` as a single edit.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use regex::{Regex, RegexBuilder};
 use rusqlite::{Connection, types::Value as SqlValue};
@@ -29,6 +29,8 @@ const PREVIEW_ROWS: usize = 200;
 /// Text built by prepend/append/replace stops growing here (bytes); `parse_value` then trims
 /// it to the field's limit (at most 2048 chars = 8 KiB of UTF-8).
 const MAX_BUILT: usize = 8 * 1024;
+/// How often (in changed values) a bulk apply checks for cancellation.
+const CANCEL_EVERY: usize = 1024;
 /// Most disjoint position ranges a grid selection may resolve at once (each one is a query).
 const MAX_RANGES: usize = 1_000;
 
@@ -238,11 +240,17 @@ fn ids_json(ids: &[i64]) -> Result<String> {
     Ok(serde_json::to_string(ids)?)
 }
 
-/// For text ops: `(track, title, field, old, new)` of every value that changes.
-type Planned = Vec<(i64, Option<String>, EditField, Option<String>, Json)>;
+/// One value that changes: `(track, title, field, old, new)`.
+type Planned = (i64, Option<String>, EditField, Option<String>, Json);
 
-fn plan(conn: &Connection, ids: &str, edits: &[(EditField, Compiled)]) -> Result<Planned> {
-    let mut out = Vec::new();
+/// Calls `each` for every value that would change. Streams: nothing is collected, so a preview
+/// of 200k tracks × 14 fields keeps only what the caller keeps.
+fn plan_each(
+    conn: &Connection,
+    ids: &str,
+    edits: &[(EditField, Compiled)],
+    mut each: impl FnMut(Planned) -> Result<()>,
+) -> Result<()> {
     for (field, op) in edits {
         let rows = current_values(conn, ids, *field)?;
         for (id, title, cur) in rows {
@@ -252,7 +260,7 @@ fn plan(conn: &Connection, ids: &str, edits: &[(EditField, Compiled)]) -> Result
                     let new = values.first().map_or(Json::Null, |(_, v)| v.clone());
                     let new_text = json_text(&new);
                     if new_text != cur {
-                        out.push((id, title, *field, cur, new));
+                        each((id, title, *field, cur, new))?;
                     }
                 }
                 _ => {
@@ -263,14 +271,14 @@ fn plan(conn: &Connection, ids: &str, edits: &[(EditField, Compiled)]) -> Result
                             .next()
                             .map_or(Json::Null, |(_, v)| v);
                         if json_text(&value) != cur {
-                            out.push((id, title, *field, cur, value));
+                            each((id, title, *field, cur, value))?;
                         }
                     }
                 }
             }
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn json_text(v: &Json) -> Option<String> {
@@ -305,24 +313,26 @@ impl Db {
         let ids = ids_json(ids)?;
         let compiled = compile_all(edits)?;
         self.read(|conn| {
-            let planned = plan(conn, &ids, &compiled)?;
-            let mut tracks: Vec<i64> = planned.iter().map(|p| p.0).collect();
-            tracks.sort_unstable();
-            tracks.dedup();
-            #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
-            let sample = planned
-                .iter()
-                .take(PREVIEW_ROWS)
-                .map(|(id, title, field, old, new)| BulkChange {
-                    track_id: *id as f64,
-                    title: title.clone(),
-                    field: *field,
-                    old: old.clone(),
-                    new: json_text(new),
-                })
-                .collect();
+            let mut changes: usize = 0;
+            let mut tracks = HashSet::new();
+            let mut sample = Vec::new();
+            plan_each(conn, &ids, &compiled, |(id, title, field, old, new)| {
+                changes += 1;
+                tracks.insert(id);
+                if sample.len() < PREVIEW_ROWS {
+                    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+                    sample.push(BulkChange {
+                        track_id: id as f64,
+                        title,
+                        field,
+                        old,
+                        new: json_text(&new),
+                    });
+                }
+                Ok(())
+            })?;
             Ok(BulkPreview {
-                changes: u32::try_from(planned.len()).unwrap_or(u32::MAX),
+                changes: u32::try_from(changes).unwrap_or(u32::MAX),
                 tracks: u32::try_from(tracks.len()).unwrap_or(u32::MAX),
                 sample,
             })
@@ -330,12 +340,27 @@ impl Db {
     }
 
     /// Applies the edits as one undoable action. Returns how many values changed.
-    pub fn bulk_apply(&self, ids: &[i64], edits: &[BulkEdit], now_ms: i64) -> Result<usize> {
+    ///
+    /// `cancelled` is polled every [`CANCEL_EVERY`] values; when it returns true the whole action
+    /// is rolled back and [`DbError::Cancelled`] returned.
+    pub fn bulk_apply(
+        &self,
+        ids: &[i64],
+        edits: &[BulkEdit],
+        now_ms: i64,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<usize> {
         let ids = ids_json(ids)?;
         let compiled = compile_all(edits)?;
         self.write(|tx| {
-            let planned = plan(tx, &ids, &compiled)?;
-            if planned.is_empty() {
+            // Count first: a batch is only started when something changes (starting one discards
+            // the redo stack). Two passes in one transaction see the same rows.
+            let mut total = 0usize;
+            plan_each(tx, &ids, &compiled, |_| {
+                total += 1;
+                Ok(())
+            })?;
+            if total == 0 {
                 return Ok(0);
             }
             let fixed: HashMap<EditField, &Vec<(crate::history::TrackField, Json)>> = compiled
@@ -346,17 +371,23 @@ impl Db {
                 })
                 .collect();
             let batch = Batch::begin(tx, EDIT_LABEL, now_ms)?;
-            for (id, _, field, _, new) in &planned {
-                match fixed.get(field) {
+            let mut done = 0usize;
+            plan_each(tx, &ids, &compiled, |(id, _, field, _, new)| {
+                done += 1;
+                if done.is_multiple_of(CANCEL_EVERY) && cancelled() {
+                    return Err(DbError::Cancelled);
+                }
+                match fixed.get(&field) {
                     Some(values) => {
                         for (tf, v) in *values {
-                            batch.set_track_field(tx, *id, *tf, v, now_ms)?;
+                            batch.set_track_field(tx, id, *tf, v, now_ms)?;
                         }
                     }
-                    None => batch.set_track_field(tx, *id, field.track_field(), new, now_ms)?,
+                    None => batch.set_track_field(tx, id, field.track_field(), &new, now_ms)?,
                 }
-            }
-            Ok(planned.len())
+                Ok(())
+            })?;
+            Ok(done)
         })
     }
 

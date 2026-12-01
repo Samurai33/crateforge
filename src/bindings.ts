@@ -505,6 +505,8 @@ export type TagChip = TagChip_Serialize | TagChip_Deserialize;
 export type TagChip_Deserialize = {
 	id: number | null,
 	name: string,
+	/**  The category's name: what the color dot stands for (assistive tech reads it, not the color). */
+	category: string,
 	/**  The category's color, if it has one. */
 	color?: TrackColor | null,
 };
@@ -513,6 +515,8 @@ export type TagChip_Deserialize = {
 export type TagChip_Serialize = {
 	id: number | null,
 	name: string,
+	/**  The category's name: what the color dot stands for (assistive tech reads it, not the color). */
+	category: string,
 	/**  The category's color, if it has one. */
 	color: TrackColor | null,
 };

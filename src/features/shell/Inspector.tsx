@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Button,
   FieldError,
@@ -176,6 +176,16 @@ function EditableField({
   const setStatus = useUi((s) => s.setStatus);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | undefined>(undefined);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const focusRequested = useUi((s) => s.titleFocusRequested && field === 'title');
+
+  // F2 / "Edit track" with the inspector closed or still loading: focus once this field exists.
+  useEffect(() => {
+    if (focusRequested && inputRef.current) {
+      inputRef.current.focus();
+      useUi.getState().requestTitleFocus(false);
+    }
+  }, [focusRequested]);
 
   // A new value from the database (undo, another edit) replaces the draft.
   useEffect(() => {
@@ -196,12 +206,12 @@ function EditableField({
       },
       (e) => {
         const err = toApiError(e);
-        if (err.code === 'invalid_input') {
-          setError(t(`edit.invalid.${field}`, { defaultValue: t('edit.invalid.generic') }));
-        } else {
-          setDraft(value);
-          setStatus(t(`errors.${err.code}`));
-        }
+        // Shown under the field; the draft stays so the save can be retried (Escape reverts).
+        setError(
+          err.code === 'invalid_input'
+            ? t(`edit.invalid.${field}`, { defaultValue: t('edit.invalid.generic') })
+            : t(`errors.${err.code}`),
+        );
       },
     );
   };
@@ -233,7 +243,7 @@ function EditableField({
       {multiline ? (
         <TextArea rows={3} className={inputClass} />
       ) : (
-        <Input id={field === 'title' ? FIRST_FIELD_ID : undefined} className={inputClass} />
+        <Input ref={inputRef} id={field === 'title' ? FIRST_FIELD_ID : undefined} className={inputClass} />
       )}
       <FieldError className="text-danger text-xs">{error}</FieldError>
     </TextField>
@@ -317,23 +327,36 @@ function EditMany({ count, locale }: { count: number; locale: string }) {
 function QuickFields({ d, onEdited }: { d: TrackDetails; onEdited: () => void }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const setStatus = useUi((s) => s.setStatus);
+  const [error, setError] = useState<{ field: EditField; text: string } | null>(null);
   const save = (field: EditField, value: string | null) => {
     if (d.id === null) {
       return;
     }
+    setError(null);
     commands.trackEdit([d.id], field, value).then(
       () => {
         void queryClient.invalidateQueries({ queryKey: ['track', d.id] });
         onEdited();
       },
-      (e) => setStatus(t(`errors.${toApiError(e).code}`)),
+      (e) => setError({ field, text: t(`errors.${toApiError(e).code}`) }),
     );
   };
+  const errorFor = (field: EditField) =>
+    error?.field === field && (
+      <p role="alert" className="text-danger text-xs">
+        {error.text}
+      </p>
+    );
   return (
     <div className="mt-3 flex flex-col gap-3">
-      <RatingPicker value={d.rating ?? 0} onChange={(n) => save('rating', n === 0 ? null : String(n))} />
-      <ColorPicker value={d.color} onChange={(c: TrackColor | null) => save('color', c)} />
+      <div className="flex flex-col gap-1">
+        <RatingPicker value={d.rating ?? 0} onChange={(n) => save('rating', n === 0 ? null : String(n))} />
+        {errorFor('rating')}
+      </div>
+      <div className="flex flex-col gap-1">
+        <ColorPicker value={d.color} onChange={(c: TrackColor | null) => save('color', c)} />
+        {errorFor('color')}
+      </div>
     </div>
   );
 }

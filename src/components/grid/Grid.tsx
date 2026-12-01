@@ -48,6 +48,11 @@ export interface GridProps<R> {
   onSortChange?: (sort: GridSort[]) => void;
   /** Most sort levels Shift+click can build. */
   maxSorts?: number;
+  /** Shift+click tried to add a level beyond `maxSorts` (announce it). */
+  onSortLimit?: () => void;
+  /** Description of a header that holds a sort level when several are active (aria-sort only
+   *  covers the primary one), e.g. "Sort level 2, descending". `level` starts at 1. */
+  sortLevelLabel?: (level: number, descending: boolean) => string;
   /** A column was resized (mouse drag, or Mod+←/→ in the header). */
   onColumnResize?: (columnId: string, width: number) => void;
   /** Commit an in-place edit (F2 on an editable cell). Resolves to an error message (translated)
@@ -105,6 +110,8 @@ export function Grid<R>({
   sort = [],
   onSortChange,
   maxSorts = 3,
+  onSortLimit,
+  sortLevelLabel,
   onColumnResize,
   onCellEdit,
   selection,
@@ -243,11 +250,13 @@ export function Grid<R>({
         onSortChange([{ columnId: column.id, descending: current ? !current.descending : false }]);
       } else if (at >= 0) {
         onSortChange(sort.map((s, i) => (i === at ? { ...s, descending: !s.descending } : s)));
+      } else if (sort.length >= maxSorts) {
+        onSortLimit?.();
       } else {
-        onSortChange([...sort, { columnId: column.id, descending: false }].slice(0, maxSorts));
+        onSortChange([...sort, { columnId: column.id, descending: false }]);
       }
     },
-    [maxSorts, onSortChange, sort],
+    [maxSorts, onSortChange, onSortLimit, sort],
   );
 
   const resize = useCallback(
@@ -514,6 +523,9 @@ export function Grid<R>({
                 role="columnheader"
                 aria-colindex={i + 1}
                 aria-sort={column.sortable ? ariaSort : undefined}
+                aria-description={
+                  s && sort.length > 1 ? sortLevelLabel?.(level + 1, s.descending) : undefined
+                }
                 data-active={isActive || undefined}
                 className="relative flex shrink-0 items-center data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2"
                 style={{ width: column.width }}
@@ -545,7 +557,7 @@ export function Grid<R>({
                   <div
                     aria-hidden="true"
                     onPointerDown={(e) => onResizeStart(i, e)}
-                    className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-border-strong"
+                    className="absolute top-0 right-0 h-full w-2.5 cursor-col-resize hover:bg-border-strong"
                   />
                 )}
               </div>

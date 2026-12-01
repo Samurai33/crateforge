@@ -15,7 +15,7 @@ export function useImportFolder(): () => Promise<void> {
         setStatus(t('import.started'));
       }
     } catch (e) {
-      setStatus(t(`errors.${toApiError(e).code}`));
+      useUi.getState().setError(t(`errors.${toApiError(e).code}`));
     }
   }, [setStatus, t]);
 }

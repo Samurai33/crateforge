@@ -31,13 +31,14 @@ export interface QuickTags {
 export function useQuickTags(onEdited: () => void): QuickTags {
   const { t, i18n } = useTranslation();
   const setStatus = useUi((s) => s.setStatus);
+  const setError = useUi((s) => s.setError);
   const queryClient = useQueryClient();
   const run = useCallback(
     async (field: 'rating' | 'color', value: string | null, message: (count: string) => string) => {
       try {
         const ids = await targetIds(false);
         if (ids.length === 0) {
-          setStatus(t('edit.noSelection'));
+          setError(t('edit.noSelection'));
           return;
         }
         await commands.trackEdit(ids, field, value);
@@ -45,10 +46,10 @@ export function useQuickTags(onEdited: () => void): QuickTags {
         void queryClient.invalidateQueries({ queryKey: ['track'] });
         setStatus(message(formatCount(ids.length, i18n.resolvedLanguage ?? 'en')));
       } catch (e) {
-        setStatus(t(`errors.${toApiError(e).code}`));
+        setError(t(`errors.${toApiError(e).code}`));
       }
     },
-    [i18n, onEdited, queryClient, setStatus, t],
+    [i18n, onEdited, queryClient, setError, setStatus, t],
   );
   return useMemo(
     () => ({
