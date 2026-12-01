@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-check-missing"
+description = "Enables the library_check_missing command without any pre-configured scope."
+commands.allow = ["library_check_missing"]
+
+[[permission]]
+identifier = "deny-library-check-missing"
+description = "Denies the library_check_missing command without any pre-configured scope."
+commands.deny = ["library_check_missing"]

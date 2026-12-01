@@ -18,7 +18,8 @@
     "busy": "A background task is changing your library. Try again when it finishes.",
     "conflict": "Something changed since then, so this can't be undone safely.",
     "import_failed": "The import stopped because of an error. Nothing was lost; try again.",
-    "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported."
+    "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported.",
+    "relocate_failed": "Relocating stopped because of an error. Nothing was changed."
   },
   "nav": {
     "label": "Navigation",
@@ -112,8 +113,12 @@
     "waveform": "Drawing waveform",
     "phase": {
       "scanning": "Finding audio files…",
-      "reading": "Reading tags…"
-    }
+      "reading": "Reading tags…",
+      "checking": "Checking files…"
+    },
+    "checkMissing": "Checking for missing files",
+    "relocateScan": "Looking for missing files",
+    "relocate": "Relocating files"
   },
   "palette": {
     "open": "Commands",
@@ -135,14 +140,18 @@
       "import": "Import a music folder",
       "playPause": "Play or pause",
       "seekBack": "Skip back 10 seconds",
-      "seekForward": "Skip forward 10 seconds"
+      "seekForward": "Skip forward 10 seconds",
+      "checkMissing": "Check for missing files",
+      "relocate": "Relocate missing files…",
+      "remap": "Drive remap…"
     }
   },
   "history": {
     "undoDone": "Undid: {{action}}",
     "redoDone": "Redid: {{action}}",
     "nothingToUndo": "Nothing to undo.",
-    "nothingToRedo": "Nothing to redo."
+    "nothingToRedo": "Nothing to redo.",
+    "relocate": "Relocate missing files"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -151,5 +160,45 @@
   "import": {
     "button": "Import folder",
     "started": "Import started. You can keep working while it runs."
+  },
+  "missing": {
+    "banner_one": "{{formatted}} track's file is missing.",
+    "banner_other": "{{formatted}} tracks' files are missing.",
+    "relocate": "Relocate…",
+    "remap": "Drive remap…",
+    "check": "Check again",
+    "checkStarted": "Checking your files…"
+  },
+  "relocate": {
+    "title": "Relocate missing files",
+    "intro": "These files were found in the folder you chose. Matches by name and size are selected; check the others before you relocate them.",
+    "listLabel": "Files found",
+    "nameOnly": "Name only",
+    "from": "Was:",
+    "to": "Now:",
+    "cancel": "Cancel",
+    "apply_one": "Relocate {{formatted}} track",
+    "apply_other": "Relocate {{formatted}} tracks",
+    "applying_one": "Relocating {{formatted}} track. You can undo this.",
+    "applying_other": "Relocating {{formatted}} tracks. You can undo this.",
+    "scanning": "Looking for your missing files…",
+    "found_one": "Found {{formatted}} missing file.",
+    "found_other": "Found {{formatted}} missing files.",
+    "noMatches": "None of the missing files were found in that folder."
+  },
+  "remap": {
+    "title": "Drive remap",
+    "intro": "When a drive gets a new letter or mount point, tell CrateForge where its old location is now. Your library keeps its paths; files are opened from the new place.",
+    "rules": "Current rules",
+    "none": "No rules yet.",
+    "arrow": "is now at",
+    "remove": "Remove the rule for {{from}}",
+    "from": "Old location",
+    "fromHint": "For example E:\\Music or /Volumes/DJ_SSD/Music",
+    "choose": "Choose new location…",
+    "close": "Close",
+    "added": "Rule added. Checking your files again…",
+    "removed": "Rule removed. Checking your files again…",
+    "invalidFrom": "Enter the old location as a full path, for example E:\\Music."
   }
 }

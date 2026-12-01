@@ -45,12 +45,35 @@ export const commands = {
 	 *  background job computes it; `waveformReady` fires when it is ready.
 	 */
 	waveformOverview: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Overview | null>("waveform_overview", { track }, options),
+	/**  Checks every track's file and updates the missing flags (LIB-08). Returns the job id. */
+	libraryCheckMissing: (options?: InvokeOptions) => __TAURI_INVOKE<number>("library_check_missing", undefined, options),
+	/**
+	 *  Asks for a folder, then looks there for the missing tracks (job). `relocatePlanReady` fires
+	 *  with the number of matches; fetch them with `libraryRelocatePlan`. `None` = dialog cancelled.
+	 */
+	libraryRelocateScan: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_relocate_scan", undefined, options),
+	/**  The proposals of the last Relocate scan, for review. */
+	libraryRelocatePlan: (options?: InvokeOptions) => __TAURI_INVOKE<RelocateItem_Serialize[]>("library_relocate_plan", undefined, options),
+	/**  Applies the chosen proposals (by track id) as one undoable action. Returns the job id. */
+	libraryRelocateApply: (trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<number>("library_relocate_apply", { trackIds }, options),
+	/**  Current drive remap rules. */
+	libraryRemaps: (options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remaps", undefined, options),
+	/**
+	 *  Adds (or replaces) a rule: files stored under `from` are opened under a folder the user picks
+	 *  now. Then re-checks missing files. `None` = dialog cancelled.
+	 */
+	libraryRemapAdd: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[] | null>("library_remap_add", { from }, options),
+	/**  Removes the rule for `from`, then re-checks missing files. */
+	libraryRemapRemove: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remap_remove", { from }, options),
+	/**  The folder all missing tracks share (to prefill "old location"), if any. */
+	libraryMissingPrefix: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("library_missing_prefix", undefined, options),
 };
 
 /** Events */
 export const events = {
 	jobUpdated: makeEvent<JobUpdated_Serialize, JobUpdated_Deserialize>("job-updated"),
 	playerChanged: makeEvent<PlayerChanged_Serialize, PlayerChanged_Deserialize>("player-changed"),
+	relocatePlanReady: makeEvent<RelocatePlanReady, RelocatePlanReady>("relocate-plan-ready"),
 	waveformReady: makeEvent<WaveformReady, WaveformReady>("waveform-ready"),
 };
 
@@ -205,6 +228,42 @@ export type PlayerStatus_Serialize = {
 	error: string | null,
 };
 
+/**  One proposed relocation, for the review dialog. */
+export type RelocateItem = RelocateItem_Serialize | RelocateItem_Deserialize;
+
+/**  One proposed relocation, for the review dialog. */
+export type RelocateItem_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	artist?: string | null,
+	oldPath: string,
+	newPath: string,
+	/**  Name and size matched (otherwise the name alone, as the only candidate). */
+	exact: boolean,
+};
+
+/**  One proposed relocation, for the review dialog. */
+export type RelocateItem_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	artist: string | null,
+	oldPath: string,
+	newPath: string,
+	/**  Name and size matched (otherwise the name alone, as the only candidate). */
+	exact: boolean,
+};
+
+/**  A Relocate scan finished with `count` matches; fetch them with `libraryRelocatePlan`. */
+export type RelocatePlanReady = {
+	count: number,
+};
+
+/**  One drive remap rule as the UI shows it. */
+export type RemapRuleInfo = {
+	from: string,
+	to: string,
+};
+
 export type SortSpec = {
 	column: TrackColumn,
 	descending: boolean,
@@ -220,6 +279,8 @@ export type TrackPage_Deserialize = {
 	total: number,
 	offset: number,
 	rows: TrackRow_Deserialize[],
+	/**  Tracks in the whole library whose file is missing (LIB-08 banner). */
+	missing: number,
 };
 
 export type TrackPage_Serialize = {
@@ -227,6 +288,8 @@ export type TrackPage_Serialize = {
 	total: number,
 	offset: number,
 	rows: TrackRow_Serialize[],
+	/**  Tracks in the whole library whose file is missing (LIB-08 banner). */
+	missing: number,
 };
 
 export type TrackQuery = TrackQuery_Serialize | TrackQuery_Deserialize;

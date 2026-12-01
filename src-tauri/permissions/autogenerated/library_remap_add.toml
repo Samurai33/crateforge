@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-remap-add"
+description = "Enables the library_remap_add command without any pre-configured scope."
+commands.allow = ["library_remap_add"]
+
+[[permission]]
+identifier = "deny-library-remap-add"
+description = "Denies the library_remap_add command without any pre-configured scope."
+commands.deny = ["library_remap_add"]

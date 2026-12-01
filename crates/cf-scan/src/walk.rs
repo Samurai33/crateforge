@@ -80,8 +80,24 @@ fn is_audio(path: &std::path::Path) -> bool {
         .is_some_and(|e| AUDIO_EXTENSIONS.iter().any(|a| a.eq_ignore_ascii_case(e)))
 }
 
-/// NFC + forward slashes. Non-UTF-8 paths are skipped (they can't be stored or shown faithfully).
+/// NFC + forward slashes, without Windows' verbatim prefix (`canonicalize` returns `\\?\C:\…`;
+/// we store `C:/…` so paths read normally, match remap rules and stay portable). Non-UTF-8 paths
+/// are skipped (they can't be stored or shown faithfully).
 pub fn path_key(path: &std::path::Path) -> Option<String> {
-    let s = path.to_str()?;
+    let s = strip_verbatim(path.to_str()?);
     Some(s.nfc().collect::<String>().replace('\\', "/"))
+}
+
+/// `\\?\C:\x` → `C:\x`, `\\?\UNC\srv\share\x` → `\\srv\share\x`; anything else unchanged.
+pub fn strip_verbatim(path: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        std::borrow::Cow::Owned(format!(r"\\{rest}"))
+    } else if let Some(rest) = path
+        .strip_prefix(r"\\?\")
+        .filter(|r| r.as_bytes().get(1) == Some(&b':'))
+    {
+        std::borrow::Cow::Borrowed(rest)
+    } else {
+        std::borrow::Cow::Borrowed(path)
+    }
 }

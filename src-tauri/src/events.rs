@@ -14,6 +14,12 @@ pub(crate) struct JobUpdated(pub(crate) JobInfo);
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub(crate) struct PlayerChanged(pub(crate) PlayerStatus);
 
+/// A Relocate scan finished with `count` matches; fetch them with `libraryRelocatePlan`.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub(crate) struct RelocatePlanReady {
+    pub(crate) count: u32,
+}
+
 /// A track's overview waveform was computed and cached; fetch it with `waveformOverview`.
 #[derive(Debug, Clone, Serialize, Type, Event)]
 #[serde(rename_all = "camelCase")]

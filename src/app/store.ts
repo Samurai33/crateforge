@@ -3,6 +3,8 @@ import type { SortSpec } from '../bindings';
 
 export type ThemePref = 'system' | 'dark' | 'light';
 export type View = 'library' | 'incoming' | 'quickFixes' | 'duplicates' | 'sync';
+/** App-level dialogs that more than one place can open. */
+export type AppDialog = 'relocate' | 'remap' | null;
 
 interface UiState {
   view: View;
@@ -14,6 +16,7 @@ interface UiState {
   /** Message for the global polite live region (undo/redo results, errors). */
   /** Message + nonce for the live region, so repeating the same message is re-announced. */
   status: { text: string; nonce: number };
+  dialog: AppDialog;
   setView: (view: View) => void;
   setSearch: (search: string) => void;
   setSort: (sort: SortSpec | null) => void;
@@ -21,6 +24,7 @@ interface UiState {
   setPaletteOpen: (open: boolean) => void;
   setTheme: (theme: ThemePref) => void;
   setStatus: (status: string) => void;
+  setDialog: (dialog: AppDialog) => void;
 }
 
 const THEME_KEY = 'cf.theme';
@@ -51,6 +55,7 @@ export const useUi = create<UiState>()((set) => ({
   paletteOpen: false,
   theme: storedTheme(),
   status: { text: '', nonce: 0 },
+  dialog: null,
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
   setSort: (sort) => set({ sort }),
@@ -66,4 +71,5 @@ export const useUi = create<UiState>()((set) => ({
     set({ theme });
   },
   setStatus: (text) => set((s) => ({ status: { text, nonce: s.status.nonce + 1 } })),
+  setDialog: (dialog) => set({ dialog }),
 }));

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-remap-remove"
+description = "Enables the library_remap_remove command without any pre-configured scope."
+commands.allow = ["library_remap_remove"]
+
+[[permission]]
+identifier = "deny-library-remap-remove"
+description = "Denies the library_remap_remove command without any pre-configured scope."
+commands.deny = ["library_remap_remove"]

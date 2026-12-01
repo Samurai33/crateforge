@@ -25,6 +25,9 @@ Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, has
 - Check job: stat every path (parallel), set `missing`. Smartlist rule `file_missing`.
 - Relocate: user chooses root folders → index filenames → match by (filename, size) → (filename) → (partial hash). Preview → apply.
 - Drive remap table: `{"E:\\Music": "/Volumes/DJ_SSD/Music"}` applied at read time; "portable mode" stores paths relative to drive root + volume name/UUID.
+> NOTE (E05): the check job counts a file as present only if its (remapped) path exists inside an approved folder, so an unplugged drive reads as missing and is never probed outside the roots. Relocate matches name+size, then name alone when it is the only candidate; partial-hash matching arrives with hashes (E09). Name-only matches start unselected in the review. Proposals stay in Rust; the UI sends back only track ids. A relocate is one undo batch (path + missing).
+> NOTE (E05): remap rules live in `setting.drive_remap` (`[[from, to]]`, stored-path form, longest prefix wins, ASCII case-insensitive); the new folder always comes from the native picker and becomes an approved root. Importing the remapped folder itself still adds its files as new tracks; portable mode (paths relative to a volume) is not built yet — tracked for a later epic.
+> NOTE (E05): Windows paths are stored without the verbatim prefix (`C:/…`, `//server/share/…`); migration V3 rewrites rows imported before.
 
 ## LIB-09 Album art
 Read embedded (lofty) → thumbnails cache. Replace/paste/drag image; embed on "write tags". Bulk fetch via ONL providers (TAG-05).

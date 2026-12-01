@@ -6,6 +6,7 @@ import { useUi } from '../../app/store';
 import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
 import { useImportFolder } from './useImport';
 import { useTrackWindow } from './useTrackWindow';
@@ -166,6 +167,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           </p>
         )}
       </header>
+      {data.missing > 0 && <MissingBanner count={data.missing} />}
       {data.error && (
         <p role="alert" className="mx-3 mb-2 rounded-md border border-danger px-3 py-2 text-danger">
           {t(`errors.${data.error}`)}
@@ -216,6 +218,31 @@ function EmptyLibrary({ searching }: { searching: boolean }) {
           {t('import.button')}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** LIB-08: some files can't be found. Offers the two ways to fix it; not live (it isn't news). */
+function MissingBanner({ count }: { count: number }) {
+  const { t, i18n } = useTranslation();
+  const files = useFileActions();
+  const btn =
+    'min-h-7 rounded-md border border-border-strong bg-surface px-2.5 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus';
+  return (
+    <div className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-danger px-3 py-1.5">
+      <AlertTriangle aria-hidden="true" size={14} className="shrink-0 text-danger" />
+      <p className="flex-1">
+        {t('missing.banner', { count, formatted: formatCount(count, i18n.resolvedLanguage ?? 'en') })}
+      </p>
+      <Button className={btn} onPress={files.relocate}>
+        {t('missing.relocate')}
+      </Button>
+      <Button className={btn} onPress={files.openRemap}>
+        {t('missing.remap')}
+      </Button>
+      <Button className={btn} onPress={files.checkMissing}>
+        {t('missing.check')}
+      </Button>
     </div>
   );
 }

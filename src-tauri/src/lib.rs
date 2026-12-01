@@ -5,6 +5,7 @@ mod art_protocol;
 mod cache;
 mod commands;
 mod events;
+mod missing;
 mod state;
 
 use tauri::Manager as _;
@@ -87,10 +88,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::player_stop,
             commands::player_set_volume,
             commands::waveform_overview,
+            missing::library_check_missing,
+            missing::library_relocate_scan,
+            missing::library_relocate_plan,
+            missing::library_relocate_apply,
+            missing::library_remaps,
+            missing::library_remap_add,
+            missing::library_remap_remove,
+            missing::library_missing_prefix,
         ])
         .events(collect_events![
             events::JobUpdated,
             events::PlayerChanged,
+            events::RelocatePlanReady,
             events::WaveformReady
         ])
         // The error contract every fallible command uses (ARCHITECTURE.md §3).

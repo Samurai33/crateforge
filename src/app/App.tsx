@@ -9,6 +9,9 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
+import { useFileActions, useRelocateEvents } from '../features/files/api';
+import { RelocateDialog } from '../features/files/components/RelocateDialog';
+import { RemapDialog } from '../features/files/components/RemapDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
@@ -62,7 +65,9 @@ export function App() {
   const queryClient = useQueryClient();
   const importFolder = useImportFolder();
   const player = usePlayerActions();
+  const files = useFileActions();
   usePlayerEvents();
+  useRelocateEvents();
 
   // Job tray: initial list + live updates.
   useEffect(() => {
@@ -122,6 +127,9 @@ export function App() {
   const actions = useMemo<PaletteAction[]>(
     () => [
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
+      { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
+      { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
+      { id: 'remap', label: t('palette.actions.remap'), run: files.openRemap },
       {
         id: 'search',
         label: t('palette.actions.search'),
@@ -172,7 +180,7 @@ export function App() {
         run: () => void i18n.changeLanguage(l.code),
       })),
     ],
-    [i18n, importFolder, player, runHistory, setSort, setTheme, sort, t, toggleInspector],
+    [files, i18n, importFolder, player, runHistory, setSort, setTheme, sort, t, toggleInspector],
   );
 
   const onSelectTrack = useCallback(
@@ -204,6 +212,8 @@ export function App() {
         <PlayerBar />
       </div>
       <CommandPalette actions={actions} />
+      <RelocateDialog />
+      <RemapDialog />
       <p aria-live="polite" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}
         {status.text}

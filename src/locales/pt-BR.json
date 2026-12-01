@@ -18,7 +18,8 @@
     "busy": "Uma tarefa em segundo plano está alterando sua biblioteca. Tente de novo quando ela terminar.",
     "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança.",
     "import_failed": "A importação parou por causa de um erro. Nada foi perdido; tente de novo.",
-    "waveform_failed": "Não foi possível desenhar a forma de onda: o arquivo está danificado ou não é suportado."
+    "waveform_failed": "Não foi possível desenhar a forma de onda: o arquivo está danificado ou não é suportado.",
+    "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado."
   },
   "nav": {
     "label": "Navegação",
@@ -89,7 +90,7 @@
     "mute": "Silenciar",
     "unmute": "Reativar som",
     "errors": {
-      "missing": "O arquivo desta faixa sumiu. Encontre-o com Localizar arquivos.",
+      "missing": "O arquivo desta faixa sumiu. Encontre-o com Relocalizar.",
       "unsupported": "Este arquivo não pode ser tocado: o formato não é suportado ou o arquivo está danificado.",
       "decode": "A reprodução parou: parte do arquivo está danificada.",
       "device": "A saída de áudio parou de funcionar. Toque a faixa de novo para reconectar.",
@@ -112,8 +113,12 @@
     "waveform": "Desenhando forma de onda",
     "phase": {
       "scanning": "Procurando arquivos de áudio…",
-      "reading": "Lendo tags…"
-    }
+      "reading": "Lendo tags…",
+      "checking": "Verificando arquivos…"
+    },
+    "checkMissing": "Verificando arquivos ausentes",
+    "relocateScan": "Procurando arquivos ausentes",
+    "relocate": "Relocalizando arquivos"
   },
   "palette": {
     "open": "Comandos",
@@ -135,14 +140,18 @@
       "import": "Importar uma pasta de músicas",
       "playPause": "Tocar ou pausar",
       "seekBack": "Voltar 10 segundos",
-      "seekForward": "Avançar 10 segundos"
+      "seekForward": "Avançar 10 segundos",
+      "checkMissing": "Verificar arquivos ausentes",
+      "relocate": "Relocalizar arquivos ausentes…",
+      "remap": "Remapear unidade…"
     }
   },
   "history": {
     "undoDone": "Desfeito: {{action}}",
     "redoDone": "Refeito: {{action}}",
     "nothingToUndo": "Nada para desfazer.",
-    "nothingToRedo": "Nada para refazer."
+    "nothingToRedo": "Nada para refazer.",
+    "relocate": "Relocalizar arquivos ausentes"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -151,5 +160,45 @@
   "import": {
     "button": "Importar pasta",
     "started": "Importação iniciada. Você pode continuar usando o app enquanto ela roda."
+  },
+  "missing": {
+    "banner_one": "O arquivo de {{formatted}} faixa está ausente.",
+    "banner_other": "Os arquivos de {{formatted}} faixas estão ausentes.",
+    "relocate": "Relocalizar…",
+    "remap": "Remapear unidade…",
+    "check": "Verificar de novo",
+    "checkStarted": "Verificando seus arquivos…"
+  },
+  "relocate": {
+    "title": "Relocalizar arquivos ausentes",
+    "intro": "Estes arquivos foram encontrados na pasta que você escolheu. As correspondências por nome e tamanho já vêm marcadas; confira as outras antes de relocalizar.",
+    "listLabel": "Arquivos encontrados",
+    "nameOnly": "Só o nome",
+    "from": "Antes:",
+    "to": "Agora:",
+    "cancel": "Cancelar",
+    "apply_one": "Relocalizar {{formatted}} faixa",
+    "apply_other": "Relocalizar {{formatted}} faixas",
+    "applying_one": "Relocalizando {{formatted}} faixa. Dá para desfazer.",
+    "applying_other": "Relocalizando {{formatted}} faixas. Dá para desfazer.",
+    "scanning": "Procurando seus arquivos ausentes…",
+    "found_one": "{{formatted}} arquivo ausente encontrado.",
+    "found_other": "{{formatted}} arquivos ausentes encontrados.",
+    "noMatches": "Nenhum dos arquivos ausentes foi encontrado nessa pasta."
+  },
+  "remap": {
+    "title": "Remapear unidade",
+    "intro": "Quando uma unidade muda de letra ou de ponto de montagem, diga ao CrateForge onde está agora o local antigo. A biblioteca mantém os caminhos; os arquivos são abertos do novo lugar.",
+    "rules": "Regras atuais",
+    "none": "Nenhuma regra ainda.",
+    "arrow": "agora está em",
+    "remove": "Remover a regra de {{from}}",
+    "from": "Local antigo",
+    "fromHint": "Por exemplo E:\\Music ou /Volumes/DJ_SSD/Music",
+    "choose": "Escolher o novo local…",
+    "close": "Fechar",
+    "added": "Regra adicionada. Verificando seus arquivos de novo…",
+    "removed": "Regra removida. Verificando seus arquivos de novo…",
+    "invalidFrom": "Digite o local antigo como um caminho completo, por exemplo E:\\Music."
   }
 }

@@ -99,6 +99,8 @@ pub struct TrackPage {
     pub total: u32,
     pub offset: u32,
     pub rows: Vec<TrackRow>,
+    /// Tracks in the whole library whose file is missing (LIB-08 banner).
+    pub missing: u32,
 }
 
 /// What opening a track's file needs (player, waveform, art).
@@ -137,10 +139,14 @@ impl Db {
         self.read(|conn| {
             let total = count(conn, fts.as_deref())?;
             let rows = rows(conn, q, fts.as_deref())?;
+            let missing: i64 = conn
+                .prepare_cached("SELECT count(*) FROM track WHERE missing = 1")?
+                .query_row([], |r| r.get(0))?;
             Ok(TrackPage {
                 total,
                 offset: q.offset,
                 rows,
+                missing: u32::try_from(missing).unwrap_or(u32::MAX),
             })
         })
     }

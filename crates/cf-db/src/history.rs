@@ -39,6 +39,10 @@ pub enum TrackField {
     Energy,
     Rating,
     Color,
+    /// File location. Changed only by Relocate (LIB-08), never by tag edits.
+    Path,
+    /// `0`/`1`: file not found at the last check (LIB-08).
+    Missing,
 }
 
 impl TrackField {
@@ -65,6 +69,8 @@ impl TrackField {
             Self::Energy => "energy",
             Self::Rating => "rating",
             Self::Color => "color",
+            Self::Path => "path",
+            Self::Missing => "missing",
         }
     }
 
@@ -94,6 +100,8 @@ const ALL_FIELDS: &[TrackField] = &[
     TrackField::Energy,
     TrackField::Rating,
     TrackField::Color,
+    TrackField::Path,
+    TrackField::Missing,
 ];
 
 /// One entry of the History panel.

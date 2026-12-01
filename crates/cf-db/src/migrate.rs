@@ -10,7 +10,11 @@ use rusqlite::Connection;
 use crate::{DbError, Result};
 
 /// Ordered migrations; index + 1 is the schema version. Append only — never edit a shipped one.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_path_lc_trigger.sql"),
+    include_str!("../migrations/0003_strip_verbatim_paths.sql"),
+];
 
 /// Migrates to the latest version. An existing library is snapshotted first
 /// (`<db>.pre-v<N>.bak`), because a migration is a write to user data (SAFE-04).

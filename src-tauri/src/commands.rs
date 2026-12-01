@@ -70,20 +70,29 @@ pub(crate) async fn library_import_folder(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<u32>, ApiError> {
+    let Some(folder) = pick_folder(app).await? else {
+        return Ok(None);
+    };
+    start_import(&state, folder).map(Some)
+}
+
+/// Native folder picker, opened from Rust (the webview has no dialog permission). `None` =
+/// cancelled.
+pub(crate) async fn pick_folder(
+    app: tauri::AppHandle,
+) -> Result<Option<std::path::PathBuf>, ApiError> {
     use tauri_plugin_dialog::DialogExt as _;
     // Dev-only automation hook (never compiled into releases): answers the dialog in UI tests.
     #[cfg(feature = "dev-tools")]
     if let Some(folder) = std::env::var_os("CF_DEV_PICK_FOLDER") {
-        return start_import(&state, std::path::PathBuf::from(folder)).map(Some);
+        drop(app);
+        return Ok(Some(std::path::PathBuf::from(folder)));
     }
     let picked =
         tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
             .await
             .map_err(join_error)?;
-    let Some(folder) = picked.and_then(|f| f.into_path().ok()) else {
-        return Ok(None);
-    };
-    start_import(&state, folder).map(Some)
+    Ok(picked.and_then(|f| f.into_path().ok()))
 }
 
 /// Approves `folder` as a library root and starts the import job.
@@ -140,7 +149,7 @@ fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, Api
 }
 
 /// Track ids cross IPC as JS numbers; only positive integers are valid.
-fn track_id(id: f64) -> Result<i64, ApiError> {
+pub(crate) fn track_id(id: f64) -> Result<i64, ApiError> {
     #[allow(clippy::cast_possible_truncation)] // checked: integral and within i64 below 2^53
     let as_int = id as i64;
     if (1.0..=9_007_199_254_740_991.0).contains(&id) && id.fract() == 0.0 {
@@ -374,7 +383,7 @@ pub(crate) async fn history_redo(
 }
 
 /// Runs database work off the IPC thread and maps errors to the public contract.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> cf_db::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
     tauri::async_runtime::spawn_blocking(f)
@@ -403,13 +412,13 @@ async fn exclusive<T: Send + 'static>(
         .map_err(db_error)
 }
 
-fn join_error(e: tauri::Error) -> ApiError {
+pub(crate) fn join_error(e: tauri::Error) -> ApiError {
     // Panic payloads can contain paths or user data: log them, don't send them.
     tracing::error!(error = %e, "background task failed");
     ApiError::internal("background task failed")
 }
 
-fn db_error(e: cf_db::DbError) -> ApiError {
+pub(crate) fn db_error(e: cf_db::DbError) -> ApiError {
     match e {
         cf_db::DbError::Invalid(what) => ApiError::new(ErrorCode::InvalidInput, what),
         cf_db::DbError::Conflict(what) => ApiError::new(ErrorCode::Conflict, what),
