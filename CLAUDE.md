@@ -52,7 +52,7 @@ docs/           specs (source of truth)
 ```
 
 ## Working mode (speed first)
-- **Do not write tests during feature work.** Testing happens at release gate (docs/TESTING.md). Exception: pure algorithm functions in `cf-dedupe`/`cf-audio` may get a tiny `#[cfg(test)]` table test when it's faster than reasoning.
+- **Do not write tests during feature work.** Testing happens at release gate (docs/TESTING.md). Exceptions: pure algorithm functions in `cf-dedupe`/`cf-audio`, and **security guards** (`fs_guard`, protocol/input validators, parser limits), may get a tiny `#[cfg(test)]` table test when it's faster than reasoning.
 - Verify with `pnpm check`. **Zero warnings** — fix them, never `#[allow]`/`biome-ignore` without a one-line reason comment.
 - Don't run the full app unless the task is UI.
 - Work inside the current milestone only. One epic = one branch `feat/<slug>` = one PR; tasks are commits. Tick ROADMAP boxes.

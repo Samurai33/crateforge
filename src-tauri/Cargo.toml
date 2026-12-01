@@ -16,13 +16,13 @@ name = "gen-bindings"
 path = "src/bin/gen_bindings.rs"
 
 [build-dependencies]
-tauri-build = { version = "2.8.0", features = [] }
+tauri-build = { version = "2.8.0", features = ["isolation"] }
 
 [dependencies]
 cf-core.workspace = true
 serde.workspace = true
 specta.workspace = true
-tauri = { version = "2.13.0", features = [] }
+tauri = { version = "2.13.0", features = ["isolation"] }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.15"
 anyhow = "1.0.105"

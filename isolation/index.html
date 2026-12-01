@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>CrateForge isolation</title>
+  </head>
+  <body>
+    <!--
+      Tauri isolation pattern (SECURITY.md §2). Every IPC message from the main frame passes through
+      this sandboxed iframe, which Tauri encrypts with a per-launch key. The hook is a second gate
+      on top of the capability ACL: only CrateForge's own snake_case commands, the event plugin
+      and IPC channels may pass. Inline on purpose: external files don't load in the isolation
+      iframe on Windows.
+    -->
+    <script>
+      (() => {
+        const ALLOWED = /^(?:[a-z][a-z0-9_]*|plugin:(?:event|__TAURI_CHANNEL__)\|[a-z_]+)$/;
+        window.__TAURI_ISOLATION_HOOK__ = (payload) => {
+          if (payload === null || typeof payload !== 'object' || typeof payload.cmd !== 'string') {
+            throw new Error('CrateForge isolation: malformed IPC payload');
+          }
+          if (!ALLOWED.test(payload.cmd)) {
+            throw new Error('CrateForge isolation: command not allowed');
+          }
+          return payload;
+        };
+      })();
+    </script>
+  </body>
+</html>
