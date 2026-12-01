@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-dedupe"
+description = "Enables the list_dedupe command without any pre-configured scope."
+commands.allow = ["list_dedupe"]
+
+[[permission]]
+identifier = "deny-list-dedupe"
+description = "Denies the list_dedupe command without any pre-configured scope."
+commands.deny = ["list_dedupe"]

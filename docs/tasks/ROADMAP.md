@@ -16,16 +16,18 @@ capabilities/CSP baseline reviewed; grid scrolls 100k rows ≥ 58 fps in CI Chro
 
 ## Beta 1 — Library, Clean & Convert
 **Exit criteria**: a real 50k-track Rekordbox library imports in < 60 s, is searchable < 30 ms, cleaned with Smart Fixes,
-de-duplicated with merge (playlists intact), and exported back to Rekordbox XML and Traktor NML; round-trip fixtures
+de-duplicated with merge (playlists intact), and exported back to Rekordbox XML, Traktor NML and Serato (crates + smart crates); round-trip fixtures
 identical; no data-loss path (verify + rollback proven); release gate 1–9 passed; signed beta builds mac + win.
 
 - [x] **E05** (#7) **Library import & files** — folder scan + lofty tags (LIB-01), unchanged-skip, missing files + relocate + drive remap (LIB-08/14), album art cache (read), Rust player (cpal+symphonia) + overview waveform (LIB-05, ANA-01 overview only).
 - [x] **E06** (#8) **Browse & edit** — paged `library_list_tracks`, FTS + query syntax + autocomplete (LIB-02/03/13), inspector (LIB-06), inline + bulk edit + find/replace (TAG-01/02), custom tags + categories (TAG-03), ratings/colors.
-- [ ] **E07** (#9) **Playlists & smartlists** — tree CRUD + DnD + keyboard alternatives (PL-01), smartlist rules → SQL incl. nested groups, playlist refs, limit (PL-02/06), "Recently deleted".
-- [ ] **E08** (#10) **Smart Fixes** — framework + preview diff + batch apply/undo (FIX-01), all built-in P0 fixes (FIX-02), Quick Fixes sidebar counts.
-- [ ] **E09** (#11) **Find Duplicates** — hashing (partial/full, cached), exact scan, worded/fields/no-order/tags matcher with inverted index + duration guard (DD-01/02), results UI (dupes-only, delta, filter, ignore list, A/B) (DD-05), keeper criteria (DD-03), **merge with playlist/cue/tag/history transfer** (DD-04), reference/excluded folders (DD-06).
-- [ ] **E10** (#12) **Sync engine + Rekordbox XML + Traktor NML** — `DjAdapter`, Snapshot/SyncPlan, diff UI, safety pipeline (backup → running check → apply → verify → rollback) (SAFE-01/02/04), field mapping + cue conversion + grid protection (SYNC-08/11, ANA-08), Rekordbox XML import/export (SYNC-01), Traktor NML import/export with unknown-element round-trip (SYNC-03), Serato DB + crates **read** + Markers2/BeatGrid **read** (SYNC-02 read), Apple Music XML import (SYNC-07).
-- [ ] **E11** (#13) **Backups & Time Machine** — rolling backups (SYS-01), restore browser, settings page (SYS-05).
+- [x] **E07** (#9) **Playlists & smartlists** — tree CRUD + DnD + keyboard alternatives (PL-01), smartlist rules → SQL incl. nested groups, playlist refs, limit (PL-02/06), "Recently deleted", starter smartlists + rule chips (PL-08), tree search + send-to-new-playlist + duplicate as playlist (PL-09), save search as smartlist (PL-11), repeated entries with skip/add prompt (PL-13).
+- [ ] **E08** (#10) **Smart Fixes** — framework + preview diff + batch apply/undo (FIX-01), all built-in P0 fixes (FIX-02), Quick Fixes sidebar counts, library health home page (LIB-15), genre & artist cleanup screens (FIX-05/06), more fixes + ignore list (FIX-07), edit recipes (TAG-10).
+- [ ] **E09** (#11) **Find Duplicates** — hashing (partial/full, cached), exact scan, worded/fields/no-order/tags matcher with inverted index + duration guard (DD-01/02), results UI (dupes-only, delta, filter, ignore list, A/B) (DD-05), keeper criteria (DD-03), **merge with playlist/cue/tag/history transfer** (DD-04), reference/excluded folders (DD-06), duplicates extras + Archive as the loser target (DD-08, LIB-16), RB XML "remove in rekordbox" list (DD-09).
+- [ ] **E10** (#12) **Sync engine + Rekordbox XML + Traktor NML** — `DjAdapter`, Snapshot/SyncPlan, diff UI, safety pipeline (backup → running check → apply → verify → rollback) (SAFE-01/02/04), field mapping + cue conversion + grid protection (SYNC-08/11, ANA-08), Rekordbox XML import/export (SYNC-01), Traktor NML import/export with unknown-element round-trip (SYNC-03), Apple Music XML import (SYNC-07), first-run guide (SYS-08), Import/Sync dialogs per `features/sync.md` §9, import/sync options (SYNC-15/16), codec-aware offsets (SYNC-17), fluid grids round-trip (SYNC-19), M3U/folder import (SYNC-21), streaming references (LIB-26), target version guard + sanity checks + resolved target + analysis untouched (SAFE-06/07/09/12).
+- [ ] **E11** (#13) **Backups & Time Machine** — rolling backups (SYS-01), restore browser, settings page (SYS-05, SYS-11), native menu bar (SYS-09), diagnostic bundle (SYS-10).
+- [ ] **E26** (no issue yet) **Serato (Beta 1)** — Serato 3/4/5 database + crates + smart crates + Markers2/BeatGrid **read**; crates, smart crates and database **write** through the safety pipeline (SYNC-02 B1); version guard per Serato release with fixtures for 4.x and 5.1 (SAFE-06); M4A/AAC offsets (SYNC-17); parent-crate tracks as a list (SYNC-15). In-file cue/grid writes stay in E15.
+- [ ] **E25** (no issue yet) **Library depth** — extra fields (LIB-17), browser extras (LIB-18), reload tags (LIB-19), broken-file scan (LIB-20), notification center with Details (LIB-25), custom tags extras (TAG-12), field provenance + locks (SAFE-08).
 - [ ] **E12** (#14) **Beta 1 release gate** — TESTING.md 1–9, fuzz targets for every B1 parser, perf fixtures 100k, signing/notarization, beta channel updater.
 
 ## Beta 2 — Analysis & full sync
@@ -35,7 +37,7 @@ round-trip with playlist order intact; gate passed.
 
 - [ ] **E13** (#15) **Analysis pipeline** — decode once, queue, resumable (ANA-09), detailed 3-band waveform (ANA-01), BPM + multi-segment grid + downbeat (ANA-02), key (ANA-03), energy (ANA-04), fingerprint (DD audio).
 - [ ] **E14** (#16) **Cues & grids** — cue/loop editor 16 hot + memory + loops (ANA-06), beatgrid editor (ANA-07), Cue Generator + templates (ANA-05), confidence + review + learn (ANA-10).
-- [ ] **E15** (#17) **Serato write** — database V2/crates write, Markers2/BeatGrid write with SAFE-03 snapshot/verify, Serato 4 DB (verify format), write tags to files job (TAG-07).
+- [ ] **E15** (#17) **Serato in-file write** — Markers2/BeatGrid (GEOB) cue and grid writes with SAFE-03 snapshot/verify, write tags to files job (TAG-07). (Crates/database write moved to E26, Beta 1.)
 - [ ] **E16** (#18) **Engine DJ + VirtualDJ** — Engine m.db read/write incl. USB drives & linked-list order verify (SYNC-04, SYNC-12 Engine), VirtualDJ database.xml + vdjfolder (SYNC-05).
 - [ ] **E17** (#19) **Incoming automation** — watch folders (LIB-07), recipes (FIX-03/04), Incoming dupe check (DD-07), audio fingerprint dupe scan (DD-01 audio).
 - [ ] **E18** (#20) **Beta 2 release gate** — accuracy reference sets, fuzz new parsers, full gate.

@@ -113,6 +113,50 @@ export const commands = {
 	tagDelete: (tag: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_delete", { tag }, options),
 	/**  Adds (`on`) or removes a tag on tracks, as one undoable action. Returns tracks changed. */
 	tracksSetTag: (trackIds: (number | null)[], tag: number | null, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_set_tag", { trackIds, tag, on }, options),
+	/**  Live lists in tree order (parents first, siblings in order). */
+	listsTree: (options?: InvokeOptions) => __TAURI_INVOKE<ListNode_Serialize[]>("lists_tree", undefined, options),
+	/**  Creates a folder, playlist or smartlist inside `parent` (a folder) or at the top level. */
+	listCreate: (parent: number | null, name: string, kind: ListKind, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_create", { parent, name, kind }, options),
+	listRename: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_rename", { list, name }, options),
+	/**  Creates (`list = None`) or updates a smartlist's name and rules as one undoable action. */
+	listSaveSmart: (list: number | null, parent: number | null, name: string, rules: SmartRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_save_smart", { list, parent, name, rules }, options),
+	/**  Creates a playlist holding `track_ids` (one undoable action). Returns its id. */
+	listCreateWithTracks: (parent: number | null, name: string, trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_create_with_tracks", { parent, name, trackIds }, options),
+	/**  Moves a list into `parent` (a folder; `None` = top level) at `index` among its children. */
+	listMove: (list: number | null, parent: number | null, index: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_move", { list, parent, index }, options),
+	/**  Moves a list and everything in it to "Recently deleted" (undoable; kept 30 days). */
+	listDelete: (list: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_delete", { list }, options),
+	listRestore: (list: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_restore", { list }, options),
+	/**  "Recently deleted", newest first. */
+	listsDeleted: (options?: InvokeOptions) => __TAURI_INVOKE<DeletedList[]>("lists_deleted", undefined, options),
+	/**  Empties "Recently deleted" for good (not undoable; the library is backed up first). */
+	listsPurge: (options?: InvokeOptions) => __TAURI_INVOKE<number>("lists_purge", undefined, options),
+	/**  Copies a playlist or smartlist (next to it) under `name`. Returns the new id. */
+	listDuplicate: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_duplicate", { list, name }, options),
+	/**  "Duplicate as playlist": a normal playlist with a smartlist's current tracks. Returns its id. */
+	listFreeze: (list: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("list_freeze", { list, name }, options),
+	/**  Adds tracks to a playlist before position `at` (end when `None`). Returns how many. */
+	listAddTracks: (list: number | null, trackIds: (number | null)[], at: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("list_add_tracks", { list, trackIds, at }, options),
+	/**  Which of `track_ids` the playlist already holds (to ask "skip or add again" before adding). */
+	listHasTracks: (list: number | null, trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<(number | null)[]>("list_has_tracks", { list, trackIds }, options),
+	/**  Removes the entries at `positions` (0-based, as in the playlist's own order). */
+	listRemoveEntries: (list: number | null, positions: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("list_remove_entries", { list, positions }, options),
+	/**  Moves the entries at `positions` to before position `before` (manual order). */
+	listMoveEntries: (list: number | null, positions: number[], before: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_move_entries", { list, positions, before }, options),
+	/**  Removes repeated tracks, keeping each one's first entry. Returns how many entries went. */
+	listDedupe: (list: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("list_dedupe", { list }, options),
+	/**  Playlist positions of the rows at grid positions `[start, end)` (the grid selects by row). */
+	listEntriesAt: (query: TrackQuery_Deserialize, ranges: ([number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<number[]>("list_entries_at", { query, ranges }, options),
+	/**  Smartlist fields with their operators, for the rule editor. */
+	smartFields: (options?: InvokeOptions) => __TAURI_INVOKE<SmartFieldInfo[]>("smart_fields", undefined, options),
+	listRules: (list: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SmartRules_Serialize>("list_rules", { list }, options),
+	/**  Saves a smartlist's rules (checked: fields, values, references, no cycles). Undoable. */
+	listSetRules: (list: number | null, rules: SmartRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("list_set_rules", { list, rules }, options),
+	/**
+	 *  How many tracks a rule set matches now (editor preview; nothing saved). `list` is the
+	 *  smartlist being edited, so a reference back to it is reported as a cycle.
+	 */
+	smartCount: (list: number | null, rules: SmartRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("smart_count", { list, rules }, options),
 };
 
 /** Events */
@@ -251,6 +295,16 @@ export type CueInfo_Serialize = {
 	label: string | null,
 };
 
+/**  A list in "Recently deleted" (with everything that was inside it). */
+export type DeletedList = {
+	id: number | null,
+	name: string,
+	kind: ListKind,
+	deletedAt: number | null,
+	/**  Lists inside it (deleted with it). */
+	children: number,
+};
+
 export type EditEntry = EditEntry_Serialize | EditEntry_Deserialize;
 
 export type EditEntry_Deserialize = {
@@ -312,6 +366,11 @@ export type ErrorCode =
 "conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
+
+/**  What kind of value a field holds; decides its operators. */
+export type FieldKind = "text" | "number" | "date" | "key" | "color" | "tag" | "list" | "flag" | 
+/**  A search query (one text value). */
+"query";
 
 /**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
 export type FieldSummary = FieldSummary_Serialize | FieldSummary_Deserialize;
@@ -379,6 +438,50 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
+
+export type ListKind = "folder" | "playlist" | "smart";
+
+/**  One list in the sidebar tree (flat, in tree order: parent before children, siblings by order). */
+export type ListNode = ListNode_Serialize | ListNode_Deserialize;
+
+/**  One list in the sidebar tree (flat, in tree order: parent before children, siblings by order). */
+export type ListNode_Deserialize = {
+	id: number | null,
+	parent?: number | null,
+	name: string,
+	kind: ListKind,
+	/**  Entries of a playlist (duplicates counted); `None` for folders and smartlists. */
+	tracks?: number | null,
+	/**  The same track appears more than once (PL-01 warning). */
+	duplicates: boolean,
+	/**  A smartlist's rules (for the rule chips next to its name, PL-08). */
+	rules?: SmartRules_Deserialize | null,
+};
+
+/**  One list in the sidebar tree (flat, in tree order: parent before children, siblings by order). */
+export type ListNode_Serialize = {
+	id: number | null,
+	parent: number | null,
+	name: string,
+	kind: ListKind,
+	/**  Entries of a playlist (duplicates counted); `None` for folders and smartlists. */
+	tracks: number | null,
+	/**  The same track appears more than once (PL-01 warning). */
+	duplicates: boolean,
+	/**  A smartlist's rules (for the rule chips next to its name, PL-08). */
+	rules: SmartRules_Serialize | null,
+};
+
+/**  What the grid shows. */
+export type ListSource = { kind: "library" } | 
+/**
+ *  A playlist (one row per entry, manual order by default), folder (tracks of the playlists in
+ *  it) or smartlist (tracks matching its rules).
+ */
+{ kind: "list"; id: number | null };
+
+/**  How the rules of a list or group combine. */
+export type Match = "all" | "any";
 
 /**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
 export type Overview = {
@@ -465,6 +568,109 @@ export type SavedView = {
 	search: string,
 	sort: SortSpec[],
 	columns: ColumnLayout,
+};
+
+export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "format" | "location" | 
+/**  The file name only (no folders). */
+"file_name" | "bpm" | "year" | "rating" | "energy" | 
+/**  Seconds. */
+"duration" | "bitrate" | "play_count" | "date_added" | "last_played" | "key" | "color" | "tag" | 
+/**  In / not in other lists (PL-06). */
+"playlist" | "missing" | "has_art" | 
+/**
+ *  A saved search in the library's query syntax (`bpm:120-128 key:8A tag:vocal`), compiled by
+ *  the same parser as the search box (PL-11).
+ */
+"search";
+
+/**  A field and the operators it accepts, for the rule editor. */
+export type SmartFieldInfo = {
+	field: SmartField,
+	kind: FieldKind,
+	ops: SmartOp[],
+};
+
+export type SmartGroup = SmartGroup_Serialize | SmartGroup_Deserialize;
+
+export type SmartGroup_Deserialize = {
+	match: Match,
+	rules: SmartNode_Deserialize[],
+};
+
+export type SmartGroup_Serialize = {
+	match: Match,
+	rules: SmartNode_Serialize[],
+};
+
+export type SmartLimit = {
+	count: number,
+	by: TrackColumn,
+	descending: boolean,
+};
+
+/**  A rule or a nested group. */
+export type SmartNode = SmartNode_Serialize | SmartNode_Deserialize;
+
+/**  A rule or a nested group. */
+export type SmartNode_Deserialize = {
+	kind: "rule",
+} & SmartRule_Deserialize | {
+	kind: "group",
+} & SmartGroup_Deserialize;
+
+/**  A rule or a nested group. */
+export type SmartNode_Serialize = {
+	kind: "rule",
+} & SmartRule_Serialize | {
+	kind: "group",
+} & SmartGroup_Serialize;
+
+export type SmartOp = "is" | "is_not" | "contains" | "not_contains" | "starts_with" | "ends_with" | 
+/**  Regular expression, case-insensitive. */
+"matches" | "is_empty" | "is_not_empty" | "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "between" | "in_last_days" | "not_in_last_days" | 
+/**  Calendar week (Monday first), month or year of today, local time. */
+"this_week" | "this_month" | "this_year" | "compatible_with" | "has_any" | "has_all" | "has_none" | "in" | "not_in" | "is_true" | "is_false";
+
+/**
+ *  `field op values`. Values are text as typed (numbers, `8A`, color names, list/tag ids) and are
+ *  parsed per field in Rust.
+ */
+export type SmartRule = SmartRule_Serialize | SmartRule_Deserialize;
+
+/**
+ *  `field op values`. Values are text as typed (numbers, `8A`, color names, list/tag ids) and are
+ *  parsed per field in Rust.
+ */
+export type SmartRule_Deserialize = {
+	field: SmartField,
+	op: SmartOp,
+	values?: string[],
+};
+
+/**
+ *  `field op values`. Values are text as typed (numbers, `8A`, color names, list/tag ids) and are
+ *  parsed per field in Rust.
+ */
+export type SmartRule_Serialize = {
+	field: SmartField,
+	op: SmartOp,
+	values: string[],
+};
+
+export type SmartRules = SmartRules_Serialize | SmartRules_Deserialize;
+
+export type SmartRules_Deserialize = {
+	match: Match,
+	rules: SmartNode_Deserialize[],
+	/**  Keep only the first `count` tracks by `by` (PL-06). */
+	limit?: SmartLimit | null,
+};
+
+export type SmartRules_Serialize = {
+	match: Match,
+	rules: SmartNode_Serialize[],
+	/**  Keep only the first `count` tracks by `by` (PL-06). */
+	limit: SmartLimit | null,
 };
 
 export type SortSpec = {
@@ -657,6 +863,8 @@ export type TrackQuery_Deserialize = {
 	sort?: SortSpec[],
 	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
 	search?: string | null,
+	/**  Which tracks: the whole library (default) or one list. */
+	source?: ListSource,
 };
 
 export type TrackQuery_Serialize = {
@@ -666,6 +874,8 @@ export type TrackQuery_Serialize = {
 	sort: SortSpec[],
 	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
 	search: string | null,
+	/**  Which tracks: the whole library (default) or one list. */
+	source: ListSource,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -707,6 +917,8 @@ export type TrackRow_Deserialize = {
 	dateModified: number | null,
 	playCount: number,
 	lastPlayed?: number | null,
+	/**  Position in the playlist being shown (0-based), when the grid shows a playlist. */
+	entry?: number | null,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -745,6 +957,8 @@ export type TrackRow_Serialize = {
 	dateModified: number | null,
 	playCount: number,
 	lastPlayed: number | null,
+	/**  Position in the playlist being shown (0-based), when the grid shows a playlist. */
+	entry: number | null,
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

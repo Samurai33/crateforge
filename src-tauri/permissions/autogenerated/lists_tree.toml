@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lists-tree"
+description = "Enables the lists_tree command without any pre-configured scope."
+commands.allow = ["lists_tree"]
+
+[[permission]]
+identifier = "deny-lists-tree"
+description = "Denies the lists_tree command without any pre-configured scope."
+commands.deny = ["lists_tree"]

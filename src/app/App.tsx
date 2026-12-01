@@ -21,6 +21,9 @@ import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
 import { PlayerBar } from '../features/player/components/PlayerBar';
+import { searchRules } from '../features/playlists/api';
+import { ListDialogs } from '../features/playlists/components/ListDialogs';
+import { useListUi } from '../features/playlists/store';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
@@ -75,6 +78,7 @@ export function App() {
   const setDialog = useUi((s) => s.setDialog);
   const setStatus = useUi((s) => s.setStatus);
   const setError = useUi((s) => s.setError);
+  const entryActions = useListUi((s) => s.entryActions);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
     track: undefined,
@@ -202,6 +206,67 @@ export function App() {
         run: () => setDialog('bulkEdit'),
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
+      {
+        id: 'list-new-playlist',
+        label: t('palette.actions.newPlaylist'),
+        run: () => useListUi.getState().open({ kind: 'create', list: 'playlist', parent: null }),
+      },
+      {
+        id: 'list-new-smart',
+        label: t('palette.actions.newSmartlist'),
+        run: () =>
+          useListUi.getState().open({
+            kind: 'rules',
+            id: null,
+            name: '',
+            parent: null,
+            rules: { match: 'all', rules: [], limit: null },
+          }),
+      },
+      {
+        id: 'list-new-folder',
+        label: t('palette.actions.newFolder'),
+        run: () => useListUi.getState().open({ kind: 'create', list: 'folder', parent: null }),
+      },
+      {
+        id: 'list-add-to',
+        label: t('palette.actions.addToPlaylist'),
+        run: () => useListUi.getState().open({ kind: 'addTo' }),
+      },
+      {
+        id: 'list-save-search',
+        label: t('palette.actions.saveSearch'),
+        run: () => {
+          const { search, listId } = useUi.getState();
+          if (search.trim() === '') {
+            setError(t('lists.noSearch'));
+            return;
+          }
+          useListUi.getState().open({
+            kind: 'rules',
+            id: null,
+            name: search.trim().slice(0, 128),
+            parent: null,
+            rules: searchRules(search, listId),
+          });
+        },
+      },
+      ...(entryActions
+        ? [
+            {
+              id: 'list-remove-entries',
+              label: t('palette.actions.removeFromPlaylist'),
+              run: entryActions.remove,
+            },
+            { id: 'list-move-up', label: t('palette.actions.moveEntriesUp'), run: entryActions.moveUp },
+            { id: 'list-move-down', label: t('palette.actions.moveEntriesDown'), run: entryActions.moveDown },
+          ]
+        : []),
+      {
+        id: 'list-deleted',
+        label: t('palette.actions.recentlyDeleted'),
+        run: () => useListUi.getState().open({ kind: 'deleted' }),
+      },
       { id: 'manage-tags', label: t('palette.actions.manageTags'), run: () => setDialog('manageTags') },
       { id: 'save-view', label: t('palette.actions.saveView'), run: () => setDialog('saveView') },
       ...[0, 1, 2, 3, 4, 5].map((n) => ({
@@ -287,6 +352,8 @@ export function App() {
       sort,
       t,
       toggleInspector,
+      setError,
+      entryActions,
     ],
   );
 
@@ -327,6 +394,7 @@ export function App() {
       <FindReplaceDialog />
       <ManageTagsDialog onEdited={onEdited} />
       <SaveViewDialog />
+      <ListDialogs />
       <RemapDialog />
       {/* data-live-announcer: React Aria keeps this region visible to assistive tech while a modal
           dialog hides the rest of the app, so messages still get announced. */}

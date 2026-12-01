@@ -63,3 +63,7 @@ Each adapter's `read()` returns history sessions (rekordbox history playlists, S
 
 ## 9. UI
 Sync page: one card per detected target (icon, path, last sync, status). Buttons: Import · Sync (mode dropdown) · Settings (mappings). Plan diff modal → Apply → progress → verification report.
+> NOTE (2026-12-01, ADR-0005 amendment): Import and Sync dialogs show, before running, how many playlists and
+> tracks the action covers and the last sync time; the primary button shows its shortcut (Mod+Enter); a short
+> explainer at the top can be dismissed (remembered); a target that can't be read yet gets an actionable error
+> next to the picker ("Open and close Serato once so it creates its database"), never a disabled button alone.

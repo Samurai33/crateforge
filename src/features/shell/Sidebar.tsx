@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Copy, Inbox, Library, ListMusic, RefreshCw, Wand2, X } from 'lucide-react';
+import { Bookmark, Copy, Inbox, Library, RefreshCw, Wand2, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi, type View } from '../../app/store';
 import { commands, type SavedView } from '../../bindings';
 import { toApiError } from '../../lib/api';
+import { PlaylistTree } from '../playlists/components/PlaylistTree';
 
 const ITEM =
   'flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 text-fg outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised data-[selected]:bg-selection data-[selected]:text-selection-fg data-[selected]:font-semibold';
@@ -23,6 +24,7 @@ function Item({ id, icon, label }: { id: View; icon: ReactNode; label: string })
 export function Sidebar() {
   const { t } = useTranslation();
   const view = useUi((s) => s.view);
+  const listId = useUi((s) => s.listId);
   const setView = useUi((s) => s.setView);
   const onSelectionChange = (keys: Selection) => {
     const [key] = keys === 'all' ? [] : [...keys];
@@ -36,8 +38,8 @@ export function Sidebar() {
       <ListBox
         aria-label={t('nav.views')}
         selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[view]}
+        // A list in view selects nothing here, so pressing Library brings the library back.
+        selectedKeys={listId === null ? [view] : []}
         onSelectionChange={onSelectionChange}
         className="flex flex-col gap-0.5 outline-none"
       >
@@ -53,11 +55,7 @@ export function Sidebar() {
         </ListBoxSection>
       </ListBox>
       <SavedViews header={header} />
-      <h2 className={header}>{t('nav.playlists')}</h2>
-      <p className="flex items-center gap-2 px-2 text-fg-muted">
-        <ListMusic aria-hidden="true" size={16} />
-        {t('nav.noPlaylists')}
-      </p>
+      <PlaylistTree header={header} />
     </nav>
   );
 }

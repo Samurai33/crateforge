@@ -12,8 +12,10 @@ pub mod history;
 pub mod import;
 pub mod library;
 mod migrate;
+pub mod playlists;
 mod pool;
 pub mod query;
+pub mod smart;
 pub mod tags;
 pub mod views;
 
@@ -131,6 +133,7 @@ fn configure(conn: &Connection, read_only: bool) -> Result<()> {
          PRAGMA mmap_size = 268435456;
          PRAGMA cache_size = -64000;",
     )?;
+    crate::smart::register_regexp(conn)?;
     if read_only {
         conn.execute_batch("PRAGMA query_only = ON;")?;
     } else {

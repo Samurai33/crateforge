@@ -10,6 +10,10 @@ export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | 'man
 
 interface UiState {
   view: View;
+  /** The playlist, folder or smartlist shown in the library view (PL-01); `null` = whole library. */
+  listId: number | null;
+  /** Bumped after list changes that alter what the grid shows (membership, rules, order). */
+  libraryVersion: number;
   search: string;
   /** Primary sort first (LIB-02 multi-sort, up to three levels). */
   sort: SortSpec[];
@@ -32,6 +36,9 @@ interface UiState {
   listTotal: number;
   inspectorTab: InspectorTab;
   setView: (view: View) => void;
+  /** Shows a list in the library view (`null` = the whole library). */
+  setList: (listId: number | null) => void;
+  bumpLibrary: () => void;
   setSearch: (search: string) => void;
   setSort: (sort: SortSpec[]) => void;
   setColumns: (columns: ColumnLayout) => void;
@@ -104,6 +111,8 @@ export function applyTheme(theme: ThemePref): void {
 /** UI-only state (CLAUDE.md: server state lives in TanStack Query / data hooks). */
 export const useUi = create<UiState>()((set) => ({
   view: 'library',
+  listId: null,
+  libraryVersion: 0,
   search: '',
   sort: [],
   columns: storedColumns(),
@@ -117,7 +126,10 @@ export const useUi = create<UiState>()((set) => ({
   selection: [],
   listTotal: 0,
   inspectorTab: 'tags',
-  setView: (view) => set({ view }),
+  setView: (view) => set({ view, listId: null }),
+  // A list starts in its own order: manual for playlists (no sort), no search carried over.
+  setList: (listId) => set({ view: 'library', listId, search: '', sort: [] }),
+  bumpLibrary: () => set((s) => ({ libraryVersion: s.libraryVersion + 1 })),
   setSearch: (search) => set({ search }),
   setSort: (sort) => set({ sort: sort.slice(0, 3) }),
   setColumns: (columns) => {
@@ -126,7 +138,13 @@ export const useUi = create<UiState>()((set) => ({
   },
   applyView: (view) => {
     saveColumns(view.columns);
-    set({ view: 'library', search: view.search, sort: view.sort.slice(0, 3), columns: view.columns });
+    set({
+      view: 'library',
+      listId: null,
+      search: view.search,
+      sort: view.sort.slice(0, 3),
+      columns: view.columns,
+    });
   },
   toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),

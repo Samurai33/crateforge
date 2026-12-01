@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { type BulkPreview_Serialize as BulkPreview, commands, type EditField } from '../../bindings';
 import { formatCount } from '../../lib/format';
+import { sourceOf } from '../library/useTrackWindow';
 
 /** i18n key of each editable field's label (same labels as the grid and inspector). */
 export const FIELD_LABEL: Record<EditField, string> = {
@@ -56,14 +57,14 @@ export function toRanges(positions: number[]): [number, number][] {
 
 /** Track ids of the selection, or of the whole current list when `allIfNone` and nothing is selected. */
 export async function targetIds(allIfNone: boolean): Promise<number[]> {
-  const { selection, listTotal, search, sort } = useUi.getState();
+  const { selection, listTotal, search, sort, listId } = useUi.getState();
   const ranges: [number, number][] =
     selection.length > 0 ? toRanges(selection) : allIfNone && listTotal > 0 ? [[0, listTotal]] : [];
   if (ranges.length === 0) {
     return [];
   }
   const ids = await commands.libraryTrackIds(
-    { offset: 0, limit: 1, sort, search: search.trim() === '' ? null : search },
+    { offset: 0, limit: 1, sort, search: search.trim() === '' ? null : search, source: sourceOf(listId) },
     ranges,
   );
   return ids.filter((id): id is number => id !== null);

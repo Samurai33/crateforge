@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { commands, type SortSpec, type TrackRow_Serialize as TrackRow } from '../../bindings';
+import {
+  commands,
+  type ListSource,
+  type SortSpec,
+  type TrackRow_Serialize as TrackRow,
+} from '../../bindings';
 import { toApiError } from '../../lib/api';
 
 const PAGE = 200;
@@ -21,7 +26,7 @@ export interface TrackWindow {
  * Windowed data source for the track grid: fetches 200-row pages on demand, keeps an LRU of
  * pages, and starts over when the search or sort changes.
  */
-export function useTrackWindow(search: string, sort: SortSpec[]): TrackWindow {
+export function useTrackWindow(search: string, sort: SortSpec[], listId: number | null): TrackWindow {
   const pages = useRef(new Map<number, TrackRow[]>());
   const inflight = useRef(new Set<number>());
   const generation = useRef(0);
@@ -44,6 +49,7 @@ export function useTrackWindow(search: string, sort: SortSpec[]): TrackWindow {
           limit: PAGE,
           sort,
           search: search.trim() === '' ? null : search,
+          source: sourceOf(listId),
         });
         if (gen !== generation.current) {
           return; // a newer query started meanwhile
@@ -68,7 +74,7 @@ export function useTrackWindow(search: string, sort: SortSpec[]): TrackWindow {
         inflight.current.delete(page);
       }
     },
-    [search, sort],
+    [search, sort, listId],
   );
 
   // New query → drop everything and fetch the first page.
@@ -104,4 +110,9 @@ export function useTrackWindow(search: string, sort: SortSpec[]): TrackWindow {
   const refresh = useCallback(() => setEpoch((e) => e + 1), []);
 
   return { total, missing, getRow, onRangeChange, error, refresh };
+}
+
+/** The query source for a list id (`null` = whole library). */
+export function sourceOf(listId: number | null): ListSource {
+  return listId === null ? { kind: 'library' } : { kind: 'list', id: listId };
 }
