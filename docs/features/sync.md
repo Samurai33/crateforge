@@ -32,6 +32,8 @@ pub trait DjAdapter: Send + Sync {
 2. Normalized path (case-insensitive on mac/win, volume remap applied).
 3. Fallback: filename + size; then partial hash. Unmatched → "Relocate?" list, never silently dropped.
 
+> NOTE (E10, `cf_db::snapshot`): Import mode is one transaction and **not undoable** (like folder import); the caller backs up first. Streaming references are stored with path `stream:<uri>` (`track.path` is NOT NULL UNIQUE) and exported back as `stream_uri`. Name+size fallback only matches when exactly one library track fits. The track `mix` field has no column yet and is not imported. Export leaves out archived tracks and smartlists (no stored entries; SYNC-14), and gives `external_id` = our track id and the key in musical notation.
+
 ## 4. Field mapping (SYNC-08) — per target, saved in settings
 - Each of our fields → target field or `none`. Defaults sane per app.
 - Custom tags → `comment` (format `#Vibe:Dark #Situation:Peak`, configurable prefix/separator) or `grouping` / `genre` append.

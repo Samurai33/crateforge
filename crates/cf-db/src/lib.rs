@@ -19,6 +19,7 @@ mod migrate;
 pub mod playlists;
 mod pool;
 pub mod query;
+pub mod snapshot;
 pub mod recipe;
 pub mod smart;
 pub mod tags;
