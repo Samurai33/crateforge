@@ -80,6 +80,39 @@ impl Db {
     pub fn library_snapshot(&self, lists: Option<&[i64]>) -> Result<Snapshot> {
         self.read(|conn| export(conn, lists))
     }
+
+    /// Custom tags per track as `(category, tag)`, for exporting them into a text field (TAG-04).
+    pub fn tag_pairs(&self) -> Result<HashMap<i64, Vec<(String, String)>>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT tt.track_id, c.name, g.name FROM track_tag tt
+                 JOIN tag g ON g.id = tt.tag_id JOIN tag_category c ON c.id = g.category_id
+                 ORDER BY tt.track_id, c.sort_index, g.sort_index",
+            )?;
+            let mut map: HashMap<i64, Vec<(String, String)>> = HashMap::new();
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))?;
+            for row in rows {
+                let (id, cat, tag) = row?;
+                map.entry(id).or_default().push((cat, tag));
+            }
+            Ok(map)
+        })
+    }
+
+    /// "Artist - Title" of archived tracks the app still has (an `app_link`): after a duplicate
+    /// merge the user removes these in the app by hand, since XML can't delete (DD-09).
+    pub fn archived_linked(&self, app: DjApp) -> Result<Vec<String>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT coalesce(t.artist, '') || ' - ' || coalesce(t.title, '') FROM track t
+                 JOIN app_link l ON l.track_id = t.id AND l.app = ?1
+                 WHERE t.date_archived IS NOT NULL ORDER BY t.artist, t.title LIMIT 10000",
+            )?;
+            let rows = stmt.query_map([app.key()], |r| r.get(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(Into::into)
+        })
+    }
 }
 
 fn invalid<T>(msg: &'static str) -> Result<T> {
@@ -167,8 +200,10 @@ fn round_i64(v: f64) -> Option<i64> {
 /// The columns a snapshot track can fill, in a fixed order.
 fn fields(t: &SnapTrack) -> Vec<(&'static str, Value)> {
     let key = t.key.as_deref().and_then(parse_key);
-    let key_col =
-        |f: fn(&Key) -> &'static str| key.as_ref().map_or(Value::Null, |k| Value::Text(f(k).to_owned()));
+    let key_col = |f: fn(&Key) -> &'static str| {
+        key.as_ref()
+            .map_or(Value::Null, |k| Value::Text(f(k).to_owned()))
+    };
     let bpm = t
         .bpm
         .filter(|b| b.is_finite() && *b > 0.0 && *b < 1000.0)
@@ -192,11 +227,17 @@ fn fields(t: &SnapTrack) -> Vec<(&'static str, Value)> {
         ("key_open", key_col(|k| k.open)),
         ("key_musical", key_col(|k| k.musical)),
         ("rating", int(t.rating.map(|r| i64::from(r.min(5))))),
-        ("color", int(t.color.map(|c| i64::from(TrackColor::nearest(c).rgb())))),
+        (
+            "color",
+            int(t.color.map(|c| i64::from(TrackColor::nearest(c).rgb()))),
+        ),
         ("play_count", int(t.play_count.filter(|c| *c >= 0))),
         ("duration_ms", int(t.duration_ms.and_then(round_i64))),
         ("bitrate", int(t.bitrate.map(i64::from).filter(|v| *v > 0))),
-        ("sample_rate", int(t.sample_rate.map(i64::from).filter(|v| *v > 0))),
+        (
+            "sample_rate",
+            int(t.sample_rate.map(i64::from).filter(|v| *v > 0)),
+        ),
         ("file_size", int(t.file_size.filter(|v| *v >= 0))),
     ]
 }
@@ -232,7 +273,10 @@ fn load_index(conn: &Connection, app: DjApp) -> Result<Index> {
         let path_lc: String = r.get(1)?;
         let size: Option<i64> = r.get(2)?;
         if let Some(size) = size {
-            by_name_size.entry((file_name(&path_lc), size)).or_default().push(id);
+            by_name_size
+                .entry((file_name(&path_lc), size))
+                .or_default()
+                .push(id);
         }
         by_path.insert(path_lc, id);
     }
@@ -244,7 +288,11 @@ fn load_index(conn: &Connection, app: DjApp) -> Result<Index> {
     while let Some(r) = rows.next()? {
         by_link.insert(r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
     }
-    Ok(Index { by_path, by_name_size, by_link })
+    Ok(Index {
+        by_path,
+        by_name_size,
+        by_link,
+    })
 }
 
 /// sync.md §3: app link, then path (ASCII-case-insensitive like `path_lc`), then name + size.
@@ -270,7 +318,9 @@ fn merge(
     now_ms: i64,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ImportReport> {
-    let app = snap.app.ok_or(DbError::Invalid("snapshot has no source app"))?;
+    let app = snap
+        .app
+        .ok_or(DbError::Invalid("snapshot has no source app"))?;
     let mut idx = load_index(tx, app)?;
     let mut report = ImportReport::default();
     let mut ids: HashMap<&str, i64> = HashMap::with_capacity(snap.tracks.len());
@@ -300,7 +350,10 @@ fn merge(
             report.added += 1;
             let lc = path.to_ascii_lowercase();
             if let Some(size) = t.file_size {
-                idx.by_name_size.entry((file_name(&lc), size)).or_default().push(id);
+                idx.by_name_size
+                    .entry((file_name(&lc), size))
+                    .or_default()
+                    .push(id);
             }
             idx.by_path.insert(lc, id);
             if !opts.playlists_only {
@@ -350,7 +403,11 @@ fn insert_track(
         Value::Text(path.to_owned()),
         Value::Integer(date_added),
         Value::Integer(now_ms),
-        if format.is_empty() { Value::Null } else { Value::Text(format) },
+        if format.is_empty() {
+            Value::Null
+        } else {
+            Value::Text(format)
+        },
     ];
     // `play_count` is NOT NULL DEFAULT 0, which an explicit NULL would not trigger.
     args.extend(fields.into_iter().map(|(col, v)| match v {
@@ -372,8 +429,13 @@ fn update_fields(
     let new = fields(t);
     let cols: Vec<&str> = new.iter().map(|f| f.0).collect();
     let current: Vec<Value> = tx
-        .prepare_cached(&format!("SELECT {} FROM track WHERE id = ?1", cols.join(", ")))?
-        .query_row([id], |r| (0..cols.len()).map(|i| r.get::<_, Value>(i)).collect())?;
+        .prepare_cached(&format!(
+            "SELECT {} FROM track WHERE id = ?1",
+            cols.join(", ")
+        ))?
+        .query_row([id], |r| {
+            (0..cols.len()).map(|i| r.get::<_, Value>(i)).collect()
+        })?;
     let key_pos = cols.iter().position(|c| *c == "key_camelot").unwrap_or(0);
     let key_ok = !opts.fill_empty_only || current.get(key_pos).is_none_or(is_empty_value);
     let mut sets = Vec::new();
@@ -514,7 +576,13 @@ fn import_playlists(
         return Ok(());
     }
     let total: i64 = tx.query_row("SELECT count(*) FROM playlist", [], |r| r.get(0))?;
-    let mut lists = Lists { tx, ids, now_ms, total, cancelled };
+    let mut lists = Lists {
+        tx,
+        ids,
+        now_ms,
+        total,
+        cancelled,
+    };
     let top = lists.child(None, opts.folder_name.trim(), "folder")?.0;
     for node in &snap.playlists {
         lists.node(Some(top), node, report)?;
@@ -556,7 +624,12 @@ impl Lists<'_> {
         Ok((self.tx.last_insert_rowid(), true))
     }
 
-    fn node(&mut self, parent: Option<i64>, node: &SnapNode, report: &mut ImportReport) -> Result<()> {
+    fn node(
+        &mut self,
+        parent: Option<i64>,
+        node: &SnapNode,
+        report: &mut ImportReport,
+    ) -> Result<()> {
         if (self.cancelled)() {
             return Err(DbError::Cancelled);
         }
@@ -619,7 +692,14 @@ fn export(conn: &Connection, lists: Option<&[i64]>) -> Result<Snapshot> {
             let id: i64 = row.get(0)?;
             let parent: Option<i64> = row.get(1)?;
             children.entry(parent).or_default().push(id);
-            rows.insert(id, ListRow { parent, name: row.get(2)?, kind: row.get(3)? });
+            rows.insert(
+                id,
+                ListRow {
+                    parent,
+                    name: row.get(2)?,
+                    kind: row.get(3)?,
+                },
+            );
         }
     }
     let roots: Vec<i64> = match lists {
@@ -656,9 +736,8 @@ fn export(conn: &Connection, lists: Option<&[i64]>) -> Result<Snapshot> {
     };
     let mut wanted: Vec<i64> = Vec::new();
     let mut seen_tracks = std::collections::HashSet::new();
-    let mut entries_stmt = conn.prepare(
-        "SELECT track_id FROM playlist_track WHERE playlist_id = ?1 ORDER BY position",
-    )?;
+    let mut entries_stmt = conn
+        .prepare("SELECT track_id FROM playlist_track WHERE playlist_id = ?1 ORDER BY position")?;
     let mut build = |id: i64| -> Result<SnapNode> {
         build_node(id, 1, &rows, &children, &mut |pl| {
             let ids = entries_stmt
@@ -680,13 +759,19 @@ fn export(conn: &Connection, lists: Option<&[i64]>) -> Result<Snapshot> {
     }
 
     if lists.is_none() {
-        let mut stmt = conn.prepare("SELECT id FROM track WHERE date_archived IS NULL ORDER BY id")?;
+        let mut stmt =
+            conn.prepare("SELECT id FROM track WHERE date_archived IS NULL ORDER BY id")?;
         wanted = stmt
             .query_map([], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
     }
     let tracks = load_tracks(conn, &wanted)?;
-    Ok(Snapshot { app: None, version: None, tracks, playlists })
+    Ok(Snapshot {
+        app: None,
+        version: None,
+        tracks,
+        playlists,
+    })
 }
 
 fn build_node(
@@ -705,9 +790,15 @@ fn build_node(
         for c in children.get(&Some(id)).into_iter().flatten() {
             kids.push(build_node(*c, depth + 1, rows, children, entries)?);
         }
-        Ok(SnapNode::Folder { name: row.name.clone(), children: kids })
+        Ok(SnapNode::Folder {
+            name: row.name.clone(),
+            children: kids,
+        })
     } else {
-        Ok(SnapNode::Playlist { name: row.name.clone(), entries: entries(id)? })
+        Ok(SnapNode::Playlist {
+            name: row.name.clone(),
+            entries: entries(id)?,
+        })
     }
 }
 
@@ -756,7 +847,9 @@ fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
                 disc_no: r.get(13)?,
                 bpm: r.get(14)?,
                 key: key_musical.or(key_camelot),
-                rating: r.get::<_, Option<i64>>(17)?.and_then(|v| u8::try_from(v).ok()),
+                rating: r
+                    .get::<_, Option<i64>>(17)?
+                    .and_then(|v| u8::try_from(v).ok()),
                 color: color.and_then(|c| u32::try_from(c).ok()),
                 play_count: r.get(19)?,
                 date_added_ms: r.get(20)?,

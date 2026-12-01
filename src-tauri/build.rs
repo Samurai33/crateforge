@@ -90,6 +90,17 @@ const COMMANDS: &[&str] = &[
     "dupes_clear_ignores",
     "tracks_archive",
     "track_reveal",
+    "sync_open",
+    "sync_source",
+    "sync_import_preview",
+    "sync_import",
+    "sync_options_get",
+    "sync_options_set",
+    "sync_is_running",
+    "sync_choose_target",
+    "sync_export_preview",
+    "sync_export",
+    "sync_last_report",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

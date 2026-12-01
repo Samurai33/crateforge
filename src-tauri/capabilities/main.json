@@ -91,6 +91,17 @@
     "allow-dupes-clear-ignores",
     "allow-tracks-archive",
     "allow-track-reveal",
+    "allow-sync-open",
+    "allow-sync-source",
+    "allow-sync-import-preview",
+    "allow-sync-import",
+    "allow-sync-options-get",
+    "allow-sync-options-set",
+    "allow-sync-is-running",
+    "allow-sync-choose-target",
+    "allow-sync-export-preview",
+    "allow-sync-export",
+    "allow-sync-last-report",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

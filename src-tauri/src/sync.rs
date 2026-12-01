@@ -1,0 +1,668 @@
+//! Import from and export to DJ apps (SYNC-01/03/07/21, SAFE-01/02/04/06/07/09, DD-09).
+//!
+//! Files are chosen with the native dialog opened from Rust, so a path never comes from the
+//! webview. Reading a DJ library is a read job; importing is a write job (library backed up
+//! first); exporting backs up the target file, writes to a temporary file next to it and
+//! renames it into place, reads it back to verify and restores the backup on a mismatch.
+
+// Tauri's command macro injects `State<'_, T>` by value; taking a reference is not supported.
+#![allow(clippy::needless_pass_by_value)]
+
+use std::io::{BufReader, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use cf_core::{
+    ApiError, ErrorCode,
+    snapshot::{DjApp, Snapshot, limits},
+    time::now_ms,
+};
+use cf_db::snapshot::{ImportOptions, ImportReport};
+use cf_formats::sync::{Blocker, PlanSummary, Support, SyncOptions, VerifyReport};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::State;
+
+use crate::{
+    commands::{exclusive, ids_from, join_error},
+    state::{AppState, save_setting, saved_list},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SourceKind {
+    Library,
+    M3u,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OpenedSource {
+    /// `None` for an M3U playlist.
+    pub app: Option<DjApp>,
+    pub file_name: String,
+    pub folder: String,
+    pub modified: Option<f64>,
+    pub size: f64,
+    pub version: Option<String>,
+    pub support: Support,
+    pub tracks: u32,
+    pub playlists: u32,
+    pub streaming: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TargetInfo {
+    pub app: DjApp,
+    pub file_name: String,
+    pub folder: String,
+    pub modified: Option<f64>,
+    pub version: Option<String>,
+    pub support: Support,
+    pub running: bool,
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExportPreview {
+    pub plan: PlanSummary,
+    pub blockers: Vec<Blocker>,
+    pub target: TargetInfo,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExportReport {
+    pub verify: VerifyReport,
+    pub rolled_back: bool,
+    /// File name of the target backup (in the app's backup folder), empty when there was none.
+    pub backup_file: String,
+    /// DD-09: archived tracks the app still lists ("Artist - Title").
+    pub remove_in_rekordbox: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SyncState {
+    source: Option<(OpenedSource, Arc<Snapshot>)>,
+    targets: Vec<(DjApp, PathBuf)>,
+    report: Option<ExportReport>,
+}
+
+pub(crate) type SyncCell = Arc<Mutex<SyncState>>;
+
+fn lock(cell: &SyncCell) -> std::sync::MutexGuard<'_, SyncState> {
+    cell.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn options_key(app: DjApp) -> String {
+    format!("sync_options.{}", app.key())
+}
+
+fn app_name(app: DjApp) -> &'static str {
+    match app {
+        DjApp::Rekordbox => "rekordbox",
+        DjApp::Traktor => "Traktor",
+        DjApp::AppleMusic => "Music",
+        DjApp::Serato => "Serato DJ",
+        DjApp::Engine => "Engine DJ",
+        DjApp::VirtualDj => "virtualdj",
+        DjApp::Mixxx => "mixxx",
+    }
+}
+
+/// Process names per app (docs/formats/dj-formats.md), lowercase, matched as prefixes.
+fn process_names(app: DjApp) -> &'static [&'static str] {
+    match app {
+        DjApp::Rekordbox => &["rekordbox"],
+        DjApp::Traktor => &["traktor"],
+        DjApp::AppleMusic => &["music", "itunes"],
+        DjApp::Serato => &["serato dj"],
+        DjApp::Engine => &["engine dj"],
+        DjApp::VirtualDj => &["virtualdj"],
+        DjApp::Mixxx => &["mixxx"],
+    }
+}
+
+/// SAFE-05 minimum: is the app running right now (`sysinfo` process names)?
+fn is_running(app: DjApp) -> bool {
+    // A system we can't inspect counts as "not running": the user still sees the target's state.
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return false;
+    };
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let names = process_names(app);
+    sys.processes().values().any(|p| {
+        let n = p.name().to_string_lossy().to_lowercase();
+        names.iter().any(|w| n.starts_with(w))
+    })
+}
+
+fn invalid(msg: &'static str) -> ApiError {
+    ApiError::new(ErrorCode::InvalidInput, msg)
+}
+
+/// A file the user picked: must be a regular file (no symlink, FIFO or device) under the cap.
+fn check_source(path: &Path) -> Result<std::fs::Metadata, ApiError> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|_| ApiError::new(ErrorCode::NotFound, "The file can't be read."))?;
+    if !meta.file_type().is_file() {
+        return Err(invalid("not a regular file"));
+    }
+    if meta.len() > limits::MAX_FILE_BYTES {
+        return Err(invalid("file too large"));
+    }
+    Ok(meta)
+}
+
+#[allow(clippy::cast_precision_loss)] // ms timestamps stay far below 2^53
+fn modified_ms(meta: &std::fs::Metadata) -> Option<f64> {
+    let t = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(t.as_millis() as f64)
+}
+
+fn names(path: &Path) -> (String, String) {
+    let file = path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let folder = path
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    (file, folder)
+}
+
+fn parse(
+    app: Option<DjApp>,
+    kind: SourceKind,
+    path: &Path,
+) -> Result<Snapshot, cf_formats::FormatError> {
+    let file = std::fs::File::open(path)?;
+    if kind == SourceKind::M3u {
+        let base = path
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"));
+        return cf_formats::m3u::read(BufReader::new(file), base.as_deref());
+    }
+    match app {
+        Some(DjApp::Rekordbox) => cf_formats::rekordbox::read(BufReader::new(file)),
+        Some(DjApp::Traktor) => cf_formats::traktor::read(BufReader::new(file)),
+        Some(DjApp::AppleMusic) => cf_formats::apple::read(BufReader::new(file)),
+        _ => Err(cf_formats::FormatError::Invalid("supported")),
+    }
+}
+
+fn count_playlists(nodes: &[cf_core::snapshot::SnapNode]) -> u32 {
+    nodes
+        .iter()
+        .map(|n| match n {
+            cf_core::snapshot::SnapNode::Folder { children, .. } => count_playlists(children),
+            cf_core::snapshot::SnapNode::Playlist { .. } => 1,
+        })
+        .sum()
+}
+
+/// Shows the native file picker for `app`'s library (or an M3U) and starts reading it in a job.
+/// `None` = cancelled; otherwise the job id (label `jobs.syncRead`), then see [`sync_source`].
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_open(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    app: Option<DjApp>,
+    kind: SourceKind,
+) -> Result<Option<u32>, ApiError> {
+    use tauri_plugin_dialog::DialogExt as _;
+    let (label, exts): (&str, &[&str]) = match (kind, app) {
+        (SourceKind::M3u, _) => ("M3U", &["m3u", "m3u8"]),
+        (_, Some(DjApp::Traktor)) => ("Traktor collection", &["nml"]),
+        (_, Some(DjApp::Rekordbox | DjApp::AppleMusic)) => ("XML", &["xml"]),
+        _ => return Err(invalid("this app can't be imported yet")),
+    };
+    let dialog = app_handle.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        dialog
+            .dialog()
+            .file()
+            .add_filter(label, exts)
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(join_error)?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let meta = check_source(&path)?;
+    let cell = Arc::clone(&state.sync);
+    let id = state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::Sync,
+            cf_jobs::JobMode::Read,
+            "jobs.syncRead",
+            move |ctx| {
+                let snap = parse(app, kind, &path)
+                    .map_err(|e| cf_jobs::JobError::failed("errors.sync_read_failed", e))?;
+                ctx.checkpoint()?;
+                let (file_name, folder) = names(&path);
+                #[allow(clippy::cast_precision_loss)]
+                let info = OpenedSource {
+                    app,
+                    file_name,
+                    folder,
+                    modified: modified_ms(&meta),
+                    size: meta.len() as f64,
+                    support: app.map_or(Support::Supported, |a| {
+                        cf_formats::sync::version_support(a, snap.version.as_deref())
+                    }),
+                    version: snap.version.clone(),
+                    tracks: u32::try_from(snap.tracks.len()).unwrap_or(u32::MAX),
+                    playlists: count_playlists(&snap.playlists),
+                    streaming: u32::try_from(
+                        snap.tracks.iter().filter(|t| t.path.is_none()).count(),
+                    )
+                    .unwrap_or(u32::MAX),
+                };
+                lock(&cell).source = Some((info, Arc::new(snap)));
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Some(id))
+}
+
+/// The source read by the last [`sync_open`] job.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn sync_source(state: State<'_, AppState>) -> Option<OpenedSource> {
+    lock(&state.sync).source.as_ref().map(|(i, _)| i.clone())
+}
+
+fn source(state: &AppState) -> Result<(OpenedSource, Arc<Snapshot>), ApiError> {
+    lock(&state.sync)
+        .source
+        .clone()
+        .ok_or_else(|| invalid("open a library first"))
+}
+
+fn check_import_options(opts: &ImportOptions) -> Result<(), ApiError> {
+    let n = opts.folder_name.trim().chars().count();
+    if n == 0 || n > 128 {
+        return Err(invalid("folder name length out of range"));
+    }
+    Ok(())
+}
+
+/// What importing the opened source would do (a rolled-back dry run).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_import_preview(
+    state: State<'_, AppState>,
+    options: ImportOptions,
+) -> Result<ImportReport, ApiError> {
+    check_import_options(&options)?;
+    let (_, snap) = source(&state)?;
+    exclusive(&state, move |db| {
+        db.preview_snapshot_import(&snap, &options, now_ms())
+    })
+    .await
+}
+
+/// Imports the opened source into the library (write job, library backed up first; not undoable).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn sync_import(
+    state: State<'_, AppState>,
+    options: ImportOptions,
+) -> Result<u32, ApiError> {
+    check_import_options(&options)?;
+    let (info, snap) = source(&state)?;
+    if info.support == Support::Unknown {
+        // SAFE-06: an unknown version is read-only — shown, never merged blindly.
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "unknown library version",
+        ));
+    }
+    let db = Arc::clone(&state.db);
+    state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::Sync,
+            cf_jobs::JobMode::Write,
+            "jobs.syncImport",
+            move |ctx| {
+                let report = db
+                    .import_snapshot(&snap, &options, now_ms(), &|| ctx.checkpoint().is_err())
+                    .map_err(|e| match e {
+                        cf_db::DbError::Cancelled => cf_jobs::JobError::Cancelled,
+                        other => cf_jobs::JobError::failed("errors.sync_import_failed", other),
+                    })?;
+                tracing::info!(
+                    added = report.added,
+                    matched = report.matched,
+                    "library imported"
+                );
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn sync_options_get(state: State<'_, AppState>, app: DjApp) -> SyncOptions {
+    // A malformed saved value falls back to the defaults.
+    let saved: Vec<SyncOptions> = saved_list(&state.db, &options_key(app));
+    saved.into_iter().next().unwrap_or_default()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn sync_options_set(
+    state: State<'_, AppState>,
+    app: DjApp,
+    options: SyncOptions,
+) -> Result<(), ApiError> {
+    if options.exclude_prefix.chars().count() > 64 {
+        return Err(invalid("prefix too long"));
+    }
+    save_setting(&state.db, &options_key(app), &[options])
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_is_running(app: DjApp) -> Result<bool, ApiError> {
+    tauri::async_runtime::spawn_blocking(move || is_running(app))
+        .await
+        .map_err(join_error)
+}
+
+/// A target the user picked: absent (a new Rekordbox XML) or a regular file — never a symlink.
+fn target_info(app: DjApp, path: &Path) -> Result<TargetInfo, ApiError> {
+    let (file_name, folder) = names(path);
+    let meta = std::fs::symlink_metadata(path).ok();
+    let exists = meta.is_some();
+    if let Some(m) = &meta
+        && (!m.file_type().is_file() || m.len() > limits::MAX_FILE_BYTES)
+    {
+        return Err(invalid("not a regular file"));
+    }
+    let version = if exists && app == DjApp::Traktor {
+        parse(Some(app), SourceKind::Library, path)
+            .ok()
+            .and_then(|s| s.version)
+    } else {
+        None
+    };
+    Ok(TargetInfo {
+        app,
+        file_name,
+        folder,
+        modified: meta.as_ref().and_then(modified_ms),
+        support: if exists {
+            cf_formats::sync::version_support(app, version.as_deref())
+        } else {
+            Support::Supported
+        },
+        version,
+        running: is_running(app),
+        exists,
+    })
+}
+
+/// Picks where to export: Traktor = the existing collection.nml; Rekordbox = a new or existing XML.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_choose_target(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    app: DjApp,
+) -> Result<Option<TargetInfo>, ApiError> {
+    use tauri_plugin_dialog::DialogExt as _;
+    let dialog = app_handle.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || match app {
+        DjApp::Traktor => dialog
+            .dialog()
+            .file()
+            .add_filter("Traktor collection", &["nml"])
+            .blocking_pick_file(),
+        DjApp::Rekordbox => dialog
+            .dialog()
+            .file()
+            .add_filter("XML", &["xml"])
+            .set_file_name("crateforge-rekordbox.xml")
+            .blocking_save_file(),
+        _ => None,
+    })
+    .await
+    .map_err(join_error)?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let info = tauri::async_runtime::spawn_blocking({
+        let path = path.clone();
+        move || target_info(app, &path)
+    })
+    .await
+    .map_err(join_error)??;
+    let mut sync = lock(&state.sync);
+    sync.targets.retain(|(a, _)| *a != app);
+    sync.targets.push((app, path));
+    Ok(Some(info))
+}
+
+fn target_path(state: &AppState, app: DjApp) -> Result<PathBuf, ApiError> {
+    lock(&state.sync)
+        .targets
+        .iter()
+        .find(|(a, _)| *a == app)
+        .map(|(_, p)| p.clone())
+        .ok_or_else(|| invalid("choose where to export first"))
+}
+
+/// Our snapshot for `app` before conversion: custom tags folded into comment/grouping (TAG-04).
+fn ours(db: &cf_db::Db, lists: Option<&[i64]>, opts: &SyncOptions) -> cf_db::Result<Snapshot> {
+    let mut snap = db.library_snapshot(lists)?;
+    if opts.tags_to != cf_formats::sync::TagTarget::None {
+        let tags = db.tag_pairs()?;
+        for t in &mut snap.tracks {
+            let Some(pairs) = t
+                .external_id
+                .parse::<i64>()
+                .ok()
+                .and_then(|id| tags.get(&id))
+            else {
+                continue;
+            };
+            let text = cf_formats::sync::tags_text(pairs);
+            let field = if opts.tags_to == cf_formats::sync::TagTarget::Comment {
+                &mut t.comment
+            } else {
+                &mut t.grouping
+            };
+            *field = Some(match field.take() {
+                Some(cur) if !cur.trim().is_empty() => format!("{cur} {text}"),
+                _ => text,
+            });
+        }
+    }
+    Ok(snap)
+}
+
+fn theirs(app: DjApp, path: &Path) -> Option<Snapshot> {
+    std::fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.file_type().is_file())?;
+    parse(Some(app), SourceKind::Library, path).ok()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_export_preview(
+    state: State<'_, AppState>,
+    app: DjApp,
+    lists: Option<Vec<f64>>,
+) -> Result<ExportPreview, ApiError> {
+    let path = target_path(&state, app)?;
+    let lists = lists.map(ids_from).transpose()?;
+    let opts = sync_options_get(state.clone(), app);
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let ours = ours(&db, lists.as_deref(), &opts).map_err(crate::commands::db_error)?;
+        let theirs = theirs(app, &path);
+        let (converted, plan) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
+        Ok(ExportPreview {
+            plan,
+            blockers: cf_formats::sync::sanity(&converted),
+            target: target_info(app, &path)?,
+        })
+    })
+    .await
+    .map_err(join_error)?
+}
+
+/// Writes `snap` for `app` to a temp file next to `path`, then renames it into place.
+fn write_target(
+    app: DjApp,
+    snap: &Snapshot,
+    original: Option<&[u8]>,
+    mirror: bool,
+    path: &Path,
+) -> std::io::Result<()> {
+    let tmp = path.with_extension("cf-tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let mut w = std::io::BufWriter::new(file);
+    let written = match app {
+        DjApp::Rekordbox => cf_formats::rekordbox::write(snap, &mut w),
+        DjApp::Traktor => cf_formats::traktor::write(snap, original, mirror, &mut w),
+        _ => Err(cf_formats::FormatError::Invalid("supported")),
+    };
+    let flushed = written
+        .map_err(std::io::Error::other)
+        .and_then(|()| w.flush());
+    if let Err(e) = flushed {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    drop(w);
+    std::fs::rename(&tmp, path)
+}
+
+/// Exports to the chosen target: running check → target backup → write (temp + rename) →
+/// verify → restore the backup on a mismatch (SAFE-01/02). Write job; see [`sync_last_report`].
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn sync_export(
+    state: State<'_, AppState>,
+    app: DjApp,
+    lists: Option<Vec<f64>>,
+) -> Result<u32, ApiError> {
+    let path = target_path(&state, app)?;
+    let lists = lists.map(ids_from).transpose()?;
+    let opts = sync_options_get(state.clone(), app);
+    let db = Arc::clone(&state.db);
+    let cell = Arc::clone(&state.sync);
+    let backups = state
+        .backup_dir
+        .parent()
+        .map_or_else(|| state.backup_dir.clone(), Path::to_path_buf)
+        .join(app.key());
+    state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::Sync,
+            cf_jobs::JobMode::Write,
+            "jobs.syncExport",
+            move |ctx| {
+                let fail = |key: &'static str| {
+                    move |e: &dyn std::fmt::Display| cf_jobs::JobError::failed(key, e.to_string())
+                };
+                if is_running(app) {
+                    return Err(cf_jobs::JobError::failed(
+                        "errors.sync_app_running",
+                        app_name(app),
+                    ));
+                }
+                let ours =
+                    ours(&db, lists.as_deref(), &opts).map_err(|e| fail("errors.internal")(&e))?;
+                let original = std::fs::symlink_metadata(&path)
+                    .ok()
+                    .filter(|m| m.file_type().is_file())
+                    .map(|_| std::fs::read(&path))
+                    .transpose()
+                    .map_err(|e| fail("errors.sync_read_failed")(&e))?;
+                let theirs = theirs(app, &path);
+                let (converted, _) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
+                if !cf_formats::sync::sanity(&converted).is_empty() {
+                    return Err(cf_jobs::JobError::failed(
+                        "errors.sync_blocked",
+                        "sanity checks failed",
+                    ));
+                }
+                ctx.checkpoint()?;
+                // Backup of the target as it was (SAFE-01).
+                let mut backup_file = String::new();
+                if let Some(bytes) = &original {
+                    std::fs::create_dir_all(&backups)
+                        .map_err(|e| fail("errors.backup_failed")(&e))?;
+                    let (name, _) = names(&path);
+                    backup_file = format!("{}-{name}", now_ms());
+                    let mut f = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(backups.join(&backup_file))
+                        .map_err(|e| fail("errors.backup_failed")(&e))?;
+                    f.write_all(bytes)
+                        .map_err(|e| fail("errors.backup_failed")(&e))?;
+                }
+                write_target(app, &converted, original.as_deref(), opts.mirror, &path)
+                    .map_err(|e| fail("errors.sync_write_failed")(&e))?;
+                // Verify by reading back (SAFE-02); restore the backup on a mismatch.
+                let verify = match parse(Some(app), SourceKind::Library, &path) {
+                    Ok(actual) => cf_formats::sync::verify(&converted, &actual),
+                    Err(_) => VerifyReport {
+                        ok: false,
+                        mismatches: vec!["sync.verify.unreadable".into()],
+                    },
+                };
+                let mut rolled_back = false;
+                if !verify.ok {
+                    rolled_back = match &original {
+                        Some(bytes) => std::fs::write(&path, bytes).is_ok(),
+                        None => std::fs::remove_file(&path).is_ok(),
+                    };
+                }
+                let remove_in_rekordbox = if app == DjApp::Rekordbox {
+                    db.archived_linked(app).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                lock(&cell).report = Some(ExportReport {
+                    verify,
+                    rolled_back,
+                    backup_file,
+                    remove_in_rekordbox,
+                });
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn sync_last_report(state: State<'_, AppState>) -> Option<ExportReport> {
+    lock(&state.sync).report.clone()
+}

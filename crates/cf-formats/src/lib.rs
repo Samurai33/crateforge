@@ -7,7 +7,10 @@
 
 pub mod apple;
 pub mod error;
+pub mod m3u;
+pub mod offsets;
 pub mod rekordbox;
+pub mod sync;
 pub mod traktor;
 
 pub use error::FormatError;
