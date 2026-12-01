@@ -65,6 +65,29 @@ fn check_values(values: &[String]) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Tracks carrying one of `values` in any of `fields` (decides whether to back up first).
+async fn affected(
+    state: &State<'_, AppState>,
+    fields: Vec<EditField>,
+    values: &[String],
+) -> Result<usize, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    let wanted: HashSet<String> = values.iter().cloned().collect();
+    blocking(move || {
+        let mut n = 0usize;
+        for f in fields {
+            n += db
+                .field_values(f)?
+                .into_iter()
+                .filter(|(v, _)| wanted.contains(v))
+                .map(|(_, c)| c as usize)
+                .sum::<usize>();
+        }
+        Ok(n)
+    })
+    .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cleanup_values(
@@ -115,23 +138,7 @@ pub(crate) async fn cleanup_rename(
             fields.push(f);
         }
     }
-    // Size of the edit decides whether to back up first.
-    let db = std::sync::Arc::clone(&state.db);
-    let wanted: HashSet<String> = from.iter().cloned().collect();
-    let counted = fields.clone();
-    let n = blocking(move || {
-        let mut n = 0usize;
-        for f in counted {
-            n += db
-                .field_values(f)?
-                .into_iter()
-                .filter(|(v, _)| wanted.contains(v))
-                .map(|(_, c)| c as usize)
-                .sum::<usize>();
-        }
-        Ok(n)
-    })
-    .await?;
+    let n = affected(&state, fields.clone(), &from).await?;
     exclusive_tracks(&state, n, move |db| {
         db.rename_values(&fields, &from, to.as_deref(), now_ms())
     })
@@ -166,7 +173,8 @@ pub(crate) async fn cleanup_to_tags(
     if category.len() > MAX_VALUE_BYTES {
         return Err(ApiError::new(ErrorCode::InvalidInput, "name too long"));
     }
-    exclusive(&state, move |db| {
+    let n = affected(&state, vec![field], &values).await?;
+    exclusive_tracks(&state, n, move |db| {
         db.values_to_tags(field, &values, &category, now_ms())
     })
     .await

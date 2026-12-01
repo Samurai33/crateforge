@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, BellOff, CheckCircle2, Clock, Lightbulb, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
@@ -63,6 +63,10 @@ export function HealthView() {
   const now = Date.now();
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['health'] });
+  // Actions here usually remove the row (or button) that had focus: move focus to the page
+  // heading instead of letting it fall to <body> (2.4.3). Two frames: after the row is gone.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const refocus = () => requestAnimationFrame(() => requestAnimationFrame(() => headingRef.current?.focus()));
   const run = async (f: () => Promise<unknown>, done?: string) => {
     try {
       await f();
@@ -73,6 +77,7 @@ export function HealthView() {
       setError(t(`errors.${toApiError(e).code}`));
     } finally {
       refresh();
+      refocus();
     }
   };
   const showTracks = (search: string) => {
@@ -173,7 +178,12 @@ export function HealthView() {
   return (
     <section aria-labelledby="health-heading" className="h-full overflow-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-        <h1 id="health-heading" className="font-semibold text-lg">
+        <h1
+          id="health-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-semibold text-lg outline-none focus-visible:outline-2 focus-visible:outline-focus"
+        >
           {t('health.title')}
         </h1>
         {health.isError && <p className="text-danger">{t('health.loadFailed')}</p>}

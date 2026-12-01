@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, RefreshCw, RotateCcw, Wand2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, ListBox, ListBoxItem, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands, type FixId, type FixPreviewRow } from '../../bindings';
+import { Grid, type GridColumn } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount, formatDate } from '../../lib/format';
 
@@ -15,9 +15,9 @@ const primary =
   'flex min-h-8 items-center gap-1.5 rounded-md bg-accent px-3 font-semibold text-accent-contrast outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:outline-offset-2 data-[disabled]:opacity-50';
 const box =
   'flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-border-strong group-data-[selected]:bg-accent group-data-[selected]:text-accent-contrast group-data-[indeterminate]:bg-accent group-data-[focus-visible]:outline-2 group-data-[focus-visible]:outline-focus';
-const ROW_HEIGHT = 56;
 /** Visual separator between old and new (screen readers hear "becomes"). */
 const ARROW = ' → ';
+const SEPARATOR = ' · ';
 
 /** The fixes' counts (from the last scan) and a way to start a scan. */
 export function useFixCounts() {
@@ -58,6 +58,12 @@ export function QuickFixesView() {
   }, [scan]);
   const total = list.reduce((n, c) => n + c.count, 0);
   const selected = fix ?? list.find((c) => c.count > 0)?.fix ?? null;
+  // Pin the fix shown first, so a rescan after applying doesn't swap the pane underneath the user.
+  useEffect(() => {
+    if (fix === null && selected !== null) {
+      setFix(selected);
+    }
+  }, [fix, selected]);
 
   return (
     <section aria-labelledby="fixes-heading" className="flex h-full min-h-0 flex-col">
@@ -92,7 +98,7 @@ export function QuickFixesView() {
               setFix(key as FixId);
             }
           }}
-          className="flex w-80 shrink-0 flex-col gap-0.5 overflow-auto border-border border-r p-2 outline-none"
+          className="flex w-[min(20rem,40%)] shrink-0 flex-col gap-0.5 overflow-auto border-border border-r p-2 outline-none"
         >
           {list.map((c) => (
             <ListBoxItem
@@ -198,7 +204,7 @@ function FixPreviewPane({ fix }: { fix: FixId }) {
           <Button onPress={ignore} isDisabled={ticked.size === 0} className={btn}>
             {t('fixes.ignore', { count: ticked.size, formatted: formatCount(ticked.size, locale) })}
           </Button>
-          {total > rows.length ? (
+          {total > rows.length && allTicked ? (
             <Button onPress={() => apply(null)} isDisabled={total === 0} className={primary}>
               {t('fixes.applyAll', { count: total, formatted: formatCount(total, locale) })}
             </Button>
@@ -209,89 +215,77 @@ function FixPreviewPane({ fix }: { fix: FixId }) {
           )}
         </div>
       </div>
-      <PreviewRows rows={rows} ticked={ticked} setTicked={setTicked} />
+      <PreviewGrid fix={fix} rows={rows} ticked={ticked} setTicked={setTicked} />
     </div>
   );
 }
 
-/** Virtualized list of tracks with their changes; a checkbox per track. */
-function PreviewRows({
+/** Tracks with their changes on the shared grid; the selection is what gets fixed or ignored. */
+function PreviewGrid({
+  fix,
   rows,
   ticked,
   setTicked,
 }: {
+  fix: FixId;
   rows: FixPreviewRow[];
   ticked: Set<number>;
   setTicked: (s: Set<number>) => void;
 }) {
   const { t } = useTranslation();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 6,
-  });
   const none = t('inspector.none');
+  const columns = useMemo<GridColumn<FixPreviewRow>[]>(
+    () => [
+      {
+        id: 'track',
+        header: t('fixes.trackColumn'),
+        width: 280,
+        cell: (r) => t('fixes.trackLine', { title: r.title ?? none, artist: r.artist ?? none }),
+      },
+      {
+        id: 'changes',
+        header: t('fixes.changesColumn'),
+        width: 560,
+        cell: (r) =>
+          r.changes.map((c, i) => (
+            <span key={c.field}>
+              {i > 0 && <span aria-hidden="true">{SEPARATOR}</span>}
+              <span className="text-fg-muted">
+                {t('fixes.fieldPrefix', { field: t(`fixes.fields.${c.field}`) })}
+              </span>
+              <del className="text-fg-muted">{c.old ?? none}</del>
+              <span aria-hidden="true">{ARROW}</span>
+              <span className="sr-only">{t('fixes.becomes')}</span>
+              <ins className="font-semibold no-underline">{c.new ?? none}</ins>
+            </span>
+          )),
+      },
+    ],
+    [t, none],
+  );
+  const selection = useMemo(
+    () => new Set(rows.flatMap((r, i) => (ticked.has(r.trackId ?? 0) ? [i] : []))),
+    [rows, ticked],
+  );
+  const onSelectionChange = useCallback(
+    (sel: Set<number>) => setTicked(new Set([...sel].map((i) => rows[i]?.trackId ?? 0))),
+    [rows, setTicked],
+  );
+  const getRow = useCallback((i: number) => rows[i], [rows]);
+  const noop = useCallback(() => {}, []);
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto border-border border-t">
-      <ul
-        aria-label={t('fixes.previewLabel')}
-        className="relative m-0 list-none p-0"
-        style={{ height: virtualizer.getTotalSize() }}
-      >
-        {virtualizer.getVirtualItems().map((item) => {
-          const row = rows[item.index];
-          if (!row) {
-            return null;
-          }
-          const id = row.trackId ?? 0;
-          return (
-            <li
-              key={item.key}
-              aria-setsize={rows.length}
-              aria-posinset={item.index + 1}
-              className="absolute left-0 flex w-full items-start gap-3 border-border/50 border-b px-4 py-1.5"
-              style={{ transform: `translateY(${item.start}px)`, height: ROW_HEIGHT }}
-            >
-              <Checkbox
-                aria-label={t('fixes.tickTrack', { title: row.title ?? none })}
-                isSelected={ticked.has(id)}
-                onChange={(on) => {
-                  const next = new Set(ticked);
-                  if (on) {
-                    next.add(id);
-                  } else {
-                    next.delete(id);
-                  }
-                  setTicked(next);
-                }}
-                className="group mt-0.5 flex items-center"
-              >
-                <span className={box}>
-                  <Check aria-hidden="true" size={12} className="invisible group-data-[selected]:visible" />
-                </span>
-              </Checkbox>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-fg-muted text-xs">
-                  {t('fixes.trackLine', { title: row.title ?? none, artist: row.artist ?? none })}
-                </span>
-                {row.changes.map((c) => (
-                  <span key={c.field} className="truncate">
-                    <span className="text-fg-muted">
-                      {t('fixes.fieldPrefix', { field: t(`fixes.fields.${c.field}`) })}
-                    </span>
-                    <del className="text-fg-muted">{c.old ?? none}</del>
-                    <span aria-hidden="true">{ARROW}</span>
-                    <span className="sr-only">{t('fixes.becomes')}</span>
-                    <ins className="font-semibold no-underline">{c.new ?? none}</ins>
-                  </span>
-                ))}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="min-h-0 flex-1 border-border border-t">
+      <Grid
+        label={t('fixes.previewLabel')}
+        rowCount={rows.length}
+        columns={columns}
+        getRow={getRow}
+        onRangeChange={noop}
+        selection={selection}
+        onSelectionChange={onSelectionChange}
+        loadingLabel={t('app.loading')}
+        resetKey={fix}
+      />
     </div>
   );
 }

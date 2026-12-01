@@ -18,6 +18,8 @@ pub const CLEANUP_LABEL: &str = "history.cleanup";
 /// Most values one action may name.
 pub const MAX_VALUES: usize = 10_000;
 const LOCKS_KEY: &str = "cleanup_locks";
+/// Cap on the stored lock list (all fields together).
+const MAX_LOCKS_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TAG_NAME: usize = 64;
 
 /// Fields the cleanup screens work on (closed: the column name comes from [`EditField`]).
@@ -152,11 +154,23 @@ impl Db {
         if values.len() > MAX_VALUES {
             return Err(DbError::Invalid("value count out of range"));
         }
+        // Only values the field actually holds can be locked: keeps the stored list small and
+        // bounded by the library (a lock on text that can't be stored would never match anyway).
+        let present: BTreeSet<String> = if locked {
+            self.field_values(field)?
+                .into_iter()
+                .map(|(v, _)| v)
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let mut all = self.all_locks()?;
         let set = all.entry(field_key(field)).or_default();
         for v in values {
             if locked {
-                set.insert(v.clone());
+                if present.contains(v) {
+                    set.insert(v.clone());
+                }
             } else {
                 set.remove(v);
             }
@@ -165,6 +179,9 @@ impl Db {
             return Err(DbError::Invalid("too many locked values"));
         }
         let json = serde_json::to_string(&all)?;
+        if json.len() > MAX_LOCKS_BYTES {
+            return Err(DbError::Invalid("too many locked values"));
+        }
         self.write(|tx| {
             tx.execute(
                 "INSERT INTO setting (key, value) VALUES (?1, ?2)

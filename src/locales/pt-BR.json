@@ -41,7 +41,9 @@
     "libraryGroup": "Biblioteca",
     "home": "Início",
     "genres": "Gêneros",
-    "artists": "Artistas"
+    "artists": "Artistas",
+    "fixesBadge_one": "{{formatted}} sugestão",
+    "fixesBadge_other": "{{formatted}} sugestões"
   },
   "search": {
     "label": "Buscar na biblioteca",
@@ -231,7 +233,9 @@
       "home": "Ir para o Início (saúde da biblioteca)",
       "genres": "Organizar gêneros",
       "artists": "Organizar artistas",
-      "recipe": "Receita de edição…"
+      "recipe": "Receita de edição…",
+      "quickFixes": "Ir para Correções Rápidas",
+      "fixesRescan": "Procurar Correções Rápidas de novo"
     }
   },
   "history": {
@@ -717,7 +721,6 @@
     "restored_one": "{{formatted}} faixa ignorada voltou.",
     "restored_other": "{{formatted}} faixas ignoradas voltaram.",
     "previewLabel": "Alterações",
-    "tickTrack": "Corrigir {{title}}",
     "trackLine": "{{title}} — {{artist}}",
     "becomes": " vira ",
     "names": {
@@ -784,7 +787,9 @@
       "year": "Ano",
       "bpm": "BPM"
     },
-    "fieldPrefix": "{{field}}: "
+    "fieldPrefix": "{{field}}: ",
+    "trackColumn": "Faixa",
+    "changesColumn": "Mudanças"
   },
   "health": {
     "title": "Saúde da biblioteca",
@@ -843,7 +848,8 @@
       "listLabel": "Gêneros",
       "category": "Gênero",
       "renameIntro_one": "Todas as faixas com este gênero recebem o novo nome. Dá para desfazer.",
-      "renameIntro_other": "Todas as faixas com estes {{formatted}} gêneros recebem um único nome. Dá para desfazer."
+      "renameIntro_other": "Todas as faixas com estes {{formatted}} gêneros recebem um único nome. Dá para desfazer.",
+      "column": "Gênero"
     },
     "artists": {
       "title": "Artistas",
@@ -853,7 +859,8 @@
       "category": "Artista",
       "includeOther": "Mudar também Remixer, Compositor e Artista do álbum",
       "renameIntro_one": "Todas as faixas com exatamente este texto de artista recebem o novo nome. Dá para desfazer.",
-      "renameIntro_other": "Todas as faixas com estas {{formatted}} grafias de artista recebem um único nome. Dá para desfazer."
+      "renameIntro_other": "Todas as faixas com estas {{formatted}} grafias de artista recebem um único nome. Dá para desfazer.",
+      "column": "Artista"
     },
     "loadFailed": "Não foi possível carregar os valores.",
     "failed": "Não foi possível fazer essa mudança. Valores travados não podem ser renomeados.",
@@ -862,7 +869,6 @@
     "selected_other": "{{formatted}} selecionados",
     "merge": "Mesclar…",
     "rename": "Renomear…",
-    "remove": "Remover das faixas",
     "toTags": "Copiar para tags personalizadas…",
     "lock": "Travar",
     "unlock": "Destravar",
@@ -899,7 +905,12 @@
     "toTagsApply": "Copiar para tags",
     "category": "Categoria da tag",
     "newValue": "Novo valor",
-    "nameRequired": "Digite um nome."
+    "nameRequired": "Digite um nome.",
+    "lockColumn": "Trava",
+    "tracksColumn": "Faixas",
+    "noValues": "Nenhum valor encontrado.",
+    "remove_one": "Remover {{formatted}} valor das faixas",
+    "remove_other": "Remover {{formatted}} valores das faixas"
   },
   "recipe": {
     "title_one": "Receita de edição · {{formatted}} faixa",
@@ -978,6 +989,8 @@
     "invalid": "Um passo está incompleto ou não combina com o campo. Confira os passos e tente de novo.",
     "started": "Aplicando a receita…",
     "done": "Receita aplicada.",
-    "stepNumber": "{{n}}."
+    "stepNumber": "{{n}}.",
+    "applyTo_one": "Aplicar a {{formatted}} faixa",
+    "applyTo_other": "Aplicar a {{formatted}} faixas"
   }
 }

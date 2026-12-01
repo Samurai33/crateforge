@@ -18,17 +18,21 @@ function Item({
   icon,
   label,
   badge,
+  badgeLabel,
 }: {
   id: View;
   icon: ReactNode;
   label: string;
   badge?: string | undefined;
+  /** Screen-reader wording for the badge ("1,234 suggestions"). */
+  badgeLabel?: string | undefined;
 }) {
   return (
     <ListBoxItem id={id} textValue={label} className={ITEM}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {badge && <span className="shrink-0 text-xs tabular-nums">{badge}</span>}
+      {badgeLabel && <span className="sr-only">{badgeLabel}</span>}
     </ListBoxItem>
   );
 }
@@ -70,6 +74,14 @@ export function Sidebar() {
             icon={<Wand2 aria-hidden="true" size={16} />}
             label={t('nav.quickFixes')}
             badge={fixTotal > 0 ? formatCount(fixTotal, i18n.resolvedLanguage ?? 'en') : undefined}
+            badgeLabel={
+              fixTotal > 0
+                ? t('nav.fixesBadge', {
+                    count: fixTotal,
+                    formatted: formatCount(fixTotal, i18n.resolvedLanguage ?? 'en'),
+                  })
+                : undefined
+            }
           />
           <Item id="genres" icon={<Shapes aria-hidden="true" size={16} />} label={t('nav.genres')} />
           <Item id="artists" icon={<Users aria-hidden="true" size={16} />} label={t('nav.artists')} />

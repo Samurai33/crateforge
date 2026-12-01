@@ -110,16 +110,17 @@ pub(crate) async fn health_hide(
 ) -> Result<(), ApiError> {
     let now = now_ms();
     let until = if dismiss { i64::MAX } else { now + SNOOZE_MS };
-    let db = std::sync::Arc::clone(&state.db);
-    blocking(move || db.set_health_hidden(item.key(), Some(until), now)).await
+    exclusive(&state, move |db| {
+        db.set_health_hidden(item.key(), Some(until), now)
+    })
+    .await
 }
 
 /// Shows every snoozed or dismissed item again.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn health_reset(state: State<'_, AppState>) -> Result<(), ApiError> {
-    let db = std::sync::Arc::clone(&state.db);
-    blocking(move || db.clear_health_hidden()).await
+    exclusive(&state, cf_db::Db::clear_health_hidden).await
 }
 
 /// Takes a library backup now (the same snapshot every write job takes first).

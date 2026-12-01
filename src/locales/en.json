@@ -41,7 +41,9 @@
     "libraryGroup": "Library",
     "home": "Home",
     "genres": "Genres",
-    "artists": "Artists"
+    "artists": "Artists",
+    "fixesBadge_one": "{{formatted}} suggestion",
+    "fixesBadge_other": "{{formatted}} suggestions"
   },
   "search": {
     "label": "Search library",
@@ -231,7 +233,9 @@
       "home": "Go to Home (library health)",
       "genres": "Clean up genres",
       "artists": "Clean up artists",
-      "recipe": "Edit recipe…"
+      "recipe": "Edit recipe…",
+      "quickFixes": "Go to Quick Fixes",
+      "fixesRescan": "Check for Quick Fixes again"
     }
   },
   "history": {
@@ -717,7 +721,6 @@
     "restored_one": "{{formatted}} ignored track is back.",
     "restored_other": "{{formatted}} ignored tracks are back.",
     "previewLabel": "Changes",
-    "tickTrack": "Fix {{title}}",
     "trackLine": "{{title}} — {{artist}}",
     "becomes": " becomes ",
     "names": {
@@ -784,7 +787,9 @@
       "year": "Year",
       "bpm": "BPM"
     },
-    "fieldPrefix": "{{field}}: "
+    "fieldPrefix": "{{field}}: ",
+    "trackColumn": "Track",
+    "changesColumn": "Changes"
   },
   "health": {
     "title": "Library health",
@@ -843,7 +848,8 @@
       "listLabel": "Genres",
       "category": "Genre",
       "renameIntro_one": "Every track with this genre gets the new name. You can undo it.",
-      "renameIntro_other": "Every track with these {{formatted}} genres gets one name. You can undo it."
+      "renameIntro_other": "Every track with these {{formatted}} genres gets one name. You can undo it.",
+      "column": "Genre"
     },
     "artists": {
       "title": "Artists",
@@ -853,7 +859,8 @@
       "category": "Artist",
       "includeOther": "Also change Remixer, Composer and Album Artist",
       "renameIntro_one": "Every track with this exact artist text gets the new name. You can undo it.",
-      "renameIntro_other": "Every track with these {{formatted}} artist spellings gets one name. You can undo it."
+      "renameIntro_other": "Every track with these {{formatted}} artist spellings gets one name. You can undo it.",
+      "column": "Artist"
     },
     "loadFailed": "Couldn't load the values.",
     "failed": "That change couldn't be made. Locked values can't be renamed.",
@@ -862,7 +869,6 @@
     "selected_other": "{{formatted}} selected",
     "merge": "Merge…",
     "rename": "Rename…",
-    "remove": "Remove from tracks",
     "toTags": "Copy to custom tags…",
     "lock": "Lock",
     "unlock": "Unlock",
@@ -899,7 +905,12 @@
     "toTagsApply": "Copy to tags",
     "category": "Tag category",
     "newValue": "New value",
-    "nameRequired": "Enter a name."
+    "nameRequired": "Enter a name.",
+    "lockColumn": "Lock",
+    "tracksColumn": "Tracks",
+    "noValues": "No values match.",
+    "remove_one": "Remove {{formatted}} value from tracks",
+    "remove_other": "Remove {{formatted}} values from tracks"
   },
   "recipe": {
     "title_one": "Edit recipe · {{formatted}} track",
@@ -978,6 +989,8 @@
     "invalid": "A step isn't complete or doesn't fit its field. Check the steps and try again.",
     "started": "Applying the recipe…",
     "done": "Recipe applied.",
-    "stepNumber": "{{n}}."
+    "stepNumber": "{{n}}.",
+    "applyTo_one": "Apply to {{formatted}} track",
+    "applyTo_other": "Apply to {{formatted}} tracks"
   }
 }

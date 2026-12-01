@@ -176,13 +176,32 @@ export function RecipeDialog() {
   };
   const patch = (i: number, p: Partial<RecipeStep>) =>
     change(items.map((x, j) => (j === i ? { ...x, step: { ...x.step, ...p } as RecipeStep } : x)));
+  // Moving or removing a step can unmount or disable the focused button: name the control that
+  // should get focus next and focus it once the list has re-rendered (2.4.3).
+  const [focusNext, setFocusNext] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusNext !== null) {
+      document.getElementById(focusNext)?.focus();
+      setFocusNext(null);
+    }
+  }, [focusNext]);
   const move = (i: number, by: -1 | 1) => {
     const next = [...items];
     const [s] = next.splice(i, 1);
     if (s) {
-      next.splice(i + by, 0, s);
+      const j = i + by;
+      next.splice(j, 0, s);
       change(next);
+      const atEdge = (by === -1 && j === 0) || (by === 1 && j === next.length - 1);
+      const dir = by === -1 ? (atEdge ? 'down' : 'up') : atEdge ? 'up' : 'down';
+      setFocusNext(next.length > 1 ? `recipe-step-${s.id}-${dir}` : `recipe-step-${s.id}-remove`);
     }
+  };
+  const remove = (i: number) => {
+    const next = items.filter((_, j) => j !== i);
+    change(next);
+    const after = next[i] ?? next[i - 1];
+    setFocusNext(after ? `recipe-step-${after.id}-remove` : 'recipe-add');
   };
   const ready = ids.length > 0 && steps.length > 0 && !steps.some(incomplete);
 
@@ -248,6 +267,7 @@ export function RecipeDialog() {
                       <span className="flex-1" />
                       <Button
                         className={icon}
+                        id={`recipe-step-${id}-up`}
                         aria-label={t('recipe.moveUp', { n: i + 1 })}
                         isDisabled={i === 0}
                         onPress={() => move(i, -1)}
@@ -256,6 +276,7 @@ export function RecipeDialog() {
                       </Button>
                       <Button
                         className={icon}
+                        id={`recipe-step-${id}-down`}
                         aria-label={t('recipe.moveDown', { n: i + 1 })}
                         isDisabled={i === steps.length - 1}
                         onPress={() => move(i, 1)}
@@ -264,8 +285,9 @@ export function RecipeDialog() {
                       </Button>
                       <Button
                         className={icon}
+                        id={`recipe-step-${id}-remove`}
                         aria-label={t('recipe.remove', { n: i + 1 })}
-                        onPress={() => change(items.filter((_, j) => j !== i))}
+                        onPress={() => remove(i)}
                       >
                         <Trash2 aria-hidden="true" size={14} />
                       </Button>
@@ -281,6 +303,7 @@ export function RecipeDialog() {
                   onChange={(v) => setAdding(v as Op)}
                 />
                 <Button
+                  id="recipe-add"
                   className={btn}
                   isDisabled={steps.length >= 32}
                   onPress={() => change([...items, { id: nextId.current++, step: newStep(adding) }])}
@@ -304,7 +327,7 @@ export function RecipeDialog() {
             <Button slot="close" className={btn}>
               {t('common.cancel')}
             </Button>
-            <Button onPress={runPreview} isDisabled={!ready || busy} className={btn}>
+            <Button onPress={runPreview} isDisabled={!ready} isPending={busy} className={btn}>
               {busy ? t('app.loading') : t('edit.preview.button')}
             </Button>
             <Button
@@ -312,7 +335,12 @@ export function RecipeDialog() {
               isDisabled={preview === null || preview.changes === 0}
               className={primary}
             >
-              {t('edit.apply')}
+              {preview && preview.tracks > 0
+                ? t('recipe.applyTo', {
+                    count: preview.tracks,
+                    formatted: formatCount(preview.tracks, locale),
+                  })
+                : t('edit.apply')}
             </Button>
           </div>
         </Dialog>

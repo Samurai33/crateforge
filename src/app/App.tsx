@@ -200,6 +200,12 @@ export function App() {
   const actions = useMemo<PaletteAction[]>(
     () => [
       { id: 'home', label: t('palette.actions.home'), run: () => useUi.getState().setView('home') },
+      {
+        id: 'quick-fixes',
+        label: t('palette.actions.quickFixes'),
+        run: () => useUi.getState().setView('quickFixes'),
+      },
+      { id: 'fixes-rescan', label: t('palette.actions.fixesRescan'), run: () => void commands.fixesScan() },
       { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
       { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
