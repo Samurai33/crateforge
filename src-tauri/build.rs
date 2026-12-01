@@ -77,6 +77,10 @@ const COMMANDS: &[&str] = &[
     "health_reset",
     "health_backup_now",
     "health_delete_empty_playlists",
+    "cleanup_values",
+    "cleanup_rename",
+    "cleanup_lock",
+    "cleanup_to_tags",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

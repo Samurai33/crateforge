@@ -78,6 +78,10 @@
     "allow-health-reset",
     "allow-health-backup-now",
     "allow-health-delete-empty-playlists",
+    "allow-cleanup-values",
+    "allow-cleanup-rename",
+    "allow-cleanup-lock",
+    "allow-cleanup-to-tags",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

@@ -16,6 +16,7 @@ import { useQuickTags } from '../features/edit/quickTags';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
+import { CleanupView } from '../features/fixes/CleanupView';
 import { QuickFixesView } from '../features/fixes/QuickFixesView';
 import { HealthView } from '../features/health/HealthView';
 import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
@@ -197,6 +198,8 @@ export function App() {
   const actions = useMemo<PaletteAction[]>(
     () => [
       { id: 'home', label: t('palette.actions.home'), run: () => useUi.getState().setView('home') },
+      { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
+      { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
       { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
@@ -395,6 +398,8 @@ export function App() {
             <QuickFixesView />
           ) : view === 'home' ? (
             <HealthView />
+          ) : view === 'genres' || view === 'artists' ? (
+            <CleanupView key={view} kind={view} />
           ) : (
             <ComingSoon />
           )}

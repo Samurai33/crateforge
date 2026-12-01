@@ -39,7 +39,9 @@
     "noPlaylists": "Nenhuma playlist ainda",
     "views": "Visualizações",
     "libraryGroup": "Biblioteca",
-    "home": "Início"
+    "home": "Início",
+    "genres": "Gêneros",
+    "artists": "Artistas"
   },
   "search": {
     "label": "Buscar na biblioteca",
@@ -224,7 +226,9 @@
       "removeFromPlaylist": "Remover seleção da playlist",
       "moveEntriesUp": "Subir seleção na playlist",
       "moveEntriesDown": "Descer seleção na playlist",
-      "home": "Ir para o Início (saúde da biblioteca)"
+      "home": "Ir para o Início (saúde da biblioteca)",
+      "genres": "Organizar gêneros",
+      "artists": "Organizar artistas"
     }
   },
   "history": {
@@ -235,7 +239,8 @@
     "relocate": "Relocalizar arquivos ausentes",
     "edit": "Editar tags",
     "tag": "Aplicar tags",
-    "smartFix": "Correção automática"
+    "smartFix": "Correção automática",
+    "cleanup": "Organizar valores"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -825,5 +830,71 @@
     "showHidden_one": "Mostrar {{formatted}} item oculto",
     "showHidden_other": "Mostrar {{formatted}} itens ocultos",
     "resetDone": "Os itens ocultos voltaram a aparecer."
+  },
+  "cleanup": {
+    "genres": {
+      "title": "Gêneros",
+      "summary_one": "{{formatted}} gênero",
+      "summary_other": "{{formatted}} gêneros",
+      "listLabel": "Gêneros",
+      "category": "Gênero",
+      "renameIntro_one": "Todas as faixas com este gênero recebem o novo nome. Dá para desfazer.",
+      "renameIntro_other": "Todas as faixas com estes {{formatted}} gêneros recebem um único nome. Dá para desfazer."
+    },
+    "artists": {
+      "title": "Artistas",
+      "summary_one": "{{formatted}} artista",
+      "summary_other": "{{formatted}} artistas",
+      "listLabel": "Artistas",
+      "category": "Artista",
+      "includeOther": "Mudar também Remixer, Compositor e Artista do álbum",
+      "renameIntro_one": "Todas as faixas com exatamente este texto de artista recebem o novo nome. Dá para desfazer.",
+      "renameIntro_other": "Todas as faixas com estas {{formatted}} grafias de artista recebem um único nome. Dá para desfazer."
+    },
+    "loadFailed": "Não foi possível carregar os valores.",
+    "failed": "Não foi possível fazer essa mudança. Valores travados não podem ser renomeados.",
+    "filter": "Filtrar",
+    "selected_one": "{{formatted}} selecionado",
+    "selected_other": "{{formatted}} selecionados",
+    "merge": "Mesclar…",
+    "rename": "Renomear…",
+    "remove": "Remover das faixas",
+    "toTags": "Copiar para tags personalizadas…",
+    "lock": "Travar",
+    "unlock": "Destravar",
+    "locked": "Travado",
+    "lockedHint": "Valores travados não podem ser renomeados, mesclados nem removidos. Destrave-os antes.",
+    "lockedDone_one": "Travado.",
+    "lockedDone_other": "{{count}} valores travados.",
+    "unlockedDone_one": "Destravado.",
+    "unlockedDone_other": "{{count}} valores destravados.",
+    "tracks_one": "{{formatted}} faixa",
+    "tracks_other": "{{formatted}} faixas",
+    "suggestions_one": "{{formatted}} mesclagem sugerida",
+    "suggestions_other": "{{formatted}} mesclagens sugeridas",
+    "firstSuggestions": "Mostrando as primeiras {{shown}}.",
+    "noSuggestions": "Nenhuma variação de grafia encontrada.",
+    "groupLine": "{{members}} → {{target}}",
+    "groupTracks_one": "{{formatted}} faixa no total",
+    "groupTracks_other": "{{formatted}} faixas no total",
+    "mergeShort": "Mesclar",
+    "mergeInto": "Mesclar {{members}} em {{target}}",
+    "keepApart": "Manter separados",
+    "keepApartLabel": "Manter separados e travar os valores agrupados com {{target}}",
+    "renamed_one": "{{formatted}} faixa alterada para “{{to}}”.",
+    "renamed_other": "{{formatted}} campos de faixa alterados para “{{to}}”.",
+    "removed_one": "Valor removido de {{formatted}} faixa.",
+    "removed_other": "Valor removido de {{formatted}} campos de faixa.",
+    "tagged_one": "{{formatted}} faixa marcada em {{category}}.",
+    "tagged_other": "{{formatted}} faixas marcadas em {{category}}.",
+    "mergeTitle": "Mesclar valores",
+    "renameTitle": "Renomear valor",
+    "toTagsTitle": "Copiar para tags personalizadas",
+    "toTagsIntro_one": "Cria uma tag personalizada com este nome e a adiciona às faixas. O campo continua como está.",
+    "toTagsIntro_other": "Cria uma tag personalizada para cada um dos {{formatted}} valores e a adiciona às faixas. O campo continua como está.",
+    "toTagsApply": "Copiar para tags",
+    "category": "Categoria da tag",
+    "newValue": "Novo valor",
+    "nameRequired": "Digite um nome."
   }
 }

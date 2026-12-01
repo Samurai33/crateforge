@@ -49,3 +49,17 @@ Run as one batch. Export/import `.cfrecipe` files. Assign a recipe to a watch fo
 
 ## Writing to files
 Fixes change DB only. "Write tags to files" (TAG-07) is a separate explicit action/job with SAFE-03 guard.
+
+## FIX-05/06 Genre & artist cleanup
+- Sidebar **Tools → Genres / Artists** (and the palette). Left: suggested merges — values whose fold key
+  (lowercase, no accents/punctuation, `&` = "and") matches, or differs by one typo (6+ chars) / two (12+),
+  swapped letters counting as one. Each: **Merge** into the most-used value, or **Keep apart** (locks them).
+- Right: every distinct value with its track count (virtualized, filter box). On a selection: **Rename/Merge…**
+  (one undoable action; backed up first above 1,000 tracks), **Remove from tracks**, **Copy to custom tags…**
+  (category "Genre"/"Artist" by default, created if missing; adding tags is undoable, the tags themselves stay),
+  **Lock/Unlock**. Locked values are never suggested as a member and can't be renamed or removed.
+- Artists: "Also change Remixer, Composer and Album Artist" (on by default) applies the rename to those fields too.
+> NOTE: values match as whole field text ("A & B" is its own value); splitting multi-artist strings comes
+> with LIB-17's Producer/Lyricist fields. Lexicon's "group under main genres" is covered by merging (or by
+> copying the sub-genres to custom tags first, then merging) — no separate genre hierarchy is stored.
+> Locks live in `setting.cleanup_locks` (`{column: [values]}`).

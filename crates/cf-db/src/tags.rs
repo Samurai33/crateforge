@@ -13,8 +13,8 @@ use crate::{Db, DbError, Result, edit::MAX_EDIT_TRACKS, history::Batch};
 /// Undo label of tagging (i18n key).
 pub const TAG_LABEL: &str = "history.tag";
 const MAX_NAME: usize = 64;
-const MAX_CATEGORIES: i64 = 64;
-const MAX_TAGS: i64 = 1024;
+pub(crate) const MAX_CATEGORIES: i64 = 64;
+pub(crate) const MAX_TAGS: i64 = 1024;
 
 /// A tag as shown on a track (grid chips, inspector).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

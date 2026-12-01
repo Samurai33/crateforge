@@ -6,6 +6,7 @@
 
 pub mod activity;
 pub mod bulk;
+pub mod cleanup;
 pub mod edit;
 pub mod files;
 pub mod fixes;

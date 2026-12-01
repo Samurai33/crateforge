@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod art;
+pub mod cleanup;
 pub mod fixes;
 pub mod read;
 

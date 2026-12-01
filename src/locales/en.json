@@ -39,7 +39,9 @@
     "noPlaylists": "No playlists yet",
     "views": "Views",
     "libraryGroup": "Library",
-    "home": "Home"
+    "home": "Home",
+    "genres": "Genres",
+    "artists": "Artists"
   },
   "search": {
     "label": "Search library",
@@ -224,7 +226,9 @@
       "removeFromPlaylist": "Remove selection from playlist",
       "moveEntriesUp": "Move selection up in playlist",
       "moveEntriesDown": "Move selection down in playlist",
-      "home": "Go to Home (library health)"
+      "home": "Go to Home (library health)",
+      "genres": "Clean up genres",
+      "artists": "Clean up artists"
     }
   },
   "history": {
@@ -235,7 +239,8 @@
     "relocate": "Relocate missing files",
     "edit": "Edit tags",
     "tag": "Tag tracks",
-    "smartFix": "Smart Fix"
+    "smartFix": "Smart Fix",
+    "cleanup": "Clean up values"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -825,5 +830,71 @@
     "showHidden_one": "Show {{formatted}} hidden item",
     "showHidden_other": "Show {{formatted}} hidden items",
     "resetDone": "Hidden items are shown again."
+  },
+  "cleanup": {
+    "genres": {
+      "title": "Genres",
+      "summary_one": "{{formatted}} genre",
+      "summary_other": "{{formatted}} genres",
+      "listLabel": "Genres",
+      "category": "Genre",
+      "renameIntro_one": "Every track with this genre gets the new name. You can undo it.",
+      "renameIntro_other": "Every track with these {{formatted}} genres gets one name. You can undo it."
+    },
+    "artists": {
+      "title": "Artists",
+      "summary_one": "{{formatted}} artist",
+      "summary_other": "{{formatted}} artists",
+      "listLabel": "Artists",
+      "category": "Artist",
+      "includeOther": "Also change Remixer, Composer and Album Artist",
+      "renameIntro_one": "Every track with this exact artist text gets the new name. You can undo it.",
+      "renameIntro_other": "Every track with these {{formatted}} artist spellings gets one name. You can undo it."
+    },
+    "loadFailed": "Couldn't load the values.",
+    "failed": "That change couldn't be made. Locked values can't be renamed.",
+    "filter": "Filter",
+    "selected_one": "{{formatted}} selected",
+    "selected_other": "{{formatted}} selected",
+    "merge": "Merge…",
+    "rename": "Rename…",
+    "remove": "Remove from tracks",
+    "toTags": "Copy to custom tags…",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "locked": "Locked",
+    "lockedHint": "Locked values can't be renamed, merged or removed. Unlock them first.",
+    "lockedDone_one": "Locked.",
+    "lockedDone_other": "Locked {{count}} values.",
+    "unlockedDone_one": "Unlocked.",
+    "unlockedDone_other": "Unlocked {{count}} values.",
+    "tracks_one": "{{formatted}} track",
+    "tracks_other": "{{formatted}} tracks",
+    "suggestions_one": "{{formatted}} suggested merge",
+    "suggestions_other": "{{formatted}} suggested merges",
+    "firstSuggestions": "Showing the first {{shown}}.",
+    "noSuggestions": "No spelling variants found.",
+    "groupLine": "{{members}} → {{target}}",
+    "groupTracks_one": "{{formatted}} track in total",
+    "groupTracks_other": "{{formatted}} tracks in total",
+    "mergeShort": "Merge",
+    "mergeInto": "Merge {{members}} into {{target}}",
+    "keepApart": "Keep apart",
+    "keepApartLabel": "Keep apart and lock the values grouped with {{target}}",
+    "renamed_one": "Changed {{formatted}} track to “{{to}}”.",
+    "renamed_other": "Changed {{formatted}} track fields to “{{to}}”.",
+    "removed_one": "Removed the value from {{formatted}} track.",
+    "removed_other": "Removed the value from {{formatted}} track fields.",
+    "tagged_one": "Tagged {{formatted}} track in {{category}}.",
+    "tagged_other": "Tagged {{formatted}} tracks in {{category}}.",
+    "mergeTitle": "Merge values",
+    "renameTitle": "Rename value",
+    "toTagsTitle": "Copy to custom tags",
+    "toTagsIntro_one": "Creates a custom tag with this name and adds it to its tracks. The field itself stays as it is.",
+    "toTagsIntro_other": "Creates a custom tag for each of the {{formatted}} values and adds it to their tracks. The field itself stays as it is.",
+    "toTagsApply": "Copy to tags",
+    "category": "Tag category",
+    "newValue": "New value",
+    "nameRequired": "Enter a name."
   }
 }

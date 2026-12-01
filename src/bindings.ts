@@ -181,6 +181,16 @@ export const commands = {
 	healthBackupNow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_backup_now", undefined, options),
 	/**  Moves every empty playlist to "Recently deleted" as one undoable action. Returns the count. */
 	healthDeleteEmptyPlaylists: (options?: InvokeOptions) => __TAURI_INVOKE<number>("health_delete_empty_playlists", undefined, options),
+	cleanupValues: (field: EditField, options?: InvokeOptions) => __TAURI_INVOKE<CleanupData>("cleanup_values", { field }, options),
+	/**
+	 *  Renames / merges `from` into `to` (`None` or blank = clear the field) in `field` and the
+	 *  `also` fields, as one undoable action (backed up first when many tracks change). Returns how
+	 *  many track fields changed.
+	 */
+	cleanupRename: (field: EditField, also: EditField[], from: string[], to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_rename", { field, also, from, to }, options),
+	cleanupLock: (field: EditField, values: string[], locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("cleanup_lock", { field, values, locked }, options),
+	/**  Copies values into custom tags of `category` (created if needed). Returns tracks tagged. */
+	cleanupToTags: (field: EditField, values: string[], category: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_to_tags", { field, values, category }, options),
 };
 
 /** Events */
@@ -290,6 +300,13 @@ export type BulkPreview_Serialize = {
 	tracks: number,
 	/**  The first changes, for review. */
 	sample: BulkChange_Serialize[],
+};
+
+export type CleanupData = {
+	/**  Every distinct value, most tracks first. */
+	values: FieldValue[],
+	/**  Values that look like spellings of the same thing. */
+	groups: MergeGroup[],
 };
 
 /**  Grid columns: order, hidden ids and widths (px). Ids are the grid's own column ids. */
@@ -430,6 +447,12 @@ export type FieldSummary_Serialize = {
 	/**  The shared value, when every selected track has the same one. */
 	value: string | null,
 	mixed: boolean,
+};
+
+export type FieldValue = {
+	value: string,
+	tracks: number,
+	locked: boolean,
 };
 
 export type FixCount = {
@@ -614,6 +637,15 @@ export type ListSource = { kind: "library" } |
 
 /**  How the rules of a list or group combine. */
 export type Match = "all" | "any";
+
+/**  A merge suggestion: `members` (each with its track count) all become `target`. */
+export type MergeGroup = {
+	target: string,
+	/**  Every value in the group except `target`, most tracks first. */
+	members: string[],
+	/**  Tracks across the whole group (target included). */
+	tracks: number,
+};
 
 /**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
 export type Overview = {

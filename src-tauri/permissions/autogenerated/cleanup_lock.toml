@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cleanup-lock"
+description = "Enables the cleanup_lock command without any pre-configured scope."
+commands.allow = ["cleanup_lock"]
+
+[[permission]]
+identifier = "deny-cleanup-lock"
+description = "Denies the cleanup_lock command without any pre-configured scope."
+commands.deny = ["cleanup_lock"]

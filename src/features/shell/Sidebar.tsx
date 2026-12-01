@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Copy, HeartPulse, Inbox, Library, RefreshCw, Wand2, X } from 'lucide-react';
+import { Bookmark, Copy, HeartPulse, Inbox, Library, RefreshCw, Shapes, Users, Wand2, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -71,6 +71,8 @@ export function Sidebar() {
             label={t('nav.quickFixes')}
             badge={fixTotal > 0 ? formatCount(fixTotal, i18n.resolvedLanguage ?? 'en') : undefined}
           />
+          <Item id="genres" icon={<Shapes aria-hidden="true" size={16} />} label={t('nav.genres')} />
+          <Item id="artists" icon={<Users aria-hidden="true" size={16} />} label={t('nav.artists')} />
           <Item id="duplicates" icon={<Copy aria-hidden="true" size={16} />} label={t('nav.duplicates')} />
           <Item id="sync" icon={<RefreshCw aria-hidden="true" size={16} />} label={t('nav.sync')} />
         </ListBoxSection>
