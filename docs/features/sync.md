@@ -32,6 +32,13 @@ pub trait DjAdapter: Send + Sync {
 2. Normalized path (case-insensitive on mac/win, volume remap applied).
 3. Fallback: filename + size; then partial hash. Unmatched → "Relocate?" list, never silently dropped.
 
+> NOTE (E10, `cf_db::snapshot`): Import mode is one transaction and **not undoable** (like folder import); the caller backs up first. Streaming references are stored with path `stream:<uri>` (`track.path` is NOT NULL UNIQUE) and exported back as `stream_uri`. Name+size fallback only matches when exactly one library track fits. The track `mix` field has no column yet and is not imported. Export leaves out archived tracks and smartlists (no stored entries; SYNC-14), and gives `external_id` = our track id and the key in musical notation.
+
+> NOTE (E10): on export, a track we synced before takes the target's id from `app_link` (SAFE-12), so a
+> relocated file updates the app's entry (Traktor rewrites LOCATION and playlist keys); an unlinked track whose
+> own id collides gets a `cf:` prefix. Sources without ids of their own (M3U, folders) import by path only and
+> write no `app_link`.
+
 ## 4. Field mapping (SYNC-08) — per target, saved in settings
 - Each of our fields → target field or `none`. Defaults sane per app.
 - Custom tags → `comment` (format `#Vibe:Dark #Situation:Peak`, configurable prefix/separator) or `grouping` / `genre` append.
@@ -46,6 +53,13 @@ pub trait DjAdapter: Send + Sync {
 - Loops: target without stored loops → hot cue at loop start labeled "LOOP 8".
 - We always keep hot and memory separate internally (SAFE-03). Never merge on import.
 - Times: internally ms `f64`; convert per format (seconds, samples, ms). Respect MP3 encoder delay offsets per app (see formats doc §MP3 offset).
+
+> NOTE (E10): SYNC-17 offsets are applied (export: ours → app before any target cue/grid is kept; import:
+> app → ours) from the MP3 encoder tag we now store (`track.encoder`, migration 0006; old rows get it on rescan).
+> The table values stay VERIFY; per-track beatshift detection and click-track fixtures need the analysis
+> pipeline and move to E13 (Beta 2). SYNC-21 folders: "Import folder as playlists" imports the folder, then one
+> playlist per folder with audio files, nested folders mirrored, under a top folder named after it (a folder
+> with files and subfolders gets a same-named playlist as its first child).
 
 ## 6. Safety pipeline (SAFE-01/02/05) — every apply
 1. `is_running()` → block with "Quit <app>" button or "Queue until closed" (poll every 5 s).

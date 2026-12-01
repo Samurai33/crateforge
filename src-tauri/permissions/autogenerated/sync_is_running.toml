@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-is-running"
+description = "Enables the sync_is_running command without any pre-configured scope."
+commands.allow = ["sync_is_running"]
+
+[[permission]]
+identifier = "deny-sync-is-running"
+description = "Denies the sync_is_running command without any pre-configured scope."
+commands.deny = ["sync_is_running"]

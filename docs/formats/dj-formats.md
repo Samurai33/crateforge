@@ -61,3 +61,15 @@ Proprietary DB (YapDatabase-like on mac). Lexicon supports it; research later. F
 - **Key table** (`cf-core::key`): 24 rows × {camelot "8A", open_key "1m", musical "Am", rekordbox Tonality, traktor index, engine index, serato string}.
 - **Colors**: each app palette as `[(r,g,b)]`; map with nearest Lab ΔE.
 - **Paths**: Traktor `/:` separators + volume; Engine/Serato drive-relative; rekordbox file URL; Windows drive letters ↔ mac volume names via LIB-14 remap table.
+
+> NOTE (E10 round 1, still **VERIFY** against real exports before shipping):
+> - Rekordbox: `POSITION_MARK` Type 1/2/3 written for fade-in/fade-out/load; `Metro="4/4"` on every TEMPO;
+>   hot slots above 7 written as-is; `album_artist` has no XML attribute (lost on export); playlist
+>   `KeyType="1"` (location keys) not resolved — real exports use `KeyType="0"`.
+> - Apple Music: XML plists only (binary rejected); DOCTYPE allowed only without internal subset/ENTITY;
+>   depth pre-scanned before the `plist` crate parses. `Album Rating Computed` not checked.
+> - Traktor: `KEY_NAMES` order (0..11 major from C, 12..23 minor from C); COLOR 1..7 RGB palette is an
+>   approximation; mac boot-volume detection is a heuristic ("Macintosh HD" default); grid written as
+>   `CUE_V2 TYPE=4 NAME="AutoGrid"`; playlist UUIDs are a deterministic hash; a fresh minimal NML (no
+>   VOLUMEID/MUSICBRAINZ) must be confirmed to load. Fields we hold as empty don't clear Traktor's value.
+>   BITRATE is stored in kbps (NML bps / 1000).

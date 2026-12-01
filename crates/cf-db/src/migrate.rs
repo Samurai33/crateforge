@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_strip_verbatim_paths.sql"),
     include_str!("../migrations/0004_fix_ignore.sql"),
     include_str!("../migrations/0005_dupes_archive.sql"),
+    include_str!("../migrations/0006_track_encoder.sql"),
 ];
 
 /// Migrates to the latest version. An existing library is snapshotted first

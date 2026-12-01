@@ -35,11 +35,14 @@ cf-db = { path = "../crates/cf-db" }
 cf-jobs = { path = "../crates/cf-jobs" }
 cf-scan = { path = "../crates/cf-scan" }
 cf-dedupe = { path = "../crates/cf-dedupe" }
+cf-formats = { path = "../crates/cf-formats" }
 cf-tags = { path = "../crates/cf-tags" }
 serde_json = "1.0.154"
 tauri-plugin-dialog = "2.9.0"
 # Reveal in Finder/Explorer only (SECURITY.md §4); used from Rust, the plugin is not registered for JS.
 tauri-plugin-opener = "2.7.3"
+# Detects a running DJ app before writing its library (SAFE-05, ARCHITECTURE.md §7); processes only.
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 serde.workspace = true
 specta.workspace = true
 tauri = { version = "2.13.0", features = ["isolation"] }

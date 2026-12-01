@@ -19,6 +19,11 @@ export const commands = {
 	 *  permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
 	 */
 	libraryImportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_import_folder", undefined, options),
+	/**
+	 *  Like [`library_import_folder`], then mirrors the folder tree as playlists under a top folder
+	 *  named after it (SYNC-21): one playlist per folder holding audio files.
+	 */
+	libraryImportFolderAsPlaylists: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_import_folder_as_playlists", undefined, options),
 	/**  Current and recently finished background jobs, newest first. */
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */
@@ -95,6 +100,13 @@ export const commands = {
 	libraryRemapRemove: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remap_remove", { from }, options),
 	/**  The folder all missing tracks share (to prefill "old location"), if any. */
 	libraryMissingPrefix: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("library_missing_prefix", undefined, options),
+	/**  How many tracks live outside the approved folders, and the folder they share. */
+	libraryOutsideRoots: (options?: InvokeOptions) => __TAURI_INVOKE<OutsideRoots_Serialize>("library_outside_roots", undefined, options),
+	/**
+	 *  Asks the user for a music folder (native dialog) and approves it as a library root without
+	 *  importing it, so already-imported tracks there can play. `None` = dialog cancelled.
+	 */
+	libraryApproveFolder: (options?: InvokeOptions) => __TAURI_INVOKE<OutsideRoots_Serialize | null>("library_approve_folder", undefined, options),
 	/**  Every category with its tags and track counts. */
 	tagsList: (options?: InvokeOptions) => __TAURI_INVOKE<TagCategory_Serialize[]>("tags_list", undefined, options),
 	tagCategoryCreate: (name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_category_create", { name, color }, options),
@@ -215,6 +227,29 @@ export const commands = {
 	 *  is exposed to the webview, SECURITY.md §4). The path is checked through `fs_guard`.
 	 */
 	trackReveal: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("track_reveal", { track }, options),
+	/**
+	 *  Shows the native file picker for `app`'s library (or an M3U) and starts reading it in a job.
+	 *  `None` = cancelled; otherwise the job id (label `jobs.syncRead`), then see [`sync_source`].
+	 */
+	syncOpen: (app: DjApp | null, kind: SourceKind, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("sync_open", { app, kind }, options),
+	/**  The source read by the last [`sync_open`] job. */
+	syncSource: (options?: InvokeOptions) => __TAURI_INVOKE<OpenedSource_Serialize | null>("sync_source", undefined, options),
+	/**  What importing the opened source would do (a rolled-back dry run). */
+	syncImportPreview: (options: ImportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("sync_import_preview", { options }, _options),
+	/**  Imports the opened source into the library (write job, library backed up first; not undoable). */
+	syncImport: (options: ImportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<number>("sync_import", { options }, _options),
+	syncOptionsGet: (app: DjApp, options?: InvokeOptions) => __TAURI_INVOKE<SyncOptions>("sync_options_get", { app }, options),
+	syncOptionsSet: (app: DjApp, options: SyncOptions, _options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_options_set", { app, options }, _options),
+	syncIsRunning: (app: DjApp, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_is_running", { app }, options),
+	/**  Picks where to export: Traktor = the existing collection.nml; Rekordbox = a new or existing XML. */
+	syncChooseTarget: (app: DjApp, options?: InvokeOptions) => __TAURI_INVOKE<TargetInfo_Serialize | null>("sync_choose_target", { app }, options),
+	syncExportPreview: (app: DjApp, lists: (number | null)[] | null, options?: InvokeOptions) => __TAURI_INVOKE<ExportPreview_Serialize>("sync_export_preview", { app, lists }, options),
+	/**
+	 *  Exports to the chosen target: running check → target backup → write (temp + rename) →
+	 *  verify → restore the backup on a mismatch (SAFE-01/02). Write job; see [`sync_last_report`].
+	 */
+	syncExport: (app: DjApp, lists: (number | null)[] | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("sync_export", { app, lists }, options),
+	syncLastReport: (options?: InvokeOptions) => __TAURI_INVOKE<ExportReport | null>("sync_last_report", undefined, options),
 };
 
 /** Events */
@@ -273,6 +308,14 @@ export type BatchSummary = {
 	at: number | null,
 	changes: number,
 	undone: boolean,
+};
+
+/**  A problem that blocks an export (SAFE-07). */
+export type Blocker = {
+	/**  Track `external_id` in our snapshot. */
+	track: string,
+	/**  i18n key, e.g. `sync.blockers.bpmRange`. */
+	reason: string,
 };
 
 /**  One value that would change. */
@@ -364,6 +407,10 @@ export type CueInfo_Serialize = {
 	label: string | null,
 };
 
+export type CuePolicy = "never" | 
+/**  Default: only tracks the target has no cues for. */
+"ifTargetEmpty" | "mergeSlots" | "overwrite";
+
 /**  A list in "Recently deleted" (with everything that was inside it). */
 export type DeletedList = {
 	id: number | null,
@@ -373,6 +420,9 @@ export type DeletedList = {
 	/**  Lists inside it (deleted with it). */
 	children: number,
 };
+
+/**  The DJ apps (and file formats) we read or write. */
+export type DjApp = "rekordbox" | "traktor" | "apple_music" | "serato" | "engine" | "virtual_dj" | "mixxx";
 
 export type DupeGroupView = DupeGroupView_Serialize | DupeGroupView_Deserialize;
 
@@ -507,6 +557,29 @@ export type ErrorCode =
 "conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
+
+export type ExportPreview = ExportPreview_Serialize | ExportPreview_Deserialize;
+
+export type ExportPreview_Deserialize = {
+	plan: PlanSummary,
+	blockers: Blocker[],
+	target: TargetInfo_Deserialize,
+};
+
+export type ExportPreview_Serialize = {
+	plan: PlanSummary,
+	blockers: Blocker[],
+	target: TargetInfo_Serialize,
+};
+
+export type ExportReport = {
+	verify: VerifyReport,
+	rolledBack: boolean,
+	/**  File name of the target backup (in the app's backup folder), empty when there was none. */
+	backupFile: string,
+	/**  DD-09: archived tracks the app still lists ("Artist - Title"). */
+	removeInRekordbox: string[],
+};
 
 /**  Per-track facts for keeper selection and the review table. */
 export type FactsRow = FactsRow_Serialize | FactsRow_Deserialize;
@@ -671,6 +744,29 @@ export type FixScan_Serialize = {
 /**  Items the page can show. Closed set: it is also the key stored for snooze/dismiss. */
 export type HealthItem = "missingFiles" | "backupOverdue" | "unanalyzed" | "noCues" | "quickFixes" | "emptyPlaylists" | "tooManyGenres";
 
+export type ImportOptions = {
+	/**  SYNC-15: only playlists + their tracks (tracks are still matched / added). */
+	playlistsOnly: boolean,
+	importCues: boolean,
+	/**  ANA-08: keep our existing beatgrid. */
+	keepExistingGrids: boolean,
+	/**  Never overwrite a non-empty field of ours. */
+	fillEmptyOnly: boolean,
+	/**  Top-level folder the app's playlists go under (e.g. "Rekordbox"). */
+	folderName: string,
+};
+
+export type ImportReport = {
+	added: number,
+	matched: number,
+	updated: number,
+	playlists: number,
+	entries: number,
+	streaming: number,
+	/**  Playlist entries pointing at no track (skipped). */
+	orphans: number,
+};
+
 /**  Snapshot of a job, sent to the UI. */
 export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;
 
@@ -718,6 +814,10 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
+
+export type KeyFormat = "camelot" | "openKey" | "musical" | 
+/**  Camelot with a leading zero ("08A") for apps that sort keys as text (SYNC-16). */
+"camelotPadded";
 
 export type LibraryHealth = LibraryHealth_Serialize | LibraryHealth_Deserialize;
 
@@ -833,10 +933,89 @@ export type MergeOptions = {
 	fillEmptyFields: boolean,
 };
 
+export type OpenedSource = OpenedSource_Serialize | OpenedSource_Deserialize;
+
+export type OpenedSource_Deserialize = {
+	/**  `None` for an M3U playlist. */
+	app?: DjApp | null,
+	fileName: string,
+	folder: string,
+	modified?: number | null,
+	size: number | null,
+	version?: string | null,
+	support: Support,
+	tracks: number,
+	playlists: number,
+	streaming: number,
+};
+
+export type OpenedSource_Serialize = {
+	/**  `None` for an M3U playlist. */
+	app: DjApp | null,
+	fileName: string,
+	folder: string,
+	modified: number | null,
+	size: number | null,
+	version: string | null,
+	support: Support,
+	tracks: number,
+	playlists: number,
+	streaming: number,
+};
+
+/**
+ *  Tracks whose file is in a folder that isn't an approved library root (typically after
+ *  importing another app's library): they can't be played or checked until a folder is approved.
+ */
+export type OutsideRoots = OutsideRoots_Serialize | OutsideRoots_Deserialize;
+
+/**
+ *  Tracks whose file is in a folder that isn't an approved library root (typically after
+ *  importing another app's library): they can't be played or checked until a folder is approved.
+ */
+export type OutsideRoots_Deserialize = {
+	count: number,
+	/**  The folder they all share, to name in the hint (`None` when they share none). */
+	folder?: string | null,
+};
+
+/**
+ *  Tracks whose file is in a folder that isn't an approved library root (typically after
+ *  importing another app's library): they can't be played or checked until a folder is approved.
+ */
+export type OutsideRoots_Serialize = {
+	count: number,
+	/**  The folder they all share, to name in the hint (`None` when they share none). */
+	folder: string | null,
+};
+
+/**  Hot cues beyond the target's slots, or memory cues on a target without them (SYNC-11). */
+export type OverflowCues = "drop" | 
+/**  To free hot slots from the end, then dropped. */
+"freeHotSlots" | 
+/**  Memory cue when the target has them, else dropped. */
+"toMemory";
+
 /**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
 export type Overview = {
 	columns: number,
 	data: number[],
+};
+
+/**  Counts of what an export would change in the target (the diff, SAFE-04). */
+export type PlanSummary = {
+	tracksAdded: number,
+	tracksUpdated: number,
+	/**  Mirror only. */
+	tracksRemoved: number,
+	playlistsAdded: number,
+	playlistsUpdated: number,
+	playlistsRemoved: number,
+	cuesWritten: number,
+	/**  Cues dropped or converted because the target can't hold them (SYNC-11), with reasons. */
+	cueWarnings: string[],
+	/**  Field names the target will recompute or can't store (e.g. `albumArtist` in Rekordbox XML). */
+	fieldsLost: string[],
 };
 
 export type PlaybackState = "idle" | "playing" | "paused" | "ended" | "error";
@@ -1094,6 +1273,8 @@ export type SortSpec = {
 	descending: boolean,
 };
 
+export type SourceKind = "library" | "m3u";
+
 /**  One autocomplete entry. */
 export type Suggestion = {
 	/**  What the list shows (`artist:`, `Daft Punk`, `8A`). */
@@ -1102,6 +1283,25 @@ export type Suggestion = {
 	query: string,
 	/**  `true` for a field name (`artist:`), `false` for a value. */
 	isField: boolean,
+};
+
+/**  Whether we know how to write this version of a target safely (SAFE-06). */
+export type Support = "supported" | 
+/**  Unknown version: read-only with a warning. */
+"unknown";
+
+/**  Per-target options, saved in `setting` per app (sync.md §4). */
+export type SyncOptions = {
+	cuePolicy: CuePolicy,
+	overflow: OverflowCues,
+	/**  ANA-08: keep the target's grid when it has one. */
+	protectGrids: boolean,
+	keyFormat: KeyFormat,
+	tagsTo: TagTarget,
+	/**  SYNC-16: playlists/folders whose name starts with this are left out (empty = none). */
+	excludePrefix: string,
+	/**  Mirror mode (deletes in the target). Off = Merge: never deletes (SAFE-01). */
+	mirror: boolean,
 };
 
 export type TagCategory = TagCategory_Serialize | TagCategory_Deserialize;
@@ -1148,6 +1348,35 @@ export type TagInfo = {
 	name: string,
 	/**  Tracks carrying this tag. */
 	count: number,
+};
+
+/**  Where custom tags go on export (TAG-04 / SYNC-08). */
+export type TagTarget = "none" | 
+/**  `#Vibe:Dark #Situation:Peak` appended to the comment. */
+"comment" | "grouping";
+
+export type TargetInfo = TargetInfo_Serialize | TargetInfo_Deserialize;
+
+export type TargetInfo_Deserialize = {
+	app: DjApp,
+	fileName: string,
+	folder: string,
+	modified?: number | null,
+	version?: string | null,
+	support: Support,
+	running: boolean,
+	exists: boolean,
+};
+
+export type TargetInfo_Serialize = {
+	app: DjApp,
+	fileName: string,
+	folder: string,
+	modified: number | null,
+	version: string | null,
+	support: Support,
+	running: boolean,
+	exists: boolean,
 };
 
 export type TextPreset = 
@@ -1383,6 +1612,13 @@ export type TrackRow_Serialize = {
 	lastPlayed: number | null,
 	/**  Position in the playlist being shown (0-based), when the grid shows a playlist. */
 	entry: number | null,
+};
+
+/**  What reading the target back found versus what we wrote (SAFE-02). */
+export type VerifyReport = {
+	ok: boolean,
+	/**  i18n keys with counts, e.g. `sync.verify.trackCount`. */
+	mismatches: string[],
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

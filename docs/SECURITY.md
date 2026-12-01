@@ -37,6 +37,7 @@
   credentials) → canonical containment (symlink escapes). Everything outside the roots is `OutsideRoots`, so errors
   don't reveal what exists elsewhere. `check_new` refuses an existing target (file or symlink). Whole drives can't
   be approved as roots; `GuardedPath::is_root()` must be refused by delete/move.
+> NOTE (E10): files the user picks in the native dialog (DJ-app import sources and export targets) are an explicit exception to the fs_guard roots: the path comes from the OS dialog opened by Rust (user intent), is checked as a regular file (no symlink) under the size cap, and exports apply via a unique temp file + `sync_all` + rename.
 - Remaining TOCTOU gap (by design, a checked path is not a handle): writers open with `create_new(true)` (`O_EXCL`,
   never follows a final symlink) and destructive ops re-check right before acting.
 - Secrets: `cf_online::secrets` — closed `SecretKey` enum, `Secret` redacts itself in Debug/Display, printable-ASCII only,
@@ -47,6 +48,7 @@
 - Max sizes: tag frame 16 MiB, embedded art 20 MiB, XML/NML 512 MiB, any decompressed blob 64 MiB (zip-bomb guard), recursion depth 64.
 - XML: `quick-xml` (no DTD/entity expansion → no XXE/billion-laughs). Reject DOCTYPE.
 - SQLite targets (Engine, Mixxx, rekordbox): open read-only for import (`?mode=ro&immutable=1` on a copy), never `ATTACH` user paths in our DB.
+> NOTE (E10): an Apple plist DOCTYPE is accepted (every Library.xml has one), but an internal subset (`[`) or `<!ENTITY` is rejected and no external DTD is ever fetched.
 - Decoders run in rayon tasks with a per-file time budget (30 s) and `catch_unwind`; a bad file marks the track `analysis_error`, never crashes the app.
 - Release gate: `cargo fuzz` targets for Serato TLV, Markers2, NML, rekordbox XML, Engine blobs, ANLZ — 10 min each, zero crashes.
 

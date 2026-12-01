@@ -3,6 +3,7 @@
 
 pub mod art;
 pub mod cleanup;
+pub mod encoder;
 pub mod fixes;
 pub mod read;
 pub mod recipe;

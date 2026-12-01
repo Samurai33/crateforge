@@ -34,6 +34,9 @@ import { CommandPalette, type PaletteAction } from '../features/shell/CommandPal
 import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
+import { useSyncActions } from '../features/sync/api';
+import { SyncDialogs } from '../features/sync/SyncDialogs';
+import { SyncView } from '../features/sync/SyncView';
 import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
 import { toApiError } from '../lib/api';
 import { TRACK_COLORS } from '../lib/colors';
@@ -70,9 +73,10 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.recipe': 'recipe.done',
   'jobs.dupeScan': 'dupes.scanDone',
   'jobs.mergeDuplicates': 'dupes.mergeDone',
+  'jobs.syncImport': 'sync.import.done',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
-const QUIET_JOBS = new Set(['jobs.waveform']);
+const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);
 
 /** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
 export function App() {
@@ -101,6 +105,7 @@ export function App() {
   const importFolder = useImportFolder();
   const player = usePlayerActions();
   const files = useFileActions();
+  const sync = useSyncActions();
   usePlayerEvents();
   useRelocateEvents();
 
@@ -121,6 +126,10 @@ export function App() {
           }
           if (job.label === 'jobs.dupeScan' || job.label === 'jobs.mergeDuplicates') {
             void queryClient.invalidateQueries({ queryKey: ['dupes'] });
+          }
+          if (job.label === 'jobs.syncImport' || job.label === 'jobs.syncExport') {
+            void queryClient.invalidateQueries({ queryKey: ['lists'] });
+            void queryClient.invalidateQueries({ queryKey: ['sync'] });
           }
           if (job.label === 'jobs.fixApply') {
             // Counts are stale after a fix: rescan in the background.
@@ -249,6 +258,22 @@ export function App() {
       { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
       { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
+      {
+        id: 'importFolderAsPlaylists',
+        label: t('palette.actions.importFolderAsPlaylists'),
+        run: () => void importFolder(true),
+      },
+      ...(['rekordbox', 'traktor', 'apple_music', 'm3u'] as const).map((app) => ({
+        id: `sync-import-${app}`,
+        label: t(`palette.actions.syncImport.${app}`),
+        run: () => void sync.startImport(app),
+      })),
+      ...(['rekordbox', 'traktor'] as const).map((app) => ({
+        id: `sync-export-${app}`,
+        label: t(`palette.actions.syncExport.${app}`),
+        run: () => sync.startExport(app),
+      })),
+      { id: 'welcome', label: t('palette.actions.welcome'), run: sync.openGuide },
       { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
       { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
       { id: 'remap', label: t('palette.actions.remap'), run: files.openRemap },
@@ -409,6 +434,7 @@ export function App() {
       setDialog,
       i18n,
       importFolder,
+      sync,
       player,
       relocateReady,
       runHistory,
@@ -452,6 +478,8 @@ export function App() {
             <CleanupView key={view} kind={view} />
           ) : view === 'duplicates' ? (
             <DuplicatesView />
+          ) : view === 'sync' ? (
+            <SyncView />
           ) : (
             <ComingSoon />
           )}
@@ -470,6 +498,7 @@ export function App() {
       <SaveViewDialog />
       <ListDialogs />
       <RemapDialog />
+      <SyncDialogs />
       {/* data-live-announcer: React Aria keeps this region visible to assistive tech while a modal
           dialog hides the rest of the app, so messages still get announced. */}
       <p aria-live="polite" data-live-announcer="true" className="sr-only">

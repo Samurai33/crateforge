@@ -19,6 +19,8 @@ pub struct NewTrack {
     pub sample_rate: Option<i64>,
     pub bit_depth: Option<i64>,
     pub channels: Option<i64>,
+    /// MP3 encoder string (SYNC-17); `None` = unknown or not an MP3.
+    pub encoder: Option<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub remixer: Option<String>,
@@ -68,9 +70,9 @@ impl Db {
                    bitrate, sample_rate, bit_depth, channels, title, artist, remixer, album,
                    album_artist, label, genre, composer, grouping, comment, year, track_no, disc_no,
                    isrc, bpm, key_camelot, key_open, key_musical, rating, date_added, date_modified,
-                   missing, art_sha)
+                   missing, art_sha, encoder)
                  VALUES (?1, lower(?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                   ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, 0, ?30)
+                   ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, 0, ?30, ?31)
                  ON CONFLICT(path) DO UPDATE SET
                    hash_partial = CASE WHEN file_size IS excluded.file_size
                        AND file_mtime IS excluded.file_mtime THEN hash_partial END,
@@ -95,7 +97,8 @@ impl Db {
                    key_musical = coalesce(excluded.key_musical, key_musical),
                    rating = coalesce(excluded.rating, rating),
                    date_modified = excluded.date_modified, missing = 0,
-                   art_sha = coalesce(excluded.art_sha, art_sha)",
+                   art_sha = coalesce(excluded.art_sha, art_sha),
+                   encoder = excluded.encoder",
             )?;
             let mut written = 0;
             for t in tracks {
@@ -104,7 +107,7 @@ impl Db {
                     t.sample_rate, t.bit_depth, t.channels, t.title, t.artist, t.remixer, t.album,
                     t.album_artist, t.label, t.genre, t.composer, t.grouping, t.comment, t.year,
                     t.track_no, t.disc_no, t.isrc, t.bpm, t.key_camelot, t.key_open, t.key_musical,
-                    t.rating, now_ms, t.art_sha,
+                    t.rating, now_ms, t.art_sha, t.encoder,
                 ])?;
             }
             Ok(written)

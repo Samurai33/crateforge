@@ -37,6 +37,8 @@ pub(crate) struct AppState {
     pub(crate) backup_dir: PathBuf,
     /// The last Find Duplicates scan (DD-01).
     pub(crate) dupe_scan: crate::dupes::DupeScanCell,
+    /// Opened DJ library, chosen export targets and the last export report (E10).
+    pub(crate) sync: crate::sync::SyncCell,
 }
 
 const ROOTS_KEY: &str = "library_roots";
@@ -94,6 +96,7 @@ impl AppState {
             fix_scan: Arc::default(),
             backup_dir: backups,
             dupe_scan: Arc::default(),
+            sync: Arc::default(),
         })
     }
 
@@ -202,7 +205,7 @@ impl AppState {
     }
 }
 
-fn saved_list<T: serde::de::DeserializeOwned>(db: &Db, key: &str) -> Vec<T> {
+pub(crate) fn saved_list<T: serde::de::DeserializeOwned>(db: &Db, key: &str) -> Vec<T> {
     db.read(|c| {
         Ok(
             c.query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| {
@@ -217,7 +220,11 @@ fn saved_list<T: serde::de::DeserializeOwned>(db: &Db, key: &str) -> Vec<T> {
     .unwrap_or_default()
 }
 
-fn save_setting(db: &Db, key: &str, value: &impl serde::Serialize) -> anyhow::Result<()> {
+pub(crate) fn save_setting(
+    db: &Db,
+    key: &str,
+    value: &impl serde::Serialize,
+) -> anyhow::Result<()> {
     let json = serde_json::to_string(value)?;
     db.write(|tx| {
         tx.execute(

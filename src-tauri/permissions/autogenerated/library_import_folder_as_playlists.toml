@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-import-folder-as-playlists"
+description = "Enables the library_import_folder_as_playlists command without any pre-configured scope."
+commands.allow = ["library_import_folder_as_playlists"]
+
+[[permission]]
+identifier = "deny-library-import-folder-as-playlists"
+description = "Denies the library_import_folder_as_playlists command without any pre-configured scope."
+commands.deny = ["library_import_folder_as_playlists"]

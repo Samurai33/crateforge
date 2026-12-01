@@ -21,6 +21,7 @@ mod pool;
 pub mod query;
 pub mod recipe;
 pub mod smart;
+pub mod snapshot;
 pub mod tags;
 pub mod views;
 

@@ -90,7 +90,61 @@ pub(crate) async fn library_import_folder(
     let Some(folder) = pick_folder(app).await? else {
         return Ok(None);
     };
-    start_import(&state, folder).map(Some)
+    start_import(&state, folder, false).map(Some)
+}
+
+/// Like [`library_import_folder`], then mirrors the folder tree as playlists under a top folder
+/// named after it (SYNC-21): one playlist per folder holding audio files.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_import_folder_as_playlists(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<u32>, ApiError> {
+    let Some(folder) = pick_folder(app).await? else {
+        return Ok(None);
+    };
+    start_import(&state, folder, true).map(Some)
+}
+
+/// SYNC-21: the playlists for an imported folder, matched to the tracks just imported by path.
+fn folder_playlists(
+    db: &cf_db::Db,
+    root: &cf_scan::GuardedPath,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), cf_jobs::JobError> {
+    let fail = |e: &dyn std::fmt::Display| cf_jobs::JobError::failed("errors.import_failed", e);
+    let found = cf_scan::walk::find_audio(root, |_| {}, || !cancelled());
+    if cancelled() {
+        return Err(cf_jobs::JobError::Cancelled);
+    }
+    let Some(root_key) = cf_scan::walk::path_key(root.as_path()) else {
+        return Err(fail(&"folder path is not UTF-8"));
+    };
+    let root_name = root_key
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Music")
+        .to_owned();
+    let files: Vec<String> = found.into_iter().map(|f| f.key).collect();
+    let snap = cf_formats::folders::tree(&root_key, &root_name, &files).map_err(|e| fail(&e))?;
+    let opts = cf_db::snapshot::ImportOptions {
+        playlists_only: true,
+        import_cues: false,
+        keep_existing_grids: true,
+        fill_empty_only: true,
+        folder_name: root_name,
+    };
+    let report = db
+        .import_snapshot(&snap, &opts, now_ms(), cancelled)
+        .map_err(|e| match e {
+            cf_db::DbError::Cancelled => cf_jobs::JobError::Cancelled,
+            other => fail(&other),
+        })?;
+    tracing::info!(?report, "folder playlists imported");
+    Ok(())
 }
 
 /// Native folder picker, opened from Rust (the webview has no dialog permission). `None` =
@@ -112,8 +166,13 @@ pub(crate) async fn pick_folder(
     Ok(picked.and_then(|f| f.into_path().ok()))
 }
 
-/// Approves `folder` as a library root and starts the import job.
-fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, ApiError> {
+/// Approves `folder` as a library root and starts the import job (`as_playlists`: then mirror
+/// its folder tree as playlists, SYNC-21).
+fn start_import(
+    state: &AppState,
+    folder: std::path::PathBuf,
+    as_playlists: bool,
+) -> Result<u32, ApiError> {
     state.approve_root(&folder).map_err(|e| {
         tracing::warn!(error = %e, "folder not approved");
         ApiError::new(
@@ -157,6 +216,9 @@ fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, Api
                 tracing::info!(?report, "import finished");
                 if report.cancelled {
                     return Err(cf_jobs::JobError::Cancelled);
+                }
+                if as_playlists {
+                    folder_playlists(&db, &root, &cancelled)?;
                 }
                 Ok(())
             },

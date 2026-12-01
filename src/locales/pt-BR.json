@@ -187,7 +187,10 @@
     "backupNow": "Fazendo backup da biblioteca",
     "recipe": "Aplicando uma receita de edição",
     "dupeScan": "Buscando duplicatas",
-    "mergeDuplicates": "Mesclando duplicatas"
+    "mergeDuplicates": "Mesclando duplicatas",
+    "syncRead": "Lendo um arquivo de app de DJ",
+    "syncImport": "Importando de um app de DJ",
+    "syncExport": "Exportando para um app de DJ"
   },
   "palette": {
     "open": "Comandos",
@@ -242,7 +245,19 @@
       "fixesRescan": "Procurar Correções Rápidas de novo",
       "duplicates": "Encontrar duplicatas",
       "archive": "Arquivar faixas selecionadas",
-      "unarchive": "Trazer de volta do Arquivo"
+      "unarchive": "Trazer de volta do Arquivo",
+      "syncImport": {
+        "rekordbox": "Importar do Rekordbox",
+        "traktor": "Importar do Traktor",
+        "apple_music": "Importar do Apple Music",
+        "m3u": "Importar uma playlist M3U"
+      },
+      "syncExport": {
+        "rekordbox": "Exportar para o Rekordbox",
+        "traktor": "Exportar para o Traktor"
+      },
+      "welcome": "Mostrar o guia de boas-vindas",
+      "importFolderAsPlaylists": "Importar uma pasta como playlists"
     }
   },
   "history": {
@@ -1148,5 +1163,261 @@
       "yes": "sim",
       "no": "não"
     }
+  },
+  "sync": {
+    "title": "Sincronização",
+    "intro": "Leve sua biblioteca de e para seus apps de DJ. Você sempre vê uma prévia antes, e um backup é feito antes de qualquer gravação.",
+    "hintsReset": "Mostrar dicas de novo",
+    "hintDismiss": "Dispensar a dica de {{app}}",
+    "importOnly": "Somente importar",
+    "optionsFor": "Opções de {{app}}",
+    "apps": {
+      "rekordbox": "Rekordbox",
+      "traktor": "Traktor",
+      "apple_music": "Apple Music",
+      "m3u": "Playlist M3U"
+    },
+    "kind": {
+      "rekordbox": "Arquivo XML",
+      "traktor": "collection.nml",
+      "apple_music": "XML da biblioteca",
+      "m3u": "Arquivo M3U / M3U8"
+    },
+    "hint": {
+      "rekordbox": "O Rekordbox troca playlists, cues e grades por um arquivo XML. Exporte um do rekordbox para importar aqui, ou exporte daqui e importe o XML no rekordbox.",
+      "traktor": "O collection.nml do Traktor é lido e gravado diretamente. Feche o Traktor antes de exportar; o arquivo recebe um backup antes.",
+      "apple_music": "Importe playlists e dados de reprodução do XML da biblioteca que o Música ou iTunes exporta (Arquivo > Biblioteca > Exportar Biblioteca).",
+      "m3u": "Importe um arquivo de playlist como playlist da sua biblioteca."
+    },
+    "blockerRow": "{{track}}: {{reason}}",
+    "facts": {
+      "file": "Arquivo",
+      "folder": "Pasta",
+      "modified": "Última modificação",
+      "size": "Tamanho",
+      "version": "Versão",
+      "tracks": "Faixas",
+      "playlists": "Playlists",
+      "streaming": "Faixas de streaming",
+      "unknown": "Desconhecida"
+    },
+    "report": {
+      "added": "Faixas novas",
+      "matched": "Já estão na biblioteca",
+      "updated": "Faixas atualizadas",
+      "playlists": "Playlists",
+      "entries": "Entradas de playlist",
+      "streaming": "Faixas de streaming",
+      "orphans": "Entradas órfãs"
+    },
+    "plan": {
+      "tracksAdded": "Faixas adicionadas",
+      "tracksUpdated": "Faixas atualizadas",
+      "tracksRemoved": "Faixas removidas",
+      "playlistsAdded": "Playlists adicionadas",
+      "playlistsUpdated": "Playlists atualizadas",
+      "playlistsRemoved": "Playlists removidas",
+      "cuesWritten": "Cues gravados"
+    },
+    "blockers": {
+      "bpmRange": "O BPM está fora do intervalo aceito pelo app",
+      "durationZero": "A duração é zero ou desconhecida",
+      "noPath": "Sem caminho de arquivo (faixa de streaming)",
+      "cueOutside": "Um cue está fora da faixa"
+    },
+    "verify": {
+      "trackCount": "A contagem de faixas difere ({{n}})",
+      "playlistMissing": "Playlists ausentes ({{n}})",
+      "playlistOrder": "A ordem da playlist difere ({{n}})",
+      "cueCount": "As contagens de cues diferem ({{n}} faixas)",
+      "unreadable": "Não foi possível reler o arquivo gravado"
+    },
+    "import": {
+      "button": "Importar…",
+      "title": "Importar do {{app}}",
+      "intro": "Confira o que foi escolhido, selecione o que trazer e veja a prévia antes de importar.",
+      "reading": "Lendo o arquivo…",
+      "source": "Este arquivo",
+      "unknownVersion": "Este arquivo vem de uma versão que o CrateForge não conhece. Ele é somente leitura: você pode importar dele, mas nada é gravado de volta.",
+      "options": "O que importar",
+      "playlistsOnly": "Somente playlists (não alterar faixas existentes)",
+      "importCues": "Importar cues e loops",
+      "keepGrids": "Manter minhas grades de batidas atuais",
+      "fillEmpty": "Preencher apenas campos vazios",
+      "folderName": "Colocar as novas playlists na pasta",
+      "preview": "Prévia",
+      "previewButton": "Prévia",
+      "checking": "Verificando…",
+      "chooseAgain": "Escolher outro arquivo…",
+      "run": "Importar",
+      "running": "Importando…",
+      "done": "Importação concluída.",
+      "backupNote": "Desfazer não reverte uma importação. Um backup da biblioteca é feito antes, para você poder restaurá-lo.",
+      "summary_one": "Prévia pronta: {{formatted}} faixa nova será adicionada.",
+      "summary_other": "Prévia pronta: {{formatted}} faixas novas serão adicionadas.",
+      "cancelling": "Cancelando…",
+      "cancelled": "Importação cancelada. Nada foi gravado na sua biblioteca.",
+      "background": "Executar em segundo plano",
+      "progress": "Progresso da importação"
+    },
+    "export": {
+      "button": "Exportar…",
+      "title": "Exportar para o {{app}}",
+      "intro": "Escolha o que enviar e para onde. Nada é gravado até você iniciar a exportação, e o resultado é verificado depois.",
+      "what": "O que exportar",
+      "wholeLibrary": "Biblioteca inteira",
+      "selectedLists": "Playlists selecionadas",
+      "noLists": "Nenhuma playlist ainda.",
+      "pickLists": "Escolha pelo menos uma playlist.",
+      "target": "Destino",
+      "noTarget": "Nenhum destino escolhido ainda.",
+      "chooseTarget": "Escolher destino…",
+      "changeTarget": "Escolher outro destino…",
+      "targetNew": "Um novo arquivo será criado",
+      "targetExists": "Este arquivo já existe. Ele recebe um backup antes de qualquer gravação.",
+      "unknownVersion": "Esta versão do {{app}} é desconhecida para o CrateForge, então o destino é somente leitura e não dá para exportar para ele.",
+      "running": "O {{app}} está aberto. Feche-o primeiro e depois verifique de novo.",
+      "recheck": "Verificar de novo",
+      "stillRunning": "O {{app}} ainda está aberto.",
+      "notRunning": "O {{app}} não está aberto.",
+      "plan": "O que vai mudar",
+      "planDetails": "Contagens",
+      "nothing": "Nada mudaria.",
+      "cueWarnings": "Notas sobre cues",
+      "fieldsLost": "Sem suporte no {{app}}, deixado de fora",
+      "blockers_one": "{{formatted}} problema bloqueia a exportação",
+      "blockers_other": "{{formatted}} problemas bloqueiam a exportação",
+      "blockedHint": "Corrija essas faixas, ou deixe-as de fora, antes de exportar.",
+      "moreBlockers": "…e mais {{n}}.",
+      "mirrorOn": "O modo espelho está ativo: itens que não estão na sua biblioteca são removidos do destino.",
+      "backupNote": "Um backup do destino é feito antes. O resultado é verificado e revertido automaticamente se não corresponder.",
+      "run": "Exportar",
+      "exporting": "Exportando…",
+      "done": "Exportação concluída.",
+      "result": "Resultado",
+      "verified": "Verificado: o que foi gravado corresponde ao plano.",
+      "notVerified": "O arquivo gravado difere do plano.",
+      "rolledBack": "A exportação não passou na verificação e foi revertida. Seu destino não foi alterado.",
+      "backupFile": "Backup: {{file}}",
+      "rbHeading": "Importe no rekordbox",
+      "rbStep1": "No rekordbox, abra Preferências > Visualização > Layout e escolha o arquivo exportado em rekordbox xml.",
+      "rbStep2": "Abra a árvore rekordbox xml na barra lateral, clique com o botão direito em uma playlist e escolha Importar playlist.",
+      "removeHeading": "Remova estas no rekordbox",
+      "removeHint": "O XML não consegue apagar faixas. Remova você mesmo, no rekordbox, estes {{n}} duplicados mesclados.",
+      "copy": "Copiar lista",
+      "copied": "Copiado.",
+      "copyFailed": "Não foi possível copiar para a área de transferência.",
+      "runMirror_one": "Exportar e remover {{formatted}} item",
+      "runMirror_other": "Exportar e remover {{formatted}} itens",
+      "removals_one": "{{formatted}} item será removido do destino",
+      "removals_other": "{{formatted}} itens serão removidos do destino",
+      "summary_one": "Prévia pronta: {{formatted}} faixa adicionada, {{updated}} atualizadas, {{removed}} removidas.",
+      "summary_other": "Prévia pronta: {{formatted}} faixas adicionadas, {{updated}} atualizadas, {{removed}} removidas.",
+      "cancelling": "Cancelando…",
+      "cancelled": "Exportação cancelada. Nada foi gravado no destino.",
+      "background": "Executar em segundo plano",
+      "progress": "Progresso da exportação",
+      "folder": "pasta",
+      "listsHint": "Marcar uma pasta inclui todas as playlists dentro dela.",
+      "backupWhere": "O destino recebeu um backup antes, como {{file}}, na pasta de backups do CrateForge."
+    },
+    "options": {
+      "title": "Opções de sincronização do {{app}}",
+      "saved": "Opções de sincronização salvas.",
+      "save": "Salvar",
+      "cuePolicy": "Cues",
+      "overflow": "Quando o destino tem menos slots de hot cue",
+      "keyFormat": "Formato da tonalidade",
+      "tagsTo": "Gravar tags personalizadas em",
+      "cue": {
+        "never": "Nunca gravar cues",
+        "ifTargetEmpty": "Só se a faixa de destino não tiver",
+        "mergeSlots": "Mesclar nos slots livres",
+        "overwrite": "Sobrescrever os cues do destino"
+      },
+      "overflowValue": {
+        "drop": "Descartar os cues extras",
+        "freeHotSlots": "Usar slots de hot cue livres",
+        "toMemory": "Mover extras para cues de memória"
+      },
+      "key": {
+        "camelot": "Camelot (8A)",
+        "camelotPadded": "Camelot, com zero à esquerda (08A)",
+        "openKey": "Open Key (1m)",
+        "musical": "Musical (Am)"
+      },
+      "tags": {
+        "none": "Em lugar nenhum",
+        "comment": "Comentário",
+        "grouping": "Agrupamento"
+      },
+      "protectGrids": "Não mexer nas grades de batidas que já existem no destino",
+      "excludePrefix": "Deixar de fora playlists cujo nome começa com",
+      "excludeHint": "Deixe vazio para enviar tudo.",
+      "dangerZone": "Zona de perigo",
+      "mirror": "Modo espelho: apagar do destino o que não está na sua biblioteca",
+      "mirrorWarn": "O modo espelho remove playlists e faixas do destino. Desativado por padrão.",
+      "mirrorConfirm": "Digite {{word}} para ativar",
+      "retry": "Tentar de novo"
+    },
+    "progressValue": "{{done}} de {{total}}",
+    "fieldsLost": {
+      "albumArtist": "Artista do álbum",
+      "cues": "Pontos de cue",
+      "grid": "Grades de batida"
+    },
+    "cueWarnings": {
+      "hotDropped_one": "{{count}} hot cue além do limite do destino foi descartado",
+      "hotDropped_other": "{{count}} hot cues além do limite do destino foram descartados",
+      "hotToMemory_one": "{{count}} hot cue além do limite do destino virou cue de memória",
+      "hotToMemory_other": "{{count}} hot cues além do limite do destino viraram cues de memória",
+      "toFreeSlot_one": "{{count}} hot cue foi movido para um slot livre",
+      "toFreeSlot_other": "{{count}} hot cues foram movidos para slots livres",
+      "memoryDropped_one": "{{count}} cue de memória que o destino não comporta foi descartado",
+      "memoryDropped_other": "{{count}} cues de memória que o destino não comporta foram descartados",
+      "loopsToHot_one": "{{count}} loop virou hot cue",
+      "loopsToHot_other": "{{count}} loops viraram hot cues"
+    },
+    "folder": {
+      "title": "Pasta de músicas",
+      "kind": "Qualquer pasta com arquivos de áudio",
+      "import": "Importar pasta",
+      "asPlaylists": "Importar pasta como playlists"
+    }
+  },
+  "welcome": {
+    "title": "Bem-vindo ao CrateForge",
+    "intro": "Sua biblioteca de DJ, limpa e sincronizada. Sem conta.",
+    "language": "Idioma",
+    "question": "De qual app de DJ você vem?",
+    "choices": {
+      "rekordbox": {
+        "label": "Rekordbox",
+        "hint": "Importe um XML de biblioteca exportado do rekordbox."
+      },
+      "traktor": {
+        "label": "Traktor",
+        "hint": "Importe seu collection.nml."
+      },
+      "apple_music": {
+        "label": "Apple Music / iTunes",
+        "hint": "Importe o XML da biblioteca."
+      },
+      "folder": {
+        "label": "Só uma pasta",
+        "hint": "Escaneie uma pasta de músicas."
+      }
+    },
+    "skip": "Pular por enquanto",
+    "reopen": "Você pode abrir este guia de novo pela paleta de comandos."
+  },
+  "outsideRoots": {
+    "text_one": "{{formatted}} faixa está numa pasta que o CrateForge ainda não pode abrir, então não toca nem pode ser verificada.",
+    "text_other": "{{formatted}} faixas estão em pastas que o CrateForge ainda não pode abrir, então não tocam nem podem ser verificadas.",
+    "folder": "Pasta em comum: {{folder}}",
+    "approve": "Permitir uma pasta de músicas…",
+    "allApproved": "Todas as faixas estão em pastas permitidas agora.",
+    "stillOutside_one": "Pasta permitida. {{formatted}} faixa ainda está em outra pasta.",
+    "stillOutside_other": "Pasta permitida. {{formatted}} faixas ainda estão em outras pastas."
   }
 }

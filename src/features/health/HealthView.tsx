@@ -8,6 +8,7 @@ import { commands, type HealthItem, type LibraryHealth_Serialize as LibraryHealt
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
 import { useFileActions } from '../files/api';
+import { OutsideRootsNotice } from '../files/components/OutsideRootsNotice';
 import { useFixCounts } from '../fixes/QuickFixesView';
 
 const btn =
@@ -206,6 +207,7 @@ export function HealthView() {
             {t('health.allGood')}
           </p>
         )}
+        <OutsideRootsNotice />
         {urgent.length > 0 && (
           <Group
             title={t('health.fixNow')}

@@ -13,6 +13,7 @@ mod missing;
 mod playlists;
 mod recipe;
 mod state;
+mod sync;
 mod tags;
 
 use tauri::Manager as _;
@@ -78,6 +79,8 @@ pub fn dev_art_store() -> anyhow::Result<impl cf_scan::import::ArtStore> {
 pub const BINDINGS_PATH: &str = "../src/bindings.ts";
 
 /// Single source of truth for every command/event exposed to the UI.
+// One line per registered command: the list grows with every feature.
+#[allow(clippy::too_many_lines)]
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -85,6 +88,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::library_page,
             commands::library_suggest,
             commands::library_import_folder,
+            commands::library_import_folder_as_playlists,
             commands::jobs_list,
             commands::job_cancel,
             commands::track_details,
@@ -114,6 +118,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             missing::library_remap_add,
             missing::library_remap_remove,
             missing::library_missing_prefix,
+            missing::library_outside_roots,
+            missing::library_approve_folder,
             tags::tags_list,
             tags::tag_category_create,
             tags::tag_category_update,
@@ -168,6 +174,17 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             dupes::dupes_clear_ignores,
             dupes::tracks_archive,
             dupes::track_reveal,
+            sync::sync_open,
+            sync::sync_source,
+            sync::sync_import_preview,
+            sync::sync_import,
+            sync::sync_options_get,
+            sync::sync_options_set,
+            sync::sync_is_running,
+            sync::sync_choose_target,
+            sync::sync_export_preview,
+            sync::sync_export,
+            sync::sync_last_report,
         ])
         .events(collect_events![
             events::JobUpdated,

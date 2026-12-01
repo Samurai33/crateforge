@@ -111,6 +111,7 @@ fn to_new_track(f: &walk::FoundFile, art: &dyn ArtStore) -> Option<NewTrack> {
         sample_rate: tags.sample_rate,
         bit_depth: tags.bit_depth,
         channels: tags.channels,
+        encoder: tags.encoder,
         // No title tag → use the file name, as every DJ app does.
         title: tags.title.or_else(|| {
             f.path
