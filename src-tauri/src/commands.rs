@@ -62,6 +62,76 @@ pub(crate) async fn library_page(
     blocking(move || db.track_page(&query)).await
 }
 
+/// Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
+/// permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_import_folder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<u32>, ApiError> {
+    use tauri_plugin_dialog::DialogExt as _;
+    // Dev-only automation hook (never compiled into releases): answers the dialog in UI tests.
+    #[cfg(feature = "dev-tools")]
+    if let Some(folder) = std::env::var_os("CF_DEV_PICK_FOLDER") {
+        return start_import(&state, std::path::PathBuf::from(folder)).map(Some);
+    }
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+            .await
+            .map_err(join_error)?;
+    let Some(folder) = picked.and_then(|f| f.into_path().ok()) else {
+        return Ok(None);
+    };
+    start_import(&state, folder).map(Some)
+}
+
+/// Approves `folder` as a library root and starts the import job.
+fn start_import(state: &AppState, folder: std::path::PathBuf) -> Result<u32, ApiError> {
+    state.approve_root(&folder).map_err(|e| {
+        tracing::warn!(error = %e, "folder not approved");
+        ApiError::new(
+            ErrorCode::PathNotAllowed,
+            "This folder can't be used as a library folder.",
+        )
+    })?;
+    let root = state
+        .roots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .check(&folder)
+        .map_err(|_| ApiError::new(ErrorCode::PathNotAllowed, "Folder not allowed."))?;
+    let db = std::sync::Arc::clone(&state.db);
+    let id = state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::Import,
+            cf_jobs::JobMode::Write,
+            "jobs.import",
+            move |ctx| {
+                let progress = |phase: cf_scan::import::Phase, done: usize, total: usize| {
+                    let key = match phase {
+                        cf_scan::import::Phase::Scanning => "jobs.phase.scanning",
+                        cf_scan::import::Phase::Reading => "jobs.phase.reading",
+                    };
+                    let clamp = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+                    ctx.progress(clamp(done), clamp(total), Some(key));
+                };
+                let cancelled = || ctx.checkpoint().is_err();
+                let report =
+                    cf_scan::import::import_folder(&db, &root, now_ms(), &progress, &cancelled)
+                        .map_err(|e| cf_jobs::JobError::failed("errors.import_failed", e))?;
+                tracing::info!(?report, "import finished");
+                if report.cancelled {
+                    return Err(cf_jobs::JobError::Cancelled);
+                }
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(id)
+}
+
 /// Current and recently finished background jobs, newest first.
 #[tauri::command]
 #[specta::specta]

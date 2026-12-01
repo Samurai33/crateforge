@@ -10,6 +10,7 @@ import {
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
 import { LibraryView } from '../features/library/LibraryView';
+import { useImportFolder } from '../features/library/useImport';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
 import { PlayerBar } from '../features/shell/PlayerBar';
@@ -58,6 +59,7 @@ export function App() {
   const [jobs, setJobs] = useState<JobInfo[]>([]);
   const [refreshToken, setRefreshToken] = useState(0);
   const queryClient = useQueryClient();
+  const importFolder = useImportFolder();
 
   // Job tray: initial list + live updates.
   useEffect(() => {
@@ -111,6 +113,7 @@ export function App() {
 
   const actions = useMemo<PaletteAction[]>(
     () => [
+      { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       {
         id: 'search',
         label: t('palette.actions.search'),
@@ -148,7 +151,7 @@ export function App() {
         run: () => void i18n.changeLanguage(l.code),
       })),
     ],
-    [i18n, runHistory, setSort, setTheme, sort, t, toggleInspector],
+    [i18n, importFolder, runHistory, setSort, setTheme, sort, t, toggleInspector],
   );
 
   const onSelectTrack = useCallback(

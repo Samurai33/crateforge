@@ -16,7 +16,8 @@
     "internal": "Algo deu errado.",
     "backup_failed": "O backup automático falhou, então nada foi alterado.",
     "busy": "Uma tarefa em segundo plano está alterando sua biblioteca. Tente de novo quando ela terminar.",
-    "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança."
+    "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança.",
+    "import_failed": "A importação parou por causa de um erro. Nada foi perdido; tente de novo."
   },
   "nav": {
     "label": "Navegação",
@@ -62,9 +63,10 @@
     "selected_one": "{{formatted}} selecionada",
     "selected_other": "{{formatted}} selecionadas",
     "emptyTitle": "Sua biblioteca está vazia",
-    "emptyHint": "Importe do Rekordbox, Serato, Traktor ou de uma pasta de músicas (na próxima atualização). Para testar agora, rode “pnpm seed:demo 100000”.",
+    "emptyHint": "Importe uma pasta com suas músicas. A importação do Rekordbox, Serato e Traktor chega nas próximas atualizações.",
     "noResults": "Nenhuma faixa corresponde à busca",
-    "noResultsHint": "Tente menos palavras ou palavras mais curtas."
+    "noResultsHint": "Tente menos palavras ou palavras mais curtas.",
+    "missing": "Arquivo ausente"
   },
   "grid": {
     "sortedAsc": "Ordenado por {{column}}, crescente. {{count}} faixas",
@@ -79,7 +81,7 @@
   "player": {
     "label": "Player",
     "play": "Tocar",
-    "idle": "Nada tocando. A reprodução chega junto com a importação."
+    "idle": "Nada tocando. A reprodução chega na próxima atualização."
   },
   "jobs": {
     "title": "Tarefas em segundo plano",
@@ -92,6 +94,11 @@
       "done": "Concluída",
       "failed": "Falhou",
       "cancelled": "Cancelada"
+    },
+    "import": "Importando músicas",
+    "phase": {
+      "scanning": "Procurando arquivos de áudio…",
+      "reading": "Lendo tags…"
     }
   },
   "palette": {
@@ -110,7 +117,8 @@
       "themeLight": "Tema: claro",
       "language": "Idioma: {{language}}",
       "sortBy": "Ordenar por {{column}}",
-      "reverseSort": "Inverter a ordem"
+      "reverseSort": "Inverter a ordem",
+      "import": "Importar uma pasta de músicas"
     }
   },
   "history": {
@@ -122,5 +130,9 @@
   "comingSoon": {
     "title": "Em breve",
     "hint": "Esta área chega no Beta 1. A Biblioteca já pode ser explorada."
+  },
+  "import": {
+    "button": "Importar pasta",
+    "started": "Importação iniciada. Você pode continuar usando o app enquanto ela roda."
   }
 }

@@ -12,6 +12,11 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/**  One window of the track grid (never the whole library; ARCHITECTURE.md §3). */
 	libraryPage: (query: TrackQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TrackPage_Serialize>("library_page", { query }, options),
+	/**
+	 *  Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
+	 *  permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
+	 */
+	libraryImportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_import_folder", undefined, options),
 	/**  Current and recently finished background jobs, newest first. */
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */

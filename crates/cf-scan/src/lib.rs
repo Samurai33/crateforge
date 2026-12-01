@@ -2,5 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fs_guard;
+pub mod import;
+pub mod walk;
 
 pub use fs_guard::{GuardedPath, PathError, PathPolicy};

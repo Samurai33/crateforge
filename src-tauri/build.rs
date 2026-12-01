@@ -5,6 +5,7 @@
 const COMMANDS: &[&str] = &[
     "app_info",
     "library_page",
+    "library_import_folder",
     "jobs_list",
     "job_cancel",
     "history_list",

@@ -1,4 +1,4 @@
-import { Command, Loader2, Search, X } from 'lucide-react';
+import { Command, FolderInput, Loader2, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Input, Popover, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { useUi } from '../../app/store';
 import type { JobInfo } from '../../bindings';
 import { formatCount } from '../../lib/format';
 import { ariaShortcut, formatShortcut } from '../../lib/shortcuts';
+import { useImportFolder } from '../library/useImport';
 
 const SEARCH_DEBOUNCE_MS = 50; // UX.md §7: never more than 50 ms
 
@@ -21,6 +22,7 @@ export function Toolbar({
   const locale = i18n.resolvedLanguage ?? 'en';
   const setSearch = useUi((s) => s.setSearch);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
+  const importFolder = useImportFolder();
   const [text, setText] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -57,6 +59,10 @@ export function Toolbar({
         </Button>
       </SearchField>
       <span className="flex-1" />
+      <Button className={btn} onPress={() => void importFolder()}>
+        <FolderInput aria-hidden="true" size={14} />
+        {t('import.button')}
+      </Button>
       <DialogTrigger>
         <Button className={btn}>
           {running.length > 0 ? <Loader2 aria-hidden="true" size={14} className="animate-spin" /> : null}
@@ -71,7 +77,15 @@ export function Toolbar({
               <ul className="flex flex-col gap-1">
                 {jobs.slice(0, 8).map((j) => (
                   <li key={j.id} className="flex justify-between gap-2">
-                    <span>{t(j.label)}</span>
+                    <span>
+                      {t(j.label)}
+                      {j.state === 'running' && j.message && (
+                        <span className="block text-fg-muted text-xs">
+                          {t(j.message)}
+                          {j.total > 0 && ` ${formatCount(j.done, locale)} / ${formatCount(j.total, locale)}`}
+                        </span>
+                      )}
+                    </span>
                     <span className="text-fg-muted">{t(`jobs.state.${j.state}`)}</span>
                   </li>
                 ))}

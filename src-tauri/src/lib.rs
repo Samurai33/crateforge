@@ -9,6 +9,31 @@ mod state;
 use tauri::Manager as _;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
+/// The app's data folder, resolved like Tauri's `app_data_dir()` (for dev CLIs without an app).
+#[cfg(feature = "dev-tools")]
+pub fn dev_data_dir() -> anyhow::Result<std::path::PathBuf> {
+    use anyhow::Context as _;
+    use std::path::PathBuf;
+    let home = || {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("HOME not set")
+    };
+    let base = if cfg!(target_os = "macos") {
+        home()?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .context("APPDATA not set")?
+    } else {
+        match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
+            Some(p) if p.is_absolute() => p,
+            _ => home()?.join(".local/share"),
+        }
+    };
+    Ok(base.join("dev.crateforge.desktop"))
+}
+
 /// Path of the generated TypeScript bindings, relative to `src-tauri/`.
 pub const BINDINGS_PATH: &str = "../src/bindings.ts";
 
@@ -18,6 +43,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::app_info,
             commands::library_page,
+            commands::library_import_folder,
             commands::jobs_list,
             commands::job_cancel,
             commands::history_list,
@@ -37,8 +63,11 @@ pub fn run() -> anyhow::Result<()> {
         )
         .init();
 
+    cf_tags::init_limits();
     let builder = specta_builder();
     tauri::Builder::default()
+        // Rust-side only: no dialog permission is granted to the webview (SECURITY.md §2).
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(
             art_protocol::SCHEME,
             |ctx, request, responder| {

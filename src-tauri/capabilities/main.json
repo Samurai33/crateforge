@@ -6,6 +6,7 @@
   "permissions": [
     "allow-app-info",
     "allow-library-page",
+    "allow-library-import-folder",
     "allow-jobs-list",
     "allow-job-cancel",
     "allow-history-list",

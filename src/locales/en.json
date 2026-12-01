@@ -16,7 +16,8 @@
     "internal": "Something went wrong.",
     "backup_failed": "The automatic backup failed, so nothing was changed.",
     "busy": "A background task is changing your library. Try again when it finishes.",
-    "conflict": "Something changed since then, so this can't be undone safely."
+    "conflict": "Something changed since then, so this can't be undone safely.",
+    "import_failed": "The import stopped because of an error. Nothing was lost; try again."
   },
   "nav": {
     "label": "Navigation",
@@ -62,9 +63,10 @@
     "selected_one": "{{formatted}} selected",
     "selected_other": "{{formatted}} selected",
     "emptyTitle": "Your library is empty",
-    "emptyHint": "Import from Rekordbox, Serato, Traktor or a music folder (coming in the next update). To try the app now, run “pnpm seed:demo 100000”.",
+    "emptyHint": "Import a folder with your music. Rekordbox, Serato and Traktor import arrive in the next updates.",
     "noResults": "No tracks match your search",
-    "noResultsHint": "Try fewer or shorter words."
+    "noResultsHint": "Try fewer or shorter words.",
+    "missing": "File missing"
   },
   "grid": {
     "sortedAsc": "Sorted by {{column}}, ascending. {{count}} tracks",
@@ -79,7 +81,7 @@
   "player": {
     "label": "Player",
     "play": "Play",
-    "idle": "Nothing playing. Playback arrives with library import."
+    "idle": "Nothing playing. Playback arrives in the next update."
   },
   "jobs": {
     "title": "Background tasks",
@@ -92,6 +94,11 @@
       "done": "Done",
       "failed": "Failed",
       "cancelled": "Cancelled"
+    },
+    "import": "Importing music",
+    "phase": {
+      "scanning": "Finding audio files…",
+      "reading": "Reading tags…"
     }
   },
   "palette": {
@@ -110,7 +117,8 @@
       "themeLight": "Theme: light",
       "language": "Language: {{language}}",
       "sortBy": "Sort by {{column}}",
-      "reverseSort": "Reverse sort order"
+      "reverseSort": "Reverse sort order",
+      "import": "Import a music folder"
     }
   },
   "history": {
@@ -122,5 +130,9 @@
   "comingSoon": {
     "title": "Coming soon",
     "hint": "This area arrives in Beta 1. The Library is ready to explore."
+  },
+  "import": {
+    "button": "Import folder",
+    "started": "Import started. You can keep working while it runs."
   }
 }

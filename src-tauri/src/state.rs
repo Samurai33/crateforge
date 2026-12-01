@@ -18,7 +18,11 @@ const KEEP_BACKUPS: usize = 20;
 pub(crate) struct AppState {
     pub(crate) db: Arc<Db>,
     pub(crate) jobs: JobManager,
+    /// Folders the user approved for the library (`fs_guard` roots), persisted in `setting`.
+    pub(crate) roots: std::sync::Mutex<PathPolicy>,
 }
+
+const ROOTS_KEY: &str = "library_roots";
 
 impl AppState {
     pub(crate) fn init(app: &AppHandle) -> anyhow::Result<Self> {
@@ -44,8 +48,58 @@ impl AppState {
                 policy,
             })),
         );
-        Ok(Self { db, jobs })
+        let roots = std::sync::Mutex::new(load_roots(&db));
+        Ok(Self { db, jobs, roots })
     }
+
+    /// Approves `folder` as a library root and persists the list.
+    pub(crate) fn approve_root(&self, folder: &std::path::Path) -> anyhow::Result<()> {
+        let mut roots = self
+            .roots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        roots.add_root(folder).context("approving folder")?;
+        let list: Vec<String> = roots
+            .roots()
+            .filter_map(|p| p.to_str().map(str::to_owned))
+            .collect();
+        let json = serde_json::to_string(&list)?;
+        self.db.write(|tx| {
+            tx.execute(
+                "INSERT INTO setting (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [ROOTS_KEY, json.as_str()],
+            )?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
+
+/// Re-approves saved roots; folders that no longer exist are skipped (they stay in the setting
+/// until the user removes them, so an unplugged drive doesn't lose its approval).
+fn load_roots(db: &Db) -> PathPolicy {
+    let mut policy = PathPolicy::new();
+    let saved: Option<String> = db
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT value FROM setting WHERE key = ?1",
+                [ROOTS_KEY],
+                |r| r.get(0),
+            )
+            .ok())
+        })
+        .ok()
+        .flatten();
+    let list: Vec<String> = saved
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    for root in list {
+        if let Err(e) = policy.add_root(&root) {
+            tracing::info!(error = %e, "saved library folder unavailable");
+        }
+    }
+    policy
 }
 
 /// Forwards job updates to the webview as a typed event.

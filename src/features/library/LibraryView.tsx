@@ -1,10 +1,12 @@
-import { Library } from 'lucide-react';
+import { AlertTriangle, FolderInput, Library } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { useImportFolder } from './useImport';
 import { useTrackWindow } from './useTrackWindow';
 
 interface Props {
@@ -46,7 +48,26 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
 
   const columns = useMemo<GridColumn<TrackRow>[]>(
     () => [
-      { id: 'title', header: t('columns.title'), width: 280, sortable: true, cell: (r) => r.title },
+      {
+        id: 'title',
+        header: t('columns.title'),
+        width: 280,
+        sortable: true,
+        cell: (r) =>
+          r.missing ? (
+            <span className="flex items-center gap-1">
+              <AlertTriangle
+                role="img"
+                aria-label={t('library.missing')}
+                size={12}
+                className="shrink-0 text-danger"
+              />
+              {r.title}
+            </span>
+          ) : (
+            r.title
+          ),
+      },
       { id: 'artist', header: t('columns.artist'), width: 200, sortable: true, cell: (r) => r.artist },
       {
         id: 'bpm',
@@ -166,11 +187,21 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
 
 function EmptyLibrary({ searching }: { searching: boolean }) {
   const { t } = useTranslation();
+  const importFolder = useImportFolder();
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
       <Library aria-hidden="true" size={32} className="text-fg-muted" />
       <p className="font-semibold">{t(searching ? 'library.noResults' : 'library.emptyTitle')}</p>
       <p className="max-w-md text-fg-muted">{t(searching ? 'library.noResultsHint' : 'library.emptyHint')}</p>
+      {!searching && (
+        <Button
+          onPress={() => void importFolder()}
+          className="mt-2 flex min-h-8 items-center gap-2 rounded-md bg-accent px-4 font-semibold text-accent-contrast outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:outline-offset-2"
+        >
+          <FolderInput aria-hidden="true" size={16} />
+          {t('import.button')}
+        </Button>
+      )}
     </div>
   );
 }
