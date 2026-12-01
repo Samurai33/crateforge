@@ -183,7 +183,9 @@
     "fixScan": "Verificando tags",
     "fixApply": "Aplicando correção",
     "backupNow": "Fazendo backup da biblioteca",
-    "recipe": "Aplicando uma receita de edição"
+    "recipe": "Aplicando uma receita de edição",
+    "dupeScan": "Buscando duplicatas",
+    "mergeDuplicates": "Mesclando duplicatas"
   },
   "palette": {
     "open": "Comandos",
@@ -235,7 +237,10 @@
       "artists": "Organizar artistas",
       "recipe": "Receita de edição…",
       "quickFixes": "Ir para Correções Rápidas",
-      "fixesRescan": "Procurar Correções Rápidas de novo"
+      "fixesRescan": "Procurar Correções Rápidas de novo",
+      "duplicates": "Encontrar duplicatas",
+      "archive": "Arquivar faixas selecionadas",
+      "unarchive": "Trazer de volta do Arquivo"
     }
   },
   "history": {
@@ -248,7 +253,9 @@
     "tag": "Aplicar tags",
     "smartFix": "Correção automática",
     "cleanup": "Organizar valores",
-    "recipe": "Receita de edição"
+    "recipe": "Receita de edição",
+    "archive": "Arquivar faixas",
+    "mergeDuplicates": "Mesclar duplicatas"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -992,5 +999,114 @@
     "stepNumber": "{{n}}.",
     "applyTo_one": "Aplicar a {{formatted}} faixa",
     "applyTo_other": "Aplicar a {{formatted}} faixas"
+  },
+  "dupes": {
+    "neverScanned": "Nenhuma busca ainda.",
+    "neverScannedHint": "Escolha o que comparar e pressione Buscar.",
+    "none": "Nenhuma duplicata encontrada.",
+    "loadFailed": "Não foi possível carregar os resultados.",
+    "summary_one": "{{formatted}} grupo de duplicatas",
+    "summary_other": "{{formatted}} grupos de duplicatas",
+    "firstGroups": "Mostrando os primeiros {{shown}} de {{total}} grupos.",
+    "groupCount_one": "{{formatted}} grupo",
+    "groupCount_other": "{{formatted}} grupos",
+    "showing_one": "{{formatted}} linha em {{groups}} · {{marked}} marcadas",
+    "showing_other": "{{formatted}} linhas em {{groups}} · {{marked}} marcadas",
+    "gridLabel": "Grupos de duplicatas",
+    "scanDone": "Busca de duplicatas concluída.",
+    "mergeDone": "Duplicatas mescladas e arquivadas. Desfaça com Ctrl/⌘+Z.",
+    "mergeStarted_one": "Mesclando {{formatted}} duplicata…",
+    "mergeStarted_other": "Mesclando {{formatted}} duplicatas…",
+    "keeper": "Principal",
+    "reference": "Referência",
+    "differs": "difere da principal",
+    "deltaPrefix": "diferença da principal:",
+    "same": "igual",
+    "megabytes": "{{value}} MB",
+    "filter": "Filtrar por caminho",
+    "filterPlaceholder": "Filtrar por caminho (curinga *)…",
+    "dupesOnly": "Só duplicatas",
+    "delta": "Valores de diferença",
+    "markAll": "Marcar todas",
+    "markNone": "Desmarcar todas",
+    "makeKeeper": "Tornar principal",
+    "ignore": "Ignorar par",
+    "copyCues": "Copiar cues se a principal não tiver",
+    "fillEmpty": "Preencher campos vazios",
+    "merge_one": "Mesclar {{formatted}} marcada",
+    "merge_other": "Mesclar {{formatted}} marcadas",
+    "markHint": "Marque as duplicatas a mesclar. Faixas principais e de pastas de referência nunca são removidas.",
+    "mergePreview_one": "{{formatted}} duplicata em {{groups}} vai para o Arquivo; playlists, cues e tags passam para a principal; desfaça com Ctrl/⌘+Z.",
+    "mergePreview_other": "{{formatted}} duplicatas em {{groups}} vão para o Arquivo; playlists, cues e tags passam para a principal; desfaça com Ctrl/⌘+Z.",
+    "keeperChanged_one": "{{formatted}} faixa agora é a principal.",
+    "keeperChanged_other": "{{formatted}} faixas agora são principais.",
+    "ignored_one": "{{formatted}} par ignorado. Não será sugerido de novo.",
+    "ignored_other": "{{formatted}} pares ignorados. Não serão sugeridos de novo.",
+    "noSelection": "Selecione faixas na biblioteca primeiro.",
+    "archived_one": "{{formatted}} faixa arquivada.",
+    "archived_other": "{{formatted}} faixas arquivadas.",
+    "unarchived_one": "{{formatted}} faixa trazida de volta do Arquivo.",
+    "unarchived_other": "{{formatted}} faixas trazidas de volta do Arquivo.",
+    "col": {
+      "group": "Grupo",
+      "match": "Correspondência",
+      "file": "Nome do arquivo",
+      "size": "Tamanho",
+      "cues": "Cues",
+      "playlists": "Playlists"
+    },
+    "kind": {
+      "exact": "Arquivo exato",
+      "tags": "Tags",
+      "filename": "Nome do arquivo",
+      "filenameFields": "Campos do nome do arquivo",
+      "fieldsNoOrder": "Campos em qualquer ordem"
+    },
+    "scan": {
+      "title": "Opções da busca",
+      "kind": "Tipo de busca",
+      "threshold": "Limite (1–100)",
+      "tolerance": "Tolerância de duração (segundos)",
+      "weighting": "Peso das palavras",
+      "similar": "Palavras parecidas",
+      "start": "Buscar",
+      "scanning": "Buscando…",
+      "started": "Buscando duplicatas…",
+      "progress": "{{done}} de {{total}}",
+      "openFixes": "Abrir Correções rápidas",
+      "fixesHint": "Dica: rode as Correções inteligentes antes. Títulos e artistas mais limpos combinam melhor.",
+      "toleranceHint": "Faixas com duração diferente além da tolerância não são combinadas; 0 desliga a verificação.",
+      "similarHint": "Palavras parecidas é mais lento e pode gerar mais falsos positivos.",
+      "tagFields": "Campos de tag a comparar",
+      "reference": "Pastas de referência",
+      "referenceHint": "Faixas aqui são sempre mantidas e nunca removidas.",
+      "excluded": "Pastas excluídas",
+      "excludedHint": "Faixas aqui ficam fora da busca.",
+      "folderPlaceholder": "Caminho da pasta",
+      "add": "Adicionar",
+      "remove": "Remover {{folder}}"
+    },
+    "criteria": {
+      "title": "Critérios da principal",
+      "hint": "O primeiro critério que difere entre duas cópias decide qual é mantida.",
+      "up": "Mover {{criterion}} para cima",
+      "down": "Mover {{criterion}} para baixo",
+      "moved": "{{criterion}} movido para a posição {{position}} de {{total}}.",
+      "reset": "Restaurar ordem"
+    },
+    "criterion": {
+      "inReferenceFolder": "Em pasta de referência",
+      "notMissing": "Arquivo não está faltando",
+      "lossless": "Formato sem perdas",
+      "bitrate": "Maior bitrate",
+      "sampleRate": "Maior taxa de amostragem",
+      "duration": "Maior duração",
+      "cues": "Mais cues",
+      "beatgrid": "Tem grade de batidas",
+      "playlists": "Em mais playlists",
+      "playCount": "Mais reproduções",
+      "oldestAdded": "Adicionada primeiro",
+      "cleanPath": "Caminho sem marcas de cópia ou (1)"
+    }
   }
 }

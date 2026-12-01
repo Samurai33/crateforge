@@ -10,10 +10,12 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
+import { DuplicatesView } from '../features/duplicates/DuplicatesView';
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
 import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
 import { useQuickTags } from '../features/edit/quickTags';
 import { RecipeDialog } from '../features/edit/RecipeDialog';
+import { targetIds } from '../features/edit/shared';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
@@ -35,6 +37,7 @@ import { Toolbar } from '../features/shell/Toolbar';
 import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
 import { toApiError } from '../lib/api';
 import { TRACK_COLORS } from '../lib/colors';
+import { formatCount } from '../lib/format';
 import { LANGUAGES } from '../lib/i18n';
 import { type ShortcutId, useShortcuts } from '../lib/shortcuts';
 import { useUi } from './store';
@@ -65,6 +68,8 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.bulkEdit': 'edit.bulkDone',
   'jobs.fixApply': 'fixes.applied',
   'jobs.recipe': 'recipe.done',
+  'jobs.dupeScan': 'dupes.scanDone',
+  'jobs.mergeDuplicates': 'dupes.mergeDone',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform']);
@@ -113,6 +118,9 @@ export function App() {
           void queryClient.invalidateQueries({ queryKey: ['health'] });
           if (job.label === 'jobs.fixScan' || job.label === 'jobs.fixApply') {
             void queryClient.invalidateQueries({ queryKey: ['fixes'] });
+          }
+          if (job.label === 'jobs.dupeScan' || job.label === 'jobs.mergeDuplicates') {
+            void queryClient.invalidateQueries({ queryKey: ['dupes'] });
           }
           if (job.label === 'jobs.fixApply') {
             // Counts are stale after a fix: rescan in the background.
@@ -175,6 +183,31 @@ export function App() {
     [queryClient, setError, setStatus, t],
   );
 
+  /** Archive (LIB-16) or bring back the library selection. */
+  const archiveSelected = useCallback(
+    async (archived: boolean) => {
+      try {
+        const ids = await targetIds(false);
+        if (ids.length === 0) {
+          setStatus(t('dupes.noSelection'));
+          return;
+        }
+        const n = await commands.tracksArchive(ids, archived);
+        setStatus(
+          t(archived ? 'dupes.archived' : 'dupes.unarchived', {
+            count: n,
+            formatted: formatCount(n, i18n.resolvedLanguage ?? 'en'),
+          }),
+        );
+        setRefreshToken((k) => k + 1);
+        void queryClient.invalidateQueries();
+      } catch (e) {
+        setError(t(`errors.${toApiError(e).code}`));
+      }
+    },
+    [i18n.resolvedLanguage, queryClient, setError, setStatus, t],
+  );
+
   const shortcuts = useMemo<Partial<Record<ShortcutId, () => void>>>(
     () => ({
       'mod+k': () => setPaletteOpen(true),
@@ -206,6 +239,13 @@ export function App() {
         run: () => useUi.getState().setView('quickFixes'),
       },
       { id: 'fixes-rescan', label: t('palette.actions.fixesRescan'), run: () => void commands.fixesScan() },
+      {
+        id: 'duplicates',
+        label: t('palette.actions.duplicates'),
+        run: () => useUi.getState().setView('duplicates'),
+      },
+      { id: 'archive', label: t('palette.actions.archive'), run: () => void archiveSelected(true) },
+      { id: 'unarchive', label: t('palette.actions.unarchive'), run: () => void archiveSelected(false) },
       { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
       { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
@@ -362,6 +402,7 @@ export function App() {
       })),
     ],
     [
+      archiveSelected,
       editTrack,
       files,
       quick,
@@ -409,6 +450,8 @@ export function App() {
             <HealthView />
           ) : view === 'genres' || view === 'artists' ? (
             <CleanupView key={view} kind={view} />
+          ) : view === 'duplicates' ? (
+            <DuplicatesView />
           ) : (
             <ComingSoon />
           )}
