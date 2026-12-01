@@ -9,9 +9,9 @@ Workflow: `docs/TEAM.md`. Run `/next` to pick the next open epic task.
 **Exit criteria**: `pnpm tauri dev` opens the shell on mac/win/linux; CI green with zero warnings on 3 OS;
 capabilities/CSP baseline reviewed; grid scrolls 100k rows ≥ 58 fps in CI Chromium & WebKitGTK; security + UX reviewers: no blocking findings.
 
-- [ ] **E01** (#3) **Workspace & zero-warning toolchain** — Tauri 2 + React 19 + Vite + TS strict + Tailwind v4 + RAC + Biome + i18next; Cargo workspace with all crates (empty); QUALITY.md config (workspace lints, toolchain, rustfmt, deny.toml, tsconfig, biome.json); `pnpm check`; tauri-specta bindings + `ApiError`; CI matrix (macos-15, windows-2022, ubuntu-24.04).
-- [ ] **E02** (#4) **Security baseline** — SECURITY.md §2 in config (CSP incl. `style-src-attr`, isolation, freezePrototype, per-window capabilities, no generic plugins); `fs_guard`; `cfart://` protocol; keychain wrapper; `cargo deny` in CI.
-- [ ] **E03** (#5) **Data & jobs core** — `cf-db` (pragmas, refinery migrations, schema V1, writer task + reader pool, repositories), `cf-jobs` (manager, progress events, cancel, write lock, auto-backup hook), `edit_log` batch API + undo/redo commands.
+- [x] **E01** (#3, PR #28) **Workspace & zero-warning toolchain** — Tauri 2 + React 19 + Vite + TS strict + Tailwind v4 + RAC + Biome + i18next; Cargo workspace with all crates (empty); QUALITY.md config (workspace lints, toolchain, rustfmt, deny.toml, tsconfig, biome.json); `pnpm check`; tauri-specta bindings + `ApiError`; CI matrix (macos-15, windows-2022, ubuntu-24.04).
+- [x] **E02** (#4, PR #29) **Security baseline** — SECURITY.md §2 in config (CSP incl. `style-src-attr`, isolation, freezePrototype, per-window capabilities, no generic plugins); `fs_guard`; `cfart://` protocol; keychain wrapper; `cargo deny` in CI.
+- [x] **E03** (#5, PR #30) **Data & jobs core** — `cf-db` (pragmas, refinery migrations, schema V1, writer task + reader pool, repositories), `cf-jobs` (manager, progress events, cancel, write lock, auto-backup hook), `edit_log` batch API + undo/redo commands.
 - [ ] **E04** (#6) **App shell & the Grid** — layout (sidebar Tree, toolbar, main, inspector, player bar, job tray), command palette, shortcuts registry, tokens + dark/light/high-contrast, en/pt-BR; **`src/components/grid/`** (TanStack Virtual + headless Table + APG keyboard/selection/announcements, windowed data source with LRU) — per ADR-0004.
 
 ## Beta 1 — Library, Clean & Convert
