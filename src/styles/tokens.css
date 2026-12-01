@@ -6,6 +6,19 @@
   --radius-md: 6px;
 }
 
+/* Track color labels (data colors, same in every theme): the rekordbox palette (cf_core::color).
+   Always shown with the color's name, never as the only signal (WCAG 1.4.1). */
+:root {
+  --cf-label-pink: #ff007f;
+  --cf-label-red: #ff0000;
+  --cf-label-orange: #ffa500;
+  --cf-label-yellow: #ffff00;
+  --cf-label-green: #00ff00;
+  --cf-label-aqua: #25fde9;
+  --cf-label-blue: #0000ff;
+  --cf-label-purple: #660099;
+}
+
 /* Dark (default) */
 :root {
   color-scheme: dark;

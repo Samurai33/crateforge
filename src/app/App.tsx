@@ -9,18 +9,24 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
+import { BulkEditDialog } from '../features/edit/BulkEditDialog';
+import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
+import { useQuickTags } from '../features/edit/quickTags';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
+import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
 import { PlayerBar } from '../features/player/components/PlayerBar';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
-import { Inspector } from '../features/shell/Inspector';
+import { FIRST_FIELD_ID, Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
+import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
 import { toApiError } from '../lib/api';
+import { TRACK_COLORS } from '../lib/colors';
 import { LANGUAGES } from '../lib/i18n';
 import { type ShortcutId, useShortcuts } from '../lib/shortcuts';
 import { useUi } from './store';
@@ -48,6 +54,7 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.import': 'import.done',
   'jobs.relocate': 'relocate.done',
   'jobs.checkMissing': 'missing.checkDone',
+  'jobs.bulkEdit': 'edit.bulkDone',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform']);
@@ -64,6 +71,7 @@ export function App() {
   const setSort = useUi((s) => s.setSort);
   const status = useUi((s) => s.status);
   const relocateReady = useUi((s) => s.relocateReady);
+  const setDialog = useUi((s) => s.setDialog);
   const setStatus = useUi((s) => s.setStatus);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
@@ -89,6 +97,7 @@ export function App() {
         setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 50));
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
+          void queryClient.invalidateQueries({ queryKey: ['track'] });
           const done = DONE_MESSAGE[job.label];
           if (done) {
             setStatus(t(done));
@@ -101,7 +110,18 @@ export function App() {
         unlisten = fn;
       });
     return () => unlisten?.();
-  }, [setStatus, t]);
+  }, [queryClient, setStatus, t]);
+
+  // F2 / "Edit track": open the inspector if needed and put the cursor in the first tag field.
+  const editTrack = useCallback(() => {
+    if (!useUi.getState().inspectorOpen) {
+      toggleInspector();
+    }
+    useUi.getState().setInspectorTab('tags');
+    requestAnimationFrame(() => document.getElementById(FIRST_FIELD_ID)?.focus());
+  }, [toggleInspector]);
+  const onEdited = useCallback(() => setRefreshToken((n) => n + 1), []);
+  const quick = useQuickTags(onEdited);
 
   const runHistory = useCallback(
     async (kind: 'undo' | 'redo') => {
@@ -130,13 +150,18 @@ export function App() {
       'mod+i': toggleInspector,
       'mod+z': () => void runHistory('undo'),
       'mod+shift+z': () => void runHistory('redo'),
+      f2: editTrack,
+      'mod+e': () => setDialog('bulkEdit'),
+      ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((n) => [`alt+${n}`, () => quick.rate(n)])),
+      'alt+shift+0': () => quick.color(null),
+      ...Object.fromEntries(TRACK_COLORS.map((c, i) => [`alt+shift+${i + 1}`, () => quick.color(c)])),
       space: player.toggle,
       arrowleft: () => player.seekBars(-1),
       arrowright: () => player.seekBars(1),
       'shift+arrowleft': () => player.seekBig(-1),
       'shift+arrowright': () => player.seekBig(1),
     }),
-    [player, runHistory, setPaletteOpen, toggleInspector],
+    [editTrack, player, quick, runHistory, setDialog, setPaletteOpen, toggleInspector],
   );
   useShortcuts(shortcuts);
 
@@ -154,6 +179,34 @@ export function App() {
         label: t('palette.actions.search'),
         shortcut: 'mod+f',
         run: () => searchRef.current?.focus(),
+      },
+      { id: 'edit', label: t('palette.actions.edit'), shortcut: 'f2', run: editTrack },
+      {
+        id: 'bulk-edit',
+        label: t('palette.actions.bulkEdit'),
+        shortcut: 'mod+e',
+        run: () => setDialog('bulkEdit'),
+      },
+      { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
+      { id: 'manage-tags', label: t('palette.actions.manageTags'), run: () => setDialog('manageTags') },
+      { id: 'save-view', label: t('palette.actions.saveView'), run: () => setDialog('saveView') },
+      ...[0, 1, 2, 3, 4, 5].map((n) => ({
+        id: `rate-${n}`,
+        label: n === 0 ? t('palette.actions.unrate') : t('palette.actions.rate', { count: n }),
+        shortcut: `alt+${n}` as ShortcutId,
+        run: () => quick.rate(n),
+      })),
+      ...TRACK_COLORS.map((c, i) => ({
+        id: `color-${c}`,
+        label: t('palette.actions.color', { color: t(`colors.${c}`) }),
+        shortcut: `alt+shift+${i + 1}` as ShortcutId,
+        run: () => quick.color(c),
+      })),
+      {
+        id: 'color-none',
+        label: t('palette.actions.uncolor'),
+        shortcut: 'alt+shift+0',
+        run: () => quick.color(null),
       },
       { id: 'inspector', label: t('palette.actions.inspector'), shortcut: 'mod+i', run: toggleInspector },
       { id: 'undo', label: t('palette.actions.undo'), shortcut: 'mod+z', run: () => void runHistory('undo') },
@@ -183,14 +236,19 @@ export function App() {
       ...SORTABLE.map((column) => ({
         id: `sort-${column}`,
         label: t('palette.actions.sortBy', { column: t(`columns.${COLUMN_LABEL[column]}`) }),
-        run: () => setSort({ column, descending: false }),
+        run: () => setSort([{ column, descending: false }]),
       })),
-      ...(sort
+      ...(sort[0]
         ? [
             {
               id: 'sort-reverse',
               label: t('palette.actions.reverseSort'),
-              run: () => setSort({ ...sort, descending: !sort.descending }),
+              run: () => {
+                const [first, ...rest] = sort;
+                if (first) {
+                  setSort([{ ...first, descending: !first.descending }, ...rest]);
+                }
+              },
             },
           ]
         : []),
@@ -201,7 +259,10 @@ export function App() {
       })),
     ],
     [
+      editTrack,
       files,
+      quick,
+      setDialog,
       i18n,
       importFolder,
       player,
@@ -239,12 +300,16 @@ export function App() {
           <ComingSoon />
         )}
       </main>
-      {inspectorOpen && <Inspector track={selected.track} count={selected.count} />}
+      {inspectorOpen && <Inspector track={selected.track} count={selected.count} onEdited={onEdited} />}
       <div className="col-span-full grid">
         <PlayerBar />
       </div>
       <CommandPalette actions={actions} />
       <RelocateDialog />
+      <BulkEditDialog />
+      <FindReplaceDialog />
+      <ManageTagsDialog onEdited={onEdited} />
+      <SaveViewDialog />
       <RemapDialog />
       <p aria-live="polite" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}

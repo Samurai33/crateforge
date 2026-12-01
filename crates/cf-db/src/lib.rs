@@ -4,12 +4,18 @@
 //! pool of read-only connections. WAL mode lets readers run while a write is in progress.
 #![forbid(unsafe_code)]
 
+pub mod activity;
+pub mod bulk;
+pub mod edit;
 pub mod files;
 pub mod history;
 pub mod import;
 pub mod library;
 mod migrate;
 mod pool;
+pub mod query;
+pub mod tags;
+pub mod views;
 
 use std::{
     path::Path,

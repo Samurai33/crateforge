@@ -7,6 +7,7 @@ mod commands;
 mod events;
 mod missing;
 mod state;
+mod tags;
 
 use tauri::Manager as _;
 use tauri_specta::{Builder, collect_commands, collect_events};
@@ -76,9 +77,20 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::app_info,
             commands::library_page,
+            commands::library_suggest,
             commands::library_import_folder,
             commands::jobs_list,
             commands::job_cancel,
+            commands::track_details,
+            commands::track_activity,
+            commands::views_list,
+            commands::views_save,
+            commands::views_delete,
+            commands::track_edit,
+            commands::library_track_ids,
+            commands::tracks_field_summary,
+            commands::tracks_bulk_preview,
+            commands::tracks_bulk_apply,
             commands::history_list,
             commands::history_undo,
             commands::history_redo,
@@ -96,6 +108,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             missing::library_remap_add,
             missing::library_remap_remove,
             missing::library_missing_prefix,
+            tags::tags_list,
+            tags::tag_category_create,
+            tags::tag_category_update,
+            tags::tag_category_delete,
+            tags::tag_create,
+            tags::tag_rename,
+            tags::tag_delete,
+            tags::tracks_set_tag,
         ])
         .events(collect_events![
             events::JobUpdated,

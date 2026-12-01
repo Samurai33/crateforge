@@ -185,6 +185,64 @@ impl Batch {
     }
 }
 
+/// `edit_log.entity` of a tag added to / removed from a track (`entity_id` = track,
+/// `field` = tag id, values `true`/`false`).
+const TRACK_TAG: &str = "track_tag";
+
+fn has_tag(tx: &Transaction<'_>, track_id: i64, tag_id: i64) -> Result<bool> {
+    Ok(tx
+        .prepare_cached("SELECT 1 FROM track_tag WHERE track_id = ?1 AND tag_id = ?2")?
+        .exists(params![track_id, tag_id])?)
+}
+
+fn write_tag(tx: &Transaction<'_>, track_id: i64, tag_id: i64, on: bool) -> Result<()> {
+    let sql = if on {
+        "INSERT OR IGNORE INTO track_tag (track_id, tag_id) VALUES (?1, ?2)"
+    } else {
+        "DELETE FROM track_tag WHERE track_id = ?1 AND tag_id = ?2"
+    };
+    tx.prepare_cached(sql)?
+        .execute(params![track_id, tag_id])
+        .map_err(|e| match e {
+            rusqlite::Error::SqliteFailure(f, _)
+                if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                DbError::Conflict("a track or tag in this action no longer exists")
+            }
+            other => other.into(),
+        })?;
+    Ok(())
+}
+
+impl Batch {
+    /// Adds (`on`) or removes a tag on a track and records it. Returns whether anything changed.
+    pub fn set_track_tag(
+        self,
+        tx: &Transaction<'_>,
+        track_id: i64,
+        tag_id: i64,
+        on: bool,
+    ) -> Result<bool> {
+        if has_tag(tx, track_id, tag_id)? == on {
+            return Ok(false);
+        }
+        write_tag(tx, track_id, tag_id, on)?;
+        tx.execute(
+            "INSERT INTO edit_log (batch_id, entity, entity_id, field, old, new)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                self.id,
+                TRACK_TAG,
+                track_id,
+                tag_id.to_string(),
+                (!on).to_string(),
+                on.to_string()
+            ],
+        )?;
+        Ok(true)
+    }
+}
+
 impl Db {
     /// Reverts the latest active batch. Returns it, or `None` if there is nothing to undo.
     pub fn undo(&self, now_ms: i64) -> Result<Option<BatchSummary>> {
@@ -250,18 +308,33 @@ fn replay(tx: &Transaction<'_>, batch_id: i64, dir: Direction, now_ms: i64) -> R
         Direction::Redo => "ASC",
     };
     let mut stmt = tx.prepare(&format!(
-        "SELECT entity_id, field, old, new FROM edit_log WHERE batch_id = ?1 ORDER BY id {order}"
+        "SELECT entity, entity_id, field, old, new FROM edit_log WHERE batch_id = ?1 ORDER BY id {order}"
     ))?;
     let rows = stmt.query_map([batch_id], |r| {
         Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, String>(1)?,
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
         ))
     })?;
     for row in rows {
-        let (track_id, column, old, new) = row?;
+        let (entity, track_id, column, old, new) = row?;
+        if entity == TRACK_TAG {
+            let tag_id: i64 = column
+                .parse()
+                .map_err(|_| DbError::Invalid("unknown tag in log"))?;
+            let (expected, value) = match dir {
+                Direction::Undo => (new == "true", old == "true"),
+                Direction::Redo => (old == "true", new == "true"),
+            };
+            if has_tag(tx, track_id, tag_id)? != expected {
+                return Err(DbError::Conflict("a tag was changed after this action"));
+            }
+            write_tag(tx, track_id, tag_id, value)?;
+            continue;
+        }
         let field =
             TrackField::from_column(&column).ok_or(DbError::Invalid("unknown field in log"))?;
         let (expected, value): (Json, Json) = match dir {

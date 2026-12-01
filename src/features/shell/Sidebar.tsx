@@ -1,8 +1,11 @@
-import { Copy, Inbox, Library, ListMusic, RefreshCw, Wand2 } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bookmark, Copy, Inbox, Library, ListMusic, RefreshCw, Wand2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
+import { Button, Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi, type View } from '../../app/store';
+import { commands } from '../../bindings';
+import { toApiError } from '../../lib/api';
 
 const ITEM =
   'flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 text-fg outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised data-[selected]:bg-selection data-[selected]:text-selection-fg data-[selected]:font-semibold';
@@ -49,11 +52,63 @@ export function Sidebar() {
           <Item id="sync" icon={<RefreshCw aria-hidden="true" size={16} />} label={t('nav.sync')} />
         </ListBoxSection>
       </ListBox>
+      <SavedViews header={header} />
       <h2 className={header}>{t('nav.playlists')}</h2>
       <p className="flex items-center gap-2 px-2 text-fg-muted">
         <ListMusic aria-hidden="true" size={16} />
         {t('nav.noPlaylists')}
       </p>
     </nav>
+  );
+}
+
+/** Saved views (LIB-03): apply with one press; remove with the × next to it. */
+function SavedViews({ header }: { header: string }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const applyView = useUi((s) => s.applyView);
+  const setStatus = useUi((s) => s.setStatus);
+  const views = useQuery({ queryKey: ['views'], queryFn: () => commands.viewsList() });
+  const list = views.data ?? [];
+  if (list.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-labelledby="saved-views">
+      <h2 id="saved-views" className={header}>
+        {t('views.title')}
+      </h2>
+      <ul className="flex flex-col gap-0.5">
+        {list.map((v) => (
+          <li key={v.name} className="group flex items-center">
+            <Button
+              onPress={() => {
+                applyView(v);
+                setStatus(t('views.applied', { name: v.name }));
+              }}
+              className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+            >
+              <Bookmark aria-hidden="true" size={16} className="shrink-0" />
+              <span className="truncate">{v.name}</span>
+            </Button>
+            <Button
+              aria-label={t('views.delete', { name: v.name })}
+              onPress={() =>
+                commands.viewsDelete(v.name).then(
+                  (next) => {
+                    queryClient.setQueryData(['views'], next);
+                    setStatus(t('views.deleted', { name: v.name }));
+                  },
+                  (e) => setStatus(t(`errors.${toApiError(e).code}`)),
+                )
+              }
+              className="flex min-h-6 min-w-6 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+            >
+              <X aria-hidden="true" size={14} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

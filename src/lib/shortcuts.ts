@@ -13,13 +13,19 @@ export type ShortcutId =
   | 'mod+k'
   | 'mod+f'
   | 'mod+i'
+  | 'mod+e'
   | 'mod+z'
   | 'mod+shift+z'
   | 'space'
   | 'arrowleft'
   | 'arrowright'
   | 'shift+arrowleft'
-  | 'shift+arrowright';
+  | 'shift+arrowright'
+  | 'f2'
+  /** Rate the selection 0–5 stars. */
+  | `alt+${0 | 1 | 2 | 3 | 4 | 5}`
+  /** Color the selection (1–8 = palette order) or remove its color (0). */
+  | `alt+shift+${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
 
 /**
  * Shortcuts without the primary modifier (player transport, LIB-05). They yield to whatever has
@@ -40,17 +46,21 @@ const OWNS_PLAIN_KEYS =
 
 const KEY_LABEL: Record<string, [mac: string, other: string]> = {
   mod: ['⌘', 'Ctrl'],
+  alt: ['⌥', 'Alt'],
   shift: ['⇧', 'Shift'],
   space: ['Space', 'Space'],
   arrowleft: ['←', '←'],
   arrowright: ['→', '→'],
+  f2: ['F2', 'F2'],
 };
 const ARIA_KEY: Record<string, string> = {
   mod: IS_MAC ? 'Meta' : 'Control',
+  alt: 'Alt',
   shift: 'Shift',
   space: 'Space',
   arrowleft: 'ArrowLeft',
   arrowright: 'ArrowRight',
+  f2: 'F2',
 };
 
 export function formatShortcut(id: ShortcutId): string {
@@ -74,11 +84,16 @@ export function ariaShortcut(id: ShortcutId): string {
 function matches(id: ShortcutId, e: KeyboardEvent): boolean {
   const parts = id.split('+');
   const key = parts[parts.length - 1];
-  const pressed = e.key === ' ' ? 'space' : e.key.toLowerCase();
+  // Digits by physical key: Alt+1 types "¡" on a Mac keyboard, Shift+1 types "!".
+  const pressed = /^\d$/.test(key ?? '')
+    ? e.code.replace(/^(Digit|Numpad)/, '')
+    : e.key === ' '
+      ? 'space'
+      : e.key.toLowerCase();
   return (
     isModKey(e) === parts.includes('mod') &&
     e.shiftKey === parts.includes('shift') &&
-    !e.altKey &&
+    e.altKey === parts.includes('alt') &&
     pressed === key
   );
 }
@@ -100,7 +115,7 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>):
         if (!matches(id, e)) {
           continue;
         }
-        if (typing && (id === 'mod+z' || id === 'mod+shift+z')) {
+        if (typing && (id === 'mod+z' || id === 'mod+shift+z' || id.startsWith('alt+'))) {
           return;
         }
         const owner = id === 'space' ? OWNS_SPACE : OWNS_PLAIN_KEYS;

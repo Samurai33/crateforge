@@ -1,16 +1,18 @@
 //! Paged track queries for the grid (ARCHITECTURE.md §3: the UI never receives the whole library).
 //!
-//! Sorting uses a closed [`TrackColumn`] enum and search goes through FTS5 with sanitized prefix
-//! terms bound as a parameter, so no user input is ever interpolated into SQL.
+//! Sorting uses a closed [`TrackColumn`] enum and search goes through [`crate::query`] (closed
+//! field set, bound values, sanitized FTS5 terms), so no user input is ever interpolated into SQL.
 
 use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Db, Result};
+use crate::{Db, Result, query::Filter};
 
 /// Largest window the UI may request at once.
 pub const MAX_PAGE: u32 = 500;
+/// Sort levels honored (primary + two tie-breakers).
+pub const MAX_SORTS: usize = 3;
 
 /// Columns the grid can sort by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -29,6 +31,19 @@ pub enum TrackColumn {
     Rating,
     Format,
     DateAdded,
+    Remixer,
+    AlbumArtist,
+    Composer,
+    Grouping,
+    Comment,
+    TrackNo,
+    Energy,
+    SampleRate,
+    Size,
+    Path,
+    DateModified,
+    PlayCount,
+    LastPlayed,
 }
 
 impl TrackColumn {
@@ -48,11 +63,24 @@ impl TrackColumn {
             Self::Rating => "rating",
             Self::Format => "format",
             Self::DateAdded => "date_added",
+            Self::Remixer => "remixer COLLATE NOCASE",
+            Self::AlbumArtist => "album_artist COLLATE NOCASE",
+            Self::Composer => "composer COLLATE NOCASE",
+            Self::Grouping => "grouping COLLATE NOCASE",
+            Self::Comment => "comment COLLATE NOCASE",
+            Self::TrackNo => "track_no",
+            Self::Energy => "energy",
+            Self::SampleRate => "sample_rate",
+            Self::Size => "file_size",
+            Self::Path => "path COLLATE NOCASE",
+            Self::DateModified => "date_modified",
+            Self::PlayCount => "play_count",
+            Self::LastPlayed => "last_played",
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SortSpec {
     pub column: TrackColumn,
@@ -64,7 +92,9 @@ pub struct SortSpec {
 pub struct TrackQuery {
     pub offset: u32,
     pub limit: u32,
-    pub sort: Option<SortSpec>,
+    /// Primary sort first; at most [`MAX_SORTS`] (extra entries are ignored).
+    #[serde(default)]
+    pub sort: Vec<SortSpec>,
     /// Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment.
     pub search: Option<String>,
 }
@@ -90,6 +120,23 @@ pub struct TrackRow {
     pub missing: bool,
     /// SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one.
     pub art: Option<String>,
+    pub color: Option<cf_core::color::TrackColor>,
+    /// Custom tags (TAG-03), sorted by name.
+    pub tags: Vec<crate::tags::TagChip>,
+    pub remixer: Option<String>,
+    pub album_artist: Option<String>,
+    pub composer: Option<String>,
+    pub grouping: Option<String>,
+    pub comment: Option<String>,
+    pub track_no: Option<u32>,
+    pub energy: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub file_size: Option<f64>,
+    /// Stored location (NFC, `/` separators).
+    pub path: String,
+    pub date_modified: f64,
+    pub play_count: u32,
+    pub last_played: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -103,6 +150,45 @@ pub struct TrackPage {
     pub missing: u32,
 }
 
+/// Everything the inspector shows and edits for one track (LIB-06).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackDetails {
+    pub id: f64,
+    pub path: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub remixer: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub label: Option<String>,
+    pub genre: Option<String>,
+    pub composer: Option<String>,
+    pub grouping: Option<String>,
+    pub comment: Option<String>,
+    pub year: Option<u32>,
+    pub track_no: Option<u32>,
+    pub disc_no: Option<u32>,
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+    pub key_open: Option<String>,
+    pub key_musical: Option<String>,
+    pub rating: Option<u32>,
+    pub energy: Option<u32>,
+    pub color: Option<cf_core::color::TrackColor>,
+    pub format: Option<String>,
+    pub bitrate: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
+    pub channels: Option<u32>,
+    pub duration_ms: Option<f64>,
+    pub file_size: Option<f64>,
+    pub date_added: f64,
+    pub date_modified: f64,
+    pub missing: bool,
+    pub art: Option<String>,
+    pub tags: Vec<crate::tags::TagChip>,
+}
 /// What opening a track's file needs (player, waveform, art).
 #[derive(Debug, Clone)]
 pub struct TrackFile {
@@ -115,6 +201,67 @@ pub struct TrackFile {
 }
 
 impl Db {
+    /// All fields of one track, or `None` if it doesn't exist.
+    pub fn track_details(&self, id: i64) -> Result<Option<TrackDetails>> {
+        self.read(|conn| {
+            let sql = format!(
+                "SELECT id, path, title, artist, remixer, album, album_artist, label, genre, composer,
+                        grouping, comment, year, track_no, disc_no, bpm, key_camelot, key_open,
+                        key_musical, rating, energy, color, format, bitrate, sample_rate, bit_depth,
+                        channels, duration_ms, file_size, date_added, date_modified, missing,
+                        nullif(art_sha, ''), {chips}
+                 FROM track t WHERE id = ?1",
+                chips = crate::tags::CHIPS_SQL
+            );
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let mut rows = stmt.query_map([id], |r| {
+                let u = |i: usize| -> rusqlite::Result<Option<u32>> {
+                    Ok(r.get::<_, Option<i64>>(i)?
+                        .and_then(|v| u32::try_from(v).ok()))
+                };
+                #[allow(clippy::cast_precision_loss)] // ids/ms/sizes stay far below 2^53
+                let f = |v: i64| v as f64;
+                Ok(TrackDetails {
+                    id: f(r.get(0)?),
+                    path: r.get(1)?,
+                    title: r.get(2)?,
+                    artist: r.get(3)?,
+                    remixer: r.get(4)?,
+                    album: r.get(5)?,
+                    album_artist: r.get(6)?,
+                    label: r.get(7)?,
+                    genre: r.get(8)?,
+                    composer: r.get(9)?,
+                    grouping: r.get(10)?,
+                    comment: r.get(11)?,
+                    year: u(12)?,
+                    track_no: u(13)?,
+                    disc_no: u(14)?,
+                    bpm: r.get(15)?,
+                    key: r.get(16)?,
+                    key_open: r.get(17)?,
+                    key_musical: r.get(18)?,
+                    rating: u(19)?,
+                    energy: u(20)?,
+                    color: color(r.get(21)?),
+                    format: r.get(22)?,
+                    bitrate: u(23)?,
+                    sample_rate: u(24)?,
+                    bit_depth: u(25)?,
+                    channels: u(26)?,
+                    duration_ms: r.get::<_, Option<i64>>(27)?.map(f),
+                    file_size: r.get::<_, Option<i64>>(28)?.map(f),
+                    date_added: f(r.get(29)?),
+                    date_modified: f(r.get(30)?),
+                    missing: r.get::<_, i64>(31)? != 0,
+                    art: r.get(32)?,
+                    tags: crate::tags::parse_chips(r.get(33)?),
+                })
+            })?;
+            Ok(rows.next().transpose()?)
+        })
+    }
+
     /// `None` when the track doesn't exist.
     pub fn track_file(&self, id: i64) -> Result<Option<TrackFile>> {
         self.read(|conn| {
@@ -135,10 +282,14 @@ impl Db {
     }
 
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
-        let fts = q.search.as_deref().and_then(fts_query);
+        let filter = q
+            .search
+            .as_deref()
+            .map(crate::query::parse)
+            .unwrap_or_default();
         self.read(|conn| {
-            let total = count(conn, fts.as_deref())?;
-            let rows = rows(conn, q, fts.as_deref())?;
+            let total = count(conn, &filter)?;
+            let rows = rows(conn, q, &filter)?;
             let missing: i64 = conn
                 .prepare_cached("SELECT count(*) FROM track WHERE missing = 1")?
                 .query_row([], |r| r.get(0))?;
@@ -152,66 +303,50 @@ impl Db {
     }
 }
 
-/// Turns free text into an FTS5 query of quoted prefix terms (`"dee"* "hou"*`). Quoting each
-/// term neutralizes FTS5 operators (`OR`, `NEAR`, `-`, `:` …). `None` = no usable term.
-fn fts_query(input: &str) -> Option<String> {
-    let terms: Vec<String> = input
-        .split_whitespace()
-        .map(|t| {
-            t.chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect::<String>()
-        })
-        .filter(|t| !t.is_empty())
-        .take(8)
-        .map(|t| format!("\"{t}\"*"))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" "))
+/// Stored RGB → palette color (arbitrary imported colors snap to the nearest).
+fn color(rgb: Option<i64>) -> Option<cf_core::color::TrackColor> {
+    rgb.and_then(|v| u32::try_from(v).ok())
+        .map(cf_core::color::TrackColor::nearest)
 }
 
-fn count(conn: &Connection, fts: Option<&str>) -> Result<u32> {
-    let n: i64 = match fts {
-        Some(m) => conn
-            .prepare_cached("SELECT count(*) FROM track_fts WHERE track_fts MATCH ?1")?
-            .query_row([m], |r| r.get(0))?,
-        None => conn
-            .prepare_cached("SELECT count(*) FROM track")?
-            .query_row([], |r| r.get(0))?,
-    };
-    Ok(u32::try_from(n).unwrap_or(u32::MAX))
-}
-
-fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<TrackRow>> {
-    let order = q.sort.map_or_else(
-        || "t.id".to_owned(),
-        |s| {
+/// `ORDER BY` for the grid's sort (closed column set), ties broken by id.
+pub(crate) fn order_by(sort: &[SortSpec]) -> String {
+    let mut parts: Vec<String> = sort
+        .iter()
+        .take(MAX_SORTS)
+        .map(|s| {
             format!(
-                "{} {}, t.id",
+                "{} {}",
                 s.column.sql(),
                 if s.descending { "DESC" } else { "ASC" }
             )
-        },
-    );
-    let filter = if fts.is_some() {
-        "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?1)"
-    } else {
-        ""
-    };
-    let (limit_p, offset_p) = if fts.is_some() {
-        ("?2", "?3")
-    } else {
-        ("?1", "?2")
-    };
+        })
+        .collect();
+    parts.push("t.id".to_owned());
+    parts.join(", ")
+}
+
+fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
+    let sql = format!("SELECT count(*) FROM track t {}", filter.where_clause());
+    let n: i64 = conn
+        .prepare_cached(&sql)?
+        .query_row(params_from_iter(filter.params.iter()), |r| r.get(0))?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackRow>> {
+    let order = order_by(&q.sort);
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
-                nullif(t.art_sha, '')
-         FROM track t {filter} ORDER BY {order} LIMIT {limit_p} OFFSET {offset_p}"
+                nullif(t.art_sha, ''), t.color, {chips}, t.remixer, t.album_artist, t.composer,
+                t.grouping, t.comment, t.track_no, t.energy, t.sample_rate, t.file_size, t.path,
+                t.date_modified, t.play_count, t.last_played
+         FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
+        filter.where_clause(),
+        chips = crate::tags::CHIPS_SQL
     );
-    let mut params: Vec<SqlValue> = Vec::with_capacity(3);
-    if let Some(m) = fts {
-        params.push(SqlValue::Text(m.to_owned()));
-    }
+    let mut params: Vec<SqlValue> = filter.params.clone();
     params.push(SqlValue::Integer(i64::from(q.limit.min(MAX_PAGE))));
     params.push(SqlValue::Integer(i64::from(q.offset)));
     let mut stmt = conn.prepare_cached(&sql)?;
@@ -239,27 +374,23 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
             date_added: as_f64(r.get(13)?),
             missing: r.get::<_, i64>(14)? != 0,
             art: r.get(15)?,
+            color: color(r.get(16)?),
+            tags: crate::tags::parse_chips(r.get(17)?),
+            remixer: r.get(18)?,
+            album_artist: r.get(19)?,
+            composer: r.get(20)?,
+            grouping: r.get(21)?,
+            comment: r.get(22)?,
+            track_no: opt_u32(23)?,
+            energy: opt_u32(24)?,
+            sample_rate: opt_u32(25)?,
+            file_size: r.get::<_, Option<i64>>(26)?.map(as_f64),
+            path: r.get(27)?,
+            date_modified: as_f64(r.get(28)?),
+            play_count: opt_u32(29)?.unwrap_or(0),
+            last_played: r.get::<_, Option<i64>>(30)?.map(as_f64),
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()
         .map_err(Into::into)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::fts_query;
-
-    #[test]
-    fn fts_terms_are_sanitized() {
-        assert_eq!(
-            fts_query("deep house").as_deref(),
-            Some("\"deep\"* \"house\"*")
-        );
-        assert_eq!(
-            fts_query("a OR b NEAR(c) -d \"e").as_deref(),
-            Some("\"a\"* \"OR\"* \"b\"* \"NEARc\"* \"d\"* \"e\"*")
-        );
-        assert_eq!(fts_query("  ** ()  "), None);
-        assert_eq!(fts_query("Beyoncé").as_deref(), Some("\"Beyoncé\"*"));
-    }
 }

@@ -21,7 +21,7 @@ export interface TrackWindow {
  * Windowed data source for the track grid: fetches 200-row pages on demand, keeps an LRU of
  * pages, and starts over when the search or sort changes.
  */
-export function useTrackWindow(search: string, sort: SortSpec | null): TrackWindow {
+export function useTrackWindow(search: string, sort: SortSpec[]): TrackWindow {
   const pages = useRef(new Map<number, TrackRow[]>());
   const inflight = useRef(new Set<number>());
   const generation = useRef(0);

@@ -1,4 +1,8 @@
 {
+  "common": {
+    "cancel": "Cancelar",
+    "close": "Fechar"
+  },
   "app": {
     "name": "CrateForge",
     "tagline": "Sua biblioteca de DJ, limpa e sincronizada.",
@@ -19,7 +23,8 @@
     "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança.",
     "import_failed": "A importação parou por causa de um erro. Nada foi perdido; tente de novo.",
     "waveform_failed": "Não foi possível desenhar a forma de onda: o arquivo está danificado ou não é suportado.",
-    "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado."
+    "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado.",
+    "edit_failed": "As alterações pararam por causa de um erro. Nada foi alterado."
   },
   "nav": {
     "label": "Navegação",
@@ -36,7 +41,7 @@
   },
   "search": {
     "label": "Buscar na biblioteca",
-    "placeholder": "Buscar título, artista, álbum, selo, gênero…",
+    "placeholder": "Buscar… ex.: artist:daft bpm:120-128 key:8A",
     "clear": "Limpar busca"
   },
   "columns": {
@@ -52,11 +57,25 @@
     "rating": "Nota",
     "bitrate": "Bitrate",
     "format": "Formato",
-    "added": "Adicionada"
+    "added": "Adicionada",
+    "color": "Cor",
+    "tags": "Tags",
+    "choose": "Colunas",
+    "moveUp": "Mover {{column}} para cima",
+    "moveDown": "Mover {{column}} para baixo",
+    "resizeHint": "Redimensione arrastando a borda do cabeçalho da coluna, ou com Ctrl/⌘+← → na linha de cabeçalho.",
+    "reset": "Restaurar colunas",
+    "folder": "Pasta",
+    "extension": "Extensão",
+    "modified": "Modificada",
+    "plays": "Execuções",
+    "lastPlayed": "Última execução"
   },
   "rating": {
     "stars_one": "{{count}} estrela",
-    "stars_other": "{{count}} estrelas"
+    "stars_other": "{{count}} estrelas",
+    "none": "Sem nota",
+    "noneShort": "0"
   },
   "library": {
     "gridLabel": "Faixas",
@@ -67,18 +86,40 @@
     "emptyTitle": "Sua biblioteca está vazia",
     "emptyHint": "Importe uma pasta com suas músicas. A importação do Rekordbox, Serato e Traktor chega nas próximas atualizações.",
     "noResults": "Nenhuma faixa corresponde à busca",
-    "noResultsHint": "Tente menos palavras ou palavras mais curtas.",
+    "noResultsHint": "Tente menos palavras ou confira os nomes dos campos (artist:, bpm:, key:, is:missing…).",
     "missing": "Arquivo ausente"
   },
   "grid": {
     "sortedAsc": "Ordenado por {{column}}, crescente. {{count}} faixas",
-    "sortedDesc": "Ordenado por {{column}}, decrescente. {{count}} faixas"
+    "sortedDesc": "Ordenado por {{column}}, decrescente. {{count}} faixas",
+    "thenBy_one": ", depois por mais {{count}} coluna",
+    "thenBy_other": ", depois por mais {{count}} colunas"
   },
   "inspector": {
     "title": "Detalhes da faixa",
     "empty": "Selecione uma faixa para ver os detalhes.",
     "multi": "{{formatted}} faixas selecionadas — mostrando a que está em foco.",
-    "none": "—"
+    "none": "—",
+    "tags": "Tags",
+    "file": "Arquivo",
+    "editMany_one": "Editar {{formatted}} faixa…",
+    "editMany_other": "Editar {{formatted}} faixas…",
+    "tabs": "Seções dos detalhes da faixa",
+    "tab": {
+      "tags": "Tags",
+      "file": "Arquivo",
+      "cues": "Cues",
+      "playlists": "Playlists",
+      "history": "Histórico",
+      "sync": "Sync"
+    },
+    "noCues": "Nenhum cue ainda. Os cue points chegam com a análise e a sincronização com apps de DJ.",
+    "noPlaylists": "Não está em nenhuma playlist.",
+    "noLinks": "Ainda não ligada a um app de DJ. Os vínculos aparecem depois de sincronizar.",
+    "noHistory": "Nenhuma alteração feita no CrateForge ainda.",
+    "historyMeta": "{{date}} · {{action}}",
+    "historyMetaUndone": "{{date}} · {{action}} · desfeito",
+    "field": "{{field}}"
   },
   "player": {
     "label": "Player",
@@ -121,7 +162,8 @@
     },
     "checkMissing": "Verificando arquivos ausentes",
     "relocateScan": "Procurando arquivos ausentes",
-    "relocate": "Relocalizando arquivos"
+    "relocate": "Relocalizando arquivos",
+    "bulkEdit": "Editando faixas"
   },
   "palette": {
     "open": "Comandos",
@@ -148,7 +190,17 @@
       "relocate": "Relocalizar arquivos ausentes…",
       "remap": "Remapear unidade…",
       "mute": "Silenciar ou reativar som",
-      "relocateReview": "Revisar as correspondências encontradas"
+      "relocateReview": "Revisar as correspondências encontradas",
+      "edit": "Editar detalhes da faixa",
+      "bulkEdit": "Editar faixas selecionadas…",
+      "findReplace": "Localizar e substituir…",
+      "rate_one": "Nota: {{count}} estrela",
+      "rate_other": "Nota: {{count}} estrelas",
+      "unrate": "Remover nota",
+      "color": "Cor: {{color}}",
+      "uncolor": "Remover cor",
+      "manageTags": "Gerenciar tags…",
+      "saveView": "Salvar a visão atual…"
     }
   },
   "history": {
@@ -156,7 +208,9 @@
     "redoDone": "Refeito: {{action}}",
     "nothingToUndo": "Nada para desfazer.",
     "nothingToRedo": "Nada para refazer.",
-    "relocate": "Relocalizar arquivos ausentes"
+    "relocate": "Relocalizar arquivos ausentes",
+    "edit": "Editar tags",
+    "tag": "Aplicar tags"
   },
   "comingSoon": {
     "title": "Em breve",
@@ -212,5 +266,140 @@
     "added": "Regra adicionada. Verificando seus arquivos de novo…",
     "removed": "Regra removida. Verificando seus arquivos de novo…",
     "invalidFrom": "Digite o local antigo como um caminho completo, por exemplo, E:\\Music."
+  },
+  "fields": {
+    "remixer": "Remixer",
+    "albumArtist": "Artista do álbum",
+    "composer": "Compositor",
+    "grouping": "Agrupamento",
+    "trackNo": "Número da faixa",
+    "discNo": "Número do disco",
+    "comment": "Comentário",
+    "sampleRate": "Taxa de amostragem",
+    "size": "Tamanho",
+    "keyOpen": "Open Key",
+    "keyMusical": "Tom musical",
+    "path": "Local",
+    "energy": "Energia",
+    "color": "Cor"
+  },
+  "edit": {
+    "saved": "{{field}} salvo. Dá para desfazer.",
+    "invalid": {
+      "generic": "Este valor não é válido.",
+      "year": "Digite um ano entre 1000 e 2999.",
+      "track_no": "Digite um número de 1 a 9999.",
+      "disc_no": "Digite um número de 1 a 9999.",
+      "bpm": "Digite um BPM entre 20 e 400, por exemplo 124 ou 124,5.",
+      "key": "Digite um tom, por exemplo 8A, Am ou F#m."
+    },
+    "bulkTitle_one": "Editar {{formatted}} faixa",
+    "bulkTitle_other": "Editar {{formatted}} faixas",
+    "bulkIntro": "Escolha o que mudar em cada campo. Os campos em \"Manter\" ficam como estão.",
+    "noSelection": "Selecione uma ou mais faixas primeiro.",
+    "modeFor": "Mudança em {{field}}",
+    "valueFor": "Novo valor de {{field}}",
+    "mixed": "Vários",
+    "mode": {
+      "keep": "Manter",
+      "set": "Definir como",
+      "clear": "Limpar",
+      "prepend": "Adicionar antes",
+      "append": "Adicionar depois"
+    },
+    "preview": {
+      "button": "Pré-visualizar",
+      "none": "Nada mudaria.",
+      "summary_one": "{{formatted}} alteração em {{tracks}} faixas",
+      "summary_other": "{{formatted}} alterações em {{tracks}} faixas",
+      "row": "{{title}} · {{field}}",
+      "change": "{{old}} → {{new}}",
+      "more": "e mais {{formatted}}."
+    },
+    "apply": "Aplicar",
+    "bulkStarted": "Aplicando suas alterações…",
+    "bulkDone": "Alterações aplicadas. Dá para desfazer.",
+    "find": {
+      "title": "Localizar e substituir",
+      "scopeAll_one": "Em toda a lista atual ({{formatted}} faixa).",
+      "scopeAll_other": "Em toda a lista atual ({{formatted}} faixas).",
+      "scopeSelected_one": "Na {{formatted}} faixa selecionada.",
+      "scopeSelected_other": "Nas {{formatted}} faixas selecionadas.",
+      "find": "Localizar",
+      "replace": "Substituir por",
+      "regex": "Expressão regular ($1 para grupos)",
+      "matchCase": "Diferenciar maiúsculas",
+      "fields": "Nestes campos",
+      "replaceAll": "Substituir tudo",
+      "badRegex": "Esta expressão regular não é válida."
+    },
+    "rated_one": "{{count}} estrela nas faixas selecionadas ({{formatted}}).",
+    "rated_other": "{{count}} estrelas nas faixas selecionadas ({{formatted}}).",
+    "unrated": "Nota removida das faixas selecionadas ({{formatted}}).",
+    "colored": "{{color}} nas faixas selecionadas ({{formatted}}).",
+    "uncolored": "Cor removida das faixas selecionadas ({{formatted}})."
+  },
+  "colors": {
+    "none": "Sem cor",
+    "pink": "Rosa",
+    "red": "Vermelho",
+    "orange": "Laranja",
+    "yellow": "Amarelo",
+    "green": "Verde",
+    "aqua": "Água",
+    "blue": "Azul",
+    "purple": "Roxo"
+  },
+  "tags": {
+    "title": "Tags",
+    "manage": "Gerenciar tags",
+    "empty": "Nenhuma tag ainda. Crie categorias e tags em Gerenciar tags.",
+    "hint": "Vale para todas as faixas selecionadas. As teclas 1–9 alternam as nove primeiras.",
+    "added": "{{tag}} adicionada a {{formatted}} faixas.",
+    "removed": "{{tag}} removida de {{formatted}} faixas.",
+    "manageTitle": "Gerenciar tags",
+    "manageIntro": "Agrupe as tags em categorias, por exemplo Clima (dark, pra cima) ou Momento (aquecimento, pico).",
+    "newCategory": "Nova categoria",
+    "newCategoryHint": "Por exemplo Clima",
+    "addCategory": "Adicionar categoria",
+    "categoryAdded": "Categoria adicionada.",
+    "categoryName": "Nome da categoria",
+    "tagName": "Nome da tag",
+    "newTagIn": "Nova tag em {{category}}",
+    "addTag": "Adicionar tag",
+    "tagAdded": "Tag {{name}} adicionada.",
+    "count_one": "{{formatted}} faixa",
+    "count_other": "{{formatted}} faixas",
+    "deleteCategory": "Excluir a categoria {{name}}",
+    "deleteTag": "Excluir a tag {{name}}",
+    "deleted": "{{name}} excluída.",
+    "duplicate": "Esse nome já está em uso aqui.",
+    "badName": "Os nomes precisam ter de 1 a 64 caracteres.",
+    "confirmDeleteTagTitle": "Excluir a tag {{name}}?",
+    "confirmDeleteTagBody_one": "Ela vai sair de {{formatted}} faixa. Não dá para desfazer.",
+    "confirmDeleteTagBody_other": "Ela vai sair de {{formatted}} faixas. Não dá para desfazer.",
+    "confirmDeleteCategoryTitle": "Excluir a categoria {{name}}?",
+    "confirmDeleteCategoryBody_one": "A {{formatted}} tag dela vai ser excluída e sair de todas as faixas. Não dá para desfazer.",
+    "confirmDeleteCategoryBody_other": "As {{formatted}} tags dela vão ser excluídas e sair de todas as faixas. Não dá para desfazer."
+  },
+  "cues": {
+    "hot": "Hot cue",
+    "memory": "Memory cue",
+    "loop": "Loop",
+    "fade_in": "Fade in",
+    "fade_out": "Fade out",
+    "load": "Ponto de carga"
+  },
+  "views": {
+    "title": "Visões salvas",
+    "save": "Salvar visão",
+    "saveTitle": "Salvar visão",
+    "saveIntro": "Salva a busca, a ordenação e as colunas atuais. As visões salvas aparecem na barra lateral.",
+    "name": "Nome",
+    "saved": "Visão {{name}} salva.",
+    "applied": "Visão {{name}} aplicada.",
+    "deleted": "Visão {{name}} removida.",
+    "delete": "Remover a visão {{name}}",
+    "badName": "Os nomes precisam ter de 1 a 64 caracteres."
   }
 }

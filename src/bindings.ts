@@ -12,6 +12,8 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/**  One window of the track grid (never the whole library; ARCHITECTURE.md §3). */
 	libraryPage: (query: TrackQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TrackPage_Serialize>("library_page", { query }, options),
+	/**  Autocomplete for the search box (LIB-13): completions for the last word of `input`. */
+	librarySuggest: (input: string, options?: InvokeOptions) => __TAURI_INVOKE<Suggestion[]>("library_suggest", { input }, options),
 	/**
 	 *  Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
 	 *  permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
@@ -21,6 +23,32 @@ export const commands = {
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */
 	jobCancel: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("job_cancel", { id }, options),
+	/**  Every field of one track, for the inspector (LIB-06). `None` if it no longer exists. */
+	trackDetails: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackDetails_Serialize | null>("track_details", { track }, options),
+	/**  Cues, playlists, change history and DJ-app links of one track (inspector tabs, LIB-06). */
+	trackActivity: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackActivity_Serialize>("track_activity", { track }, options),
+	/**  Saved views (LIB-03): named search + sort + columns. */
+	viewsList: (options?: InvokeOptions) => __TAURI_INVOKE<SavedView[]>("views_list", undefined, options),
+	/**  Saves a view (replacing one with the same name). Returns the updated list. */
+	viewsSave: (view: SavedView, options?: InvokeOptions) => __TAURI_INVOKE<SavedView[]>("views_save", { view }, options),
+	viewsDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<SavedView[]>("views_delete", { name }, options),
+	/**
+	 *  Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
+	 *  the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
+	 *  changed.
+	 */
+	trackEdit: (trackIds: (number | null)[], field: EditField, value: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("track_edit", { trackIds, field, value }, options),
+	/**  Track ids at grid positions `[start, end)` of a query (the grid selects by position). */
+	libraryTrackIds: (query: TrackQuery_Deserialize, ranges: ([number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<(number | null)[]>("library_track_ids", { query, ranges }, options),
+	/**  Each bulk-editable field's shared value, or "mixed", across the given tracks (TAG-01). */
+	tracksFieldSummary: (trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<FieldSummary_Serialize[]>("tracks_field_summary", { trackIds }, options),
+	/**  What a bulk edit / find & replace would change (TAG-01/02), without changing anything. */
+	tracksBulkPreview: (trackIds: (number | null)[], edits: BulkEdit[], options?: InvokeOptions) => __TAURI_INVOKE<BulkPreview_Serialize>("tracks_bulk_preview", { trackIds, edits }, options),
+	/**
+	 *  Applies a bulk edit / find & replace as one undoable action, in a write job (backup first).
+	 *  Returns the job id.
+	 */
+	tracksBulkApply: (trackIds: (number | null)[], edits: BulkEdit[], options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_bulk_apply", { trackIds, edits }, options),
 	/**  Undo history, newest first (at most 200 entries). */
 	historyList: (limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary[]>("history_list", { limit }, options),
 	/**  Reverts the latest action. `None` when there is nothing to undo. */
@@ -67,6 +95,24 @@ export const commands = {
 	libraryRemapRemove: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remap_remove", { from }, options),
 	/**  The folder all missing tracks share (to prefill "old location"), if any. */
 	libraryMissingPrefix: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("library_missing_prefix", undefined, options),
+	/**  Every category with its tags and track counts. */
+	tagsList: (options?: InvokeOptions) => __TAURI_INVOKE<TagCategory_Serialize[]>("tags_list", undefined, options),
+	tagCategoryCreate: (name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_category_create", { name, color }, options),
+	tagCategoryUpdate: (category: number | null, name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_category_update", { category, name, color }, options),
+	/**
+	 *  Deletes a category with its tags and their assignments. Not undoable: the UI confirms first
+	 *  and the library is backed up before the delete (SYS-01).
+	 */
+	tagCategoryDelete: (category: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_category_delete", { category }, options),
+	tagCreate: (category: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_create", { category, name }, options),
+	tagRename: (tag: number | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_rename", { tag, name }, options),
+	/**
+	 *  Deletes a tag and its assignments. Not undoable: the UI confirms first and the library is
+	 *  backed up before the delete (SYS-01).
+	 */
+	tagDelete: (tag: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_delete", { tag }, options),
+	/**  Adds (`on`) or removes a tag on tracks, as one undoable action. Returns tracks changed. */
+	tracksSetTag: (trackIds: (number | null)[], tag: number | null, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_set_tag", { trackIds, tag, on }, options),
 };
 
 /** Events */
@@ -103,6 +149,18 @@ export type AppInfo = {
 	arch: string,
 };
 
+export type AppLinkInfo = AppLinkInfo_Serialize | AppLinkInfo_Deserialize;
+
+export type AppLinkInfo_Deserialize = {
+	app: string,
+	externalId?: string | null,
+};
+
+export type AppLinkInfo_Serialize = {
+	app: string,
+	externalId: string | null,
+};
+
 /**  One entry of the History panel. */
 export type BatchSummary = {
 	/**  Batch id (fits in JS numbers: SQLite rowids here stay far below 2^53). */
@@ -114,6 +172,125 @@ export type BatchSummary = {
 	changes: number,
 	undone: boolean,
 };
+
+/**  One value that would change. */
+export type BulkChange = BulkChange_Serialize | BulkChange_Deserialize;
+
+/**  One value that would change. */
+export type BulkChange_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	field: EditField,
+	old?: string | null,
+	new?: string | null,
+};
+
+/**  One value that would change. */
+export type BulkChange_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	field: EditField,
+	old: string | null,
+	new: string | null,
+};
+
+export type BulkEdit = {
+	field: EditField,
+	op: BulkOp,
+};
+
+/**  What to do to one field. */
+export type BulkOp = { mode: "set"; value: string } | { mode: "clear" } | { mode: "prepend"; value: string } | { mode: "append"; value: string } | 
+/**  Find & replace. Without `regex` the find text is literal; with it, `$1`… work in `with`. */
+{ mode: "replace"; find: string; with: string; regex: boolean; matchCase: boolean };
+
+export type BulkPreview = BulkPreview_Serialize | BulkPreview_Deserialize;
+
+export type BulkPreview_Deserialize = {
+	/**  Values that would change, in total. */
+	changes: number,
+	/**  Tracks with at least one change. */
+	tracks: number,
+	/**  The first changes, for review. */
+	sample: BulkChange_Deserialize[],
+};
+
+export type BulkPreview_Serialize = {
+	/**  Values that would change, in total. */
+	changes: number,
+	/**  Tracks with at least one change. */
+	tracks: number,
+	/**  The first changes, for review. */
+	sample: BulkChange_Serialize[],
+};
+
+/**  Grid columns: order, hidden ids and widths (px). Ids are the grid's own column ids. */
+export type ColumnLayout = {
+	order: string[],
+	hidden: string[],
+	widths: ([string, number])[],
+};
+
+export type CueInfo = CueInfo_Serialize | CueInfo_Deserialize;
+
+export type CueInfo_Deserialize = {
+	/**  `hot`, `memory`, `loop`, `fade_in`, `fade_out`, `load`. */
+	kind: string,
+	slot?: number | null,
+	startMs: number | null,
+	endMs?: number | null,
+	label?: string | null,
+};
+
+export type CueInfo_Serialize = {
+	/**  `hot`, `memory`, `loop`, `fade_in`, `fade_out`, `load`. */
+	kind: string,
+	slot: number | null,
+	startMs: number | null,
+	endMs: number | null,
+	label: string | null,
+};
+
+export type EditEntry = EditEntry_Serialize | EditEntry_Deserialize;
+
+export type EditEntry_Deserialize = {
+	/**  UTC epoch ms. */
+	at: number | null,
+	/**  i18n key of the action (`history.edit`, `history.tag`, `history.relocate`). */
+	label: string,
+	/**  Track column, or `tag` for a tag added/removed. */
+	field: string,
+	/**
+	 *  Display text of the old/new value (`None` = empty). For tags: the tag name when it was
+	 *  added (`new`) or removed (`old`).
+	 */
+	old?: string | null,
+	new?: string | null,
+	undone: boolean,
+};
+
+export type EditEntry_Serialize = {
+	/**  UTC epoch ms. */
+	at: number | null,
+	/**  i18n key of the action (`history.edit`, `history.tag`, `history.relocate`). */
+	label: string,
+	/**  Track column, or `tag` for a tag added/removed. */
+	field: string,
+	/**
+	 *  Display text of the old/new value (`None` = empty). For tags: the tag name when it was
+	 *  added (`new`) or removed (`old`).
+	 */
+	old: string | null,
+	new: string | null,
+	undone: boolean,
+};
+
+/**  Fields the UI may edit. */
+export type EditField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | 
+/**  Any notation; stored as Camelot + Open Key + musical. */
+"key" | "rating" | "energy" | 
+/**  A color name (`red`, `blue`…; `cf_core::color`), stored as RGB. */
+"color";
 
 /**  Stable, machine-readable error categories. The UI maps each code to an i18n message. */
 export type ErrorCode = 
@@ -135,6 +312,25 @@ export type ErrorCode =
 "conflict" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
+
+/**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
+export type FieldSummary = FieldSummary_Serialize | FieldSummary_Deserialize;
+
+/**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
+export type FieldSummary_Deserialize = {
+	field: EditField,
+	/**  The shared value, when every selected track has the same one. */
+	value?: string | null,
+	mixed: boolean,
+};
+
+/**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
+export type FieldSummary_Serialize = {
+	field: EditField,
+	/**  The shared value, when every selected track has the same one. */
+	value: string | null,
+	mixed: boolean,
+};
 
 /**  Snapshot of a job, sent to the UI. */
 export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;
@@ -264,13 +460,169 @@ export type RemapRuleInfo = {
 	to: string,
 };
 
+export type SavedView = {
+	name: string,
+	search: string,
+	sort: SortSpec[],
+	columns: ColumnLayout,
+};
+
 export type SortSpec = {
 	column: TrackColumn,
 	descending: boolean,
 };
 
+/**  One autocomplete entry. */
+export type Suggestion = {
+	/**  What the list shows (`artist:`, `Daft Punk`, `8A`). */
+	label: string,
+	/**  The whole search text with the last word completed. */
+	query: string,
+	/**  `true` for a field name (`artist:`), `false` for a value. */
+	isField: boolean,
+};
+
+export type TagCategory = TagCategory_Serialize | TagCategory_Deserialize;
+
+export type TagCategory_Deserialize = {
+	id: number | null,
+	name: string,
+	color?: TrackColor | null,
+	tags: TagInfo[],
+};
+
+export type TagCategory_Serialize = {
+	id: number | null,
+	name: string,
+	color: TrackColor | null,
+	tags: TagInfo[],
+};
+
+/**  A tag as shown on a track (grid chips, inspector). */
+export type TagChip = TagChip_Serialize | TagChip_Deserialize;
+
+/**  A tag as shown on a track (grid chips, inspector). */
+export type TagChip_Deserialize = {
+	id: number | null,
+	name: string,
+	/**  The category's color, if it has one. */
+	color?: TrackColor | null,
+};
+
+/**  A tag as shown on a track (grid chips, inspector). */
+export type TagChip_Serialize = {
+	id: number | null,
+	name: string,
+	/**  The category's color, if it has one. */
+	color: TrackColor | null,
+};
+
+export type TagInfo = {
+	id: number | null,
+	name: string,
+	/**  Tracks carrying this tag. */
+	count: number,
+};
+
+export type TrackActivity = TrackActivity_Serialize | TrackActivity_Deserialize;
+
+export type TrackActivity_Deserialize = {
+	cues: CueInfo_Deserialize[],
+	playlists: string[],
+	edits: EditEntry_Deserialize[],
+	links: AppLinkInfo_Deserialize[],
+};
+
+export type TrackActivity_Serialize = {
+	cues: CueInfo_Serialize[],
+	playlists: string[],
+	edits: EditEntry_Serialize[],
+	links: AppLinkInfo_Serialize[],
+};
+
+export type TrackColor = "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";
+
 /**  Columns the grid can sort by. */
-export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added";
+export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added" | "remixer" | "album_artist" | "composer" | "grouping" | "comment" | "track_no" | "energy" | "sample_rate" | "size" | "path" | "date_modified" | "play_count" | "last_played";
+
+/**  Everything the inspector shows and edits for one track (LIB-06). */
+export type TrackDetails = TrackDetails_Serialize | TrackDetails_Deserialize;
+
+/**  Everything the inspector shows and edits for one track (LIB-06). */
+export type TrackDetails_Deserialize = {
+	id: number | null,
+	path: string,
+	title?: string | null,
+	artist?: string | null,
+	remixer?: string | null,
+	album?: string | null,
+	albumArtist?: string | null,
+	label?: string | null,
+	genre?: string | null,
+	composer?: string | null,
+	grouping?: string | null,
+	comment?: string | null,
+	year?: number | null,
+	trackNo?: number | null,
+	discNo?: number | null,
+	bpm?: number | null,
+	key?: string | null,
+	keyOpen?: string | null,
+	keyMusical?: string | null,
+	rating?: number | null,
+	energy?: number | null,
+	color?: TrackColor | null,
+	format?: string | null,
+	bitrate?: number | null,
+	sampleRate?: number | null,
+	bitDepth?: number | null,
+	channels?: number | null,
+	durationMs?: number | null,
+	fileSize?: number | null,
+	dateAdded: number | null,
+	dateModified: number | null,
+	missing: boolean,
+	art?: string | null,
+	tags: TagChip_Deserialize[],
+};
+
+/**  Everything the inspector shows and edits for one track (LIB-06). */
+export type TrackDetails_Serialize = {
+	id: number | null,
+	path: string,
+	title: string | null,
+	artist: string | null,
+	remixer: string | null,
+	album: string | null,
+	albumArtist: string | null,
+	label: string | null,
+	genre: string | null,
+	composer: string | null,
+	grouping: string | null,
+	comment: string | null,
+	year: number | null,
+	trackNo: number | null,
+	discNo: number | null,
+	bpm: number | null,
+	key: string | null,
+	keyOpen: string | null,
+	keyMusical: string | null,
+	rating: number | null,
+	energy: number | null,
+	color: TrackColor | null,
+	format: string | null,
+	bitrate: number | null,
+	sampleRate: number | null,
+	bitDepth: number | null,
+	channels: number | null,
+	durationMs: number | null,
+	fileSize: number | null,
+	dateAdded: number | null,
+	dateModified: number | null,
+	missing: boolean,
+	art: string | null,
+	tags: TagChip_Serialize[],
+};
 
 export type TrackPage = TrackPage_Serialize | TrackPage_Deserialize;
 
@@ -297,7 +649,8 @@ export type TrackQuery = TrackQuery_Serialize | TrackQuery_Deserialize;
 export type TrackQuery_Deserialize = {
 	offset: number,
 	limit: number,
-	sort?: SortSpec | null,
+	/**  Primary sort first; at most [`MAX_SORTS`] (extra entries are ignored). */
+	sort?: SortSpec[],
 	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
 	search?: string | null,
 };
@@ -305,7 +658,8 @@ export type TrackQuery_Deserialize = {
 export type TrackQuery_Serialize = {
 	offset: number,
 	limit: number,
-	sort: SortSpec | null,
+	/**  Primary sort first; at most [`MAX_SORTS`] (extra entries are ignored). */
+	sort: SortSpec[],
 	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
 	search: string | null,
 };
@@ -332,6 +686,23 @@ export type TrackRow_Deserialize = {
 	missing: boolean,
 	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
 	art?: string | null,
+	color?: TrackColor | null,
+	/**  Custom tags (TAG-03), sorted by name. */
+	tags: TagChip_Deserialize[],
+	remixer?: string | null,
+	albumArtist?: string | null,
+	composer?: string | null,
+	grouping?: string | null,
+	comment?: string | null,
+	trackNo?: number | null,
+	energy?: number | null,
+	sampleRate?: number | null,
+	fileSize?: number | null,
+	/**  Stored location (NFC, `/` separators). */
+	path: string,
+	dateModified: number | null,
+	playCount: number,
+	lastPlayed?: number | null,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -353,6 +724,23 @@ export type TrackRow_Serialize = {
 	missing: boolean,
 	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
 	art: string | null,
+	color: TrackColor | null,
+	/**  Custom tags (TAG-03), sorted by name. */
+	tags: TagChip_Serialize[],
+	remixer: string | null,
+	albumArtist: string | null,
+	composer: string | null,
+	grouping: string | null,
+	comment: string | null,
+	trackNo: number | null,
+	energy: number | null,
+	sampleRate: number | null,
+	fileSize: number | null,
+	/**  Stored location (NFC, `/` separators). */
+	path: string,
+	dateModified: number | null,
+	playCount: number,
+	lastPlayed: number | null,
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

@@ -1,4 +1,8 @@
 {
+  "common": {
+    "cancel": "Cancel",
+    "close": "Close"
+  },
   "app": {
     "name": "CrateForge",
     "tagline": "Your DJ library, clean and in sync.",
@@ -19,7 +23,8 @@
     "conflict": "Something changed since then, so this can't be undone safely.",
     "import_failed": "The import stopped because of an error. Nothing was lost; try again.",
     "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported.",
-    "relocate_failed": "Relocating stopped because of an error. Nothing was changed."
+    "relocate_failed": "Relocating stopped because of an error. Nothing was changed.",
+    "edit_failed": "The changes stopped because of an error. Nothing was changed."
   },
   "nav": {
     "label": "Navigation",
@@ -36,7 +41,7 @@
   },
   "search": {
     "label": "Search library",
-    "placeholder": "Search title, artist, album, label, genre…",
+    "placeholder": "Search… e.g. artist:daft bpm:120-128 key:8A",
     "clear": "Clear search"
   },
   "columns": {
@@ -52,11 +57,25 @@
     "rating": "Rating",
     "bitrate": "Bitrate",
     "format": "Format",
-    "added": "Added"
+    "added": "Added",
+    "color": "Color",
+    "tags": "Tags",
+    "choose": "Columns",
+    "moveUp": "Move {{column}} up",
+    "moveDown": "Move {{column}} down",
+    "resizeHint": "Resize a column by dragging the edge of its header, or with Ctrl/⌘+← → in the header row.",
+    "reset": "Reset columns",
+    "folder": "Folder",
+    "extension": "Extension",
+    "modified": "Modified",
+    "plays": "Plays",
+    "lastPlayed": "Last played"
   },
   "rating": {
     "stars_one": "{{count}} star",
-    "stars_other": "{{count}} stars"
+    "stars_other": "{{count}} stars",
+    "none": "No rating",
+    "noneShort": "0"
   },
   "library": {
     "gridLabel": "Tracks",
@@ -67,18 +86,40 @@
     "emptyTitle": "Your library is empty",
     "emptyHint": "Import a folder with your music. Rekordbox, Serato and Traktor import arrive in the next updates.",
     "noResults": "No tracks match your search",
-    "noResultsHint": "Try fewer or shorter words.",
+    "noResultsHint": "Try fewer words, or check the field names (artist:, bpm:, key:, is:missing…).",
     "missing": "File missing"
   },
   "grid": {
     "sortedAsc": "Sorted by {{column}}, ascending. {{count}} tracks",
-    "sortedDesc": "Sorted by {{column}}, descending. {{count}} tracks"
+    "sortedDesc": "Sorted by {{column}}, descending. {{count}} tracks",
+    "thenBy_one": ", then by {{count}} more column",
+    "thenBy_other": ", then by {{count}} more columns"
   },
   "inspector": {
     "title": "Track details",
     "empty": "Select a track to see its details.",
     "multi": "{{formatted}} tracks selected — showing the focused one.",
-    "none": "—"
+    "none": "—",
+    "tags": "Tags",
+    "file": "File",
+    "editMany_one": "Edit {{formatted}} track…",
+    "editMany_other": "Edit {{formatted}} tracks…",
+    "tabs": "Track details sections",
+    "tab": {
+      "tags": "Tags",
+      "file": "File",
+      "cues": "Cues",
+      "playlists": "Playlists",
+      "history": "History",
+      "sync": "Sync"
+    },
+    "noCues": "No cues yet. Cue points arrive with analysis and DJ-app sync.",
+    "noPlaylists": "Not in any playlist.",
+    "noLinks": "Not linked to a DJ app yet. Links appear after a sync.",
+    "noHistory": "No changes made in CrateForge yet.",
+    "historyMeta": "{{date}} · {{action}}",
+    "historyMetaUndone": "{{date}} · {{action}} · undone",
+    "field": "{{field}}"
   },
   "player": {
     "label": "Player",
@@ -121,7 +162,8 @@
     },
     "checkMissing": "Checking for missing files",
     "relocateScan": "Looking for missing files",
-    "relocate": "Relocating files"
+    "relocate": "Relocating files",
+    "bulkEdit": "Editing tracks"
   },
   "palette": {
     "open": "Commands",
@@ -148,7 +190,17 @@
       "relocate": "Relocate missing files…",
       "remap": "Remap a drive…",
       "mute": "Mute or unmute",
-      "relocateReview": "Review relocate matches"
+      "relocateReview": "Review relocate matches",
+      "edit": "Edit track details",
+      "bulkEdit": "Edit selected tracks…",
+      "findReplace": "Find and replace…",
+      "rate_one": "Rate: {{count}} star",
+      "rate_other": "Rate: {{count}} stars",
+      "unrate": "Remove rating",
+      "color": "Color: {{color}}",
+      "uncolor": "Remove color",
+      "manageTags": "Manage tags…",
+      "saveView": "Save the current view…"
     }
   },
   "history": {
@@ -156,7 +208,9 @@
     "redoDone": "Redid: {{action}}",
     "nothingToUndo": "Nothing to undo.",
     "nothingToRedo": "Nothing to redo.",
-    "relocate": "Relocate missing files"
+    "relocate": "Relocate missing files",
+    "edit": "Edit tags",
+    "tag": "Tag tracks"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -212,5 +266,140 @@
     "added": "Rule added. Checking your files again…",
     "removed": "Rule removed. Checking your files again…",
     "invalidFrom": "Enter the old location as a full path, for example, E:\\Music."
+  },
+  "fields": {
+    "remixer": "Remixer",
+    "albumArtist": "Album artist",
+    "composer": "Composer",
+    "grouping": "Grouping",
+    "trackNo": "Track number",
+    "discNo": "Disc number",
+    "comment": "Comment",
+    "sampleRate": "Sample rate",
+    "size": "Size",
+    "keyOpen": "Open Key",
+    "keyMusical": "Musical key",
+    "path": "Location",
+    "energy": "Energy",
+    "color": "Color"
+  },
+  "edit": {
+    "saved": "{{field}} saved. You can undo this.",
+    "invalid": {
+      "generic": "This value is not valid.",
+      "year": "Enter a year between 1000 and 2999.",
+      "track_no": "Enter a number from 1 to 9999.",
+      "disc_no": "Enter a number from 1 to 9999.",
+      "bpm": "Enter a BPM between 20 and 400, for example 124 or 124.5.",
+      "key": "Enter a key, for example 8A, Am or F#m."
+    },
+    "bulkTitle_one": "Edit {{formatted}} track",
+    "bulkTitle_other": "Edit {{formatted}} tracks",
+    "bulkIntro": "Choose what to change in each field. Fields left on \"Keep\" stay as they are.",
+    "noSelection": "Select one or more tracks first.",
+    "modeFor": "Change to {{field}}",
+    "valueFor": "New {{field}}",
+    "mixed": "Mixed",
+    "mode": {
+      "keep": "Keep",
+      "set": "Set to",
+      "clear": "Clear",
+      "prepend": "Add before",
+      "append": "Add after"
+    },
+    "preview": {
+      "button": "Preview",
+      "none": "Nothing would change.",
+      "summary_one": "{{formatted}} change on {{tracks}} tracks",
+      "summary_other": "{{formatted}} changes on {{tracks}} tracks",
+      "row": "{{title}} · {{field}}",
+      "change": "{{old}} → {{new}}",
+      "more": "and {{formatted}} more."
+    },
+    "apply": "Apply",
+    "bulkStarted": "Applying your changes…",
+    "bulkDone": "Changes applied. You can undo them.",
+    "find": {
+      "title": "Find and replace",
+      "scopeAll_one": "In all {{formatted}} track of the current list.",
+      "scopeAll_other": "In all {{formatted}} tracks of the current list.",
+      "scopeSelected_one": "In the {{formatted}} selected track.",
+      "scopeSelected_other": "In the {{formatted}} selected tracks.",
+      "find": "Find",
+      "replace": "Replace with",
+      "regex": "Regular expression ($1 for groups)",
+      "matchCase": "Match case",
+      "fields": "In these fields",
+      "replaceAll": "Replace all",
+      "badRegex": "This regular expression is not valid."
+    },
+    "rated_one": "{{count}} star on the selected tracks ({{formatted}}).",
+    "rated_other": "{{count}} stars on the selected tracks ({{formatted}}).",
+    "unrated": "Rating removed from the selected tracks ({{formatted}}).",
+    "colored": "{{color}} on the selected tracks ({{formatted}}).",
+    "uncolored": "Color removed from the selected tracks ({{formatted}})."
+  },
+  "colors": {
+    "none": "No color",
+    "pink": "Pink",
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "green": "Green",
+    "aqua": "Aqua",
+    "blue": "Blue",
+    "purple": "Purple"
+  },
+  "tags": {
+    "title": "Tags",
+    "manage": "Manage tags",
+    "empty": "No tags yet. Create categories and tags with Manage tags.",
+    "hint": "Applies to all selected tracks. Number keys 1–9 toggle the first nine.",
+    "added": "{{tag}} added to {{formatted}} tracks.",
+    "removed": "{{tag}} removed from {{formatted}} tracks.",
+    "manageTitle": "Manage tags",
+    "manageIntro": "Group tags in categories, for example Vibe (dark, uplifting) or Situation (warm-up, peak time).",
+    "newCategory": "New category",
+    "newCategoryHint": "For example Vibe",
+    "addCategory": "Add category",
+    "categoryAdded": "Category added.",
+    "categoryName": "Category name",
+    "tagName": "Tag name",
+    "newTagIn": "New tag in {{category}}",
+    "addTag": "Add tag",
+    "tagAdded": "Tag {{name}} added.",
+    "count_one": "{{formatted}} track",
+    "count_other": "{{formatted}} tracks",
+    "deleteCategory": "Delete category {{name}}",
+    "deleteTag": "Delete tag {{name}}",
+    "deleted": "{{name}} deleted.",
+    "duplicate": "That name is already used here.",
+    "badName": "Names need 1 to 64 characters.",
+    "confirmDeleteTagTitle": "Delete tag {{name}}?",
+    "confirmDeleteTagBody_one": "It will be removed from {{formatted}} track. This can’t be undone.",
+    "confirmDeleteTagBody_other": "It will be removed from {{formatted}} tracks. This can’t be undone.",
+    "confirmDeleteCategoryTitle": "Delete category {{name}}?",
+    "confirmDeleteCategoryBody_one": "Its {{formatted}} tag will be deleted and removed from every track. This can’t be undone.",
+    "confirmDeleteCategoryBody_other": "Its {{formatted}} tags will be deleted and removed from every track. This can’t be undone."
+  },
+  "cues": {
+    "hot": "Hot cue",
+    "memory": "Memory cue",
+    "loop": "Loop",
+    "fade_in": "Fade in",
+    "fade_out": "Fade out",
+    "load": "Load point"
+  },
+  "views": {
+    "title": "Saved views",
+    "save": "Save view",
+    "saveTitle": "Save view",
+    "saveIntro": "Saves the current search, sort and columns. Saved views appear in the sidebar.",
+    "name": "Name",
+    "saved": "View {{name}} saved.",
+    "applied": "View {{name}} applied.",
+    "deleted": "View {{name}} removed.",
+    "delete": "Remove view {{name}}",
+    "badName": "Names need 1 to 64 characters."
   }
 }

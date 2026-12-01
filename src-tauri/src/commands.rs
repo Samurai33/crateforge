@@ -62,6 +62,23 @@ pub(crate) async fn library_page(
     blocking(move || db.track_page(&query)).await
 }
 
+/// Autocomplete for the search box (LIB-13): completions for the last word of `input`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_suggest(
+    state: State<'_, AppState>,
+    input: String,
+) -> Result<Vec<cf_db::query::Suggestion>, ApiError> {
+    if input.len() > 500 {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "search text too long",
+        ));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.suggest(&input)).await
+}
+
 /// Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
 /// permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
 #[tauri::command]
@@ -363,6 +380,182 @@ pub(crate) fn job_cancel(state: State<'_, AppState>, id: u32) -> bool {
     state.jobs.cancel(id)
 }
 
+/// Every field of one track, for the inspector (LIB-06). `None` if it no longer exists.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_details(
+    state: State<'_, AppState>,
+    track: f64,
+) -> Result<Option<cf_db::library::TrackDetails>, ApiError> {
+    let id = track_id(track)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.track_details(id)).await
+}
+
+/// Saved views (LIB-03): named search + sort + columns.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn views_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<cf_db::views::SavedView>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.views()).await
+}
+
+/// Saves a view (replacing one with the same name). Returns the updated list.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn views_save(
+    state: State<'_, AppState>,
+    view: cf_db::views::SavedView,
+) -> Result<Vec<cf_db::views::SavedView>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.save_view(view)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn views_delete(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<cf_db::views::SavedView>, ApiError> {
+    if name.len() > 1024 {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "name too long"));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.delete_view(&name)).await
+}
+
+/// Cues, playlists, change history and DJ-app links of one track (inspector tabs, LIB-06).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_activity(
+    state: State<'_, AppState>,
+    track: f64,
+) -> Result<cf_db::activity::TrackActivity, ApiError> {
+    let id = track_id(track)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.track_activity(id)).await
+}
+
+/// Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
+/// the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
+/// changed.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_edit(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+    field: cf_db::edit::EditField,
+    value: Option<String>,
+) -> Result<u32, ApiError> {
+    if track_ids.is_empty() || track_ids.len() > cf_db::edit::MAX_EDIT_TRACKS {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "track count out of range",
+        ));
+    }
+    if value.as_ref().is_some_and(|v| v.len() > 8192) {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "value too long"));
+    }
+    let ids = track_ids
+        .into_iter()
+        .map(track_id)
+        .collect::<Result<Vec<_>, _>>()?;
+    exclusive_tracks(&state, ids.len(), move |db| {
+        db.edit_tracks(&ids, field, value.as_deref(), now_ms())
+    })
+    .await
+    .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// Track ids at grid positions `[start, end)` of a query (the grid selects by position).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_track_ids(
+    state: State<'_, AppState>,
+    query: TrackQuery,
+    ranges: Vec<(u32, u32)>,
+) -> Result<Vec<f64>, ApiError> {
+    if ranges.len() > 100_000 || query.search.as_ref().is_some_and(|s| s.len() > 500) {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "selection too large",
+        ));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+    blocking(move || {
+        db.track_ids_at(&query, &ranges)
+            .map(|ids| ids.into_iter().map(|id| id as f64).collect())
+    })
+    .await
+}
+
+/// Each bulk-editable field's shared value, or "mixed", across the given tracks (TAG-01).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tracks_field_summary(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+) -> Result<Vec<cf_db::bulk::FieldSummary>, ApiError> {
+    let ids = ids_from(track_ids)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.field_summary(&ids)).await
+}
+
+/// What a bulk edit / find & replace would change (TAG-01/02), without changing anything.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tracks_bulk_preview(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+    edits: Vec<cf_db::bulk::BulkEdit>,
+) -> Result<cf_db::bulk::BulkPreview, ApiError> {
+    let ids = ids_from(track_ids)?;
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.bulk_preview(&ids, &edits)).await
+}
+
+/// Applies a bulk edit / find & replace as one undoable action, in a write job (backup first).
+/// Returns the job id.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn tracks_bulk_apply(
+    state: State<'_, AppState>,
+    track_ids: Vec<f64>,
+    edits: Vec<cf_db::bulk::BulkEdit>,
+) -> Result<u32, ApiError> {
+    let ids = ids_from(track_ids)?;
+    cf_db::bulk::validate(&edits).map_err(db_error)?;
+    let db = std::sync::Arc::clone(&state.db);
+    state
+        .jobs
+        .spawn(
+            cf_jobs::JobKind::SmartFix,
+            cf_jobs::JobMode::Write,
+            "jobs.bulkEdit",
+            move |_ctx| {
+                let changed = db
+                    .bulk_apply(&ids, &edits, now_ms())
+                    .map_err(|e| cf_jobs::JobError::failed("errors.edit_failed", e))?;
+                tracing::info!(changed, "bulk edit applied");
+                Ok(())
+            },
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+fn ids_from(track_ids: Vec<f64>) -> Result<Vec<i64>, ApiError> {
+    if track_ids.is_empty() || track_ids.len() > cf_db::edit::MAX_EDIT_TRACKS {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "track count out of range",
+        ));
+    }
+    track_ids.into_iter().map(track_id).collect()
+}
+
 /// Undo history, newest first (at most 200 entries).
 #[tauri::command]
 #[specta::specta]
@@ -404,7 +597,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 
 /// A short synchronous write that must not interleave with a running write job (undo/redo):
 /// takes the global write lock without waiting, or answers `busy`.
-async fn exclusive<T: Send + 'static>(
+pub(crate) async fn exclusive<T: Send + 'static>(
     state: &State<'_, AppState>,
     f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
@@ -420,6 +613,49 @@ async fn exclusive<T: Send + 'static>(
             )
         })?
         .map_err(db_error)
+}
+
+/// Above this many tracks a synchronous edit takes an auto-backup first (SYS-01), like a write job.
+pub(crate) const BACKUP_ABOVE: usize = 1_000;
+
+/// [`exclusive`] with an auto-backup first (SYS-01): for writes that are large or can't be undone.
+/// A failed backup refuses the write.
+pub(crate) async fn exclusive_backed<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    label: &'static str,
+    f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    let jobs = state.jobs.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        jobs.try_exclusive_backed(cf_jobs::JobKind::Backup, label, || f(&db))
+    })
+    .await
+    .map_err(join_error)?
+    .ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Busy,
+            "A background task is changing the library.",
+        )
+    })?
+    .map_err(|e| {
+        tracing::error!(error = ?e, "backup before write failed");
+        ApiError::internal("backup failed")
+    })?
+    .map_err(db_error)
+}
+
+/// [`exclusive`] for edits of `n` tracks: backed up first above [`BACKUP_ABOVE`].
+pub(crate) async fn exclusive_tracks<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    n: usize,
+    f: impl FnOnce(&cf_db::Db) -> cf_db::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    if n > BACKUP_ABOVE {
+        exclusive_backed(state, "jobs.bulkEdit", f).await
+    } else {
+        exclusive(state, f).await
+    }
 }
 
 pub(crate) fn join_error(e: tauri::Error) -> ApiError {

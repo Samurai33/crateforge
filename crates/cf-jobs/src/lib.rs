@@ -286,6 +286,33 @@ impl JobManager {
         Some(out)
     }
 
+    /// Like [`Self::try_exclusive`], but runs the [`BeforeWrite`] hook (auto-backup) first, under
+    /// the same lock; if the hook fails, `f` never runs. For synchronous writes that are large or
+    /// can't be undone (tagging thousands of tracks, deleting tags).
+    pub fn try_exclusive_backed<T>(
+        &self,
+        kind: JobKind,
+        label: &str,
+        f: impl FnOnce() -> T,
+    ) -> Option<Result<T, JobError>> {
+        self.try_exclusive(|| {
+            if let Some(hook) = &self.shared.before_write {
+                let info = JobInfo {
+                    id: self.shared.next_id.fetch_add(1, Ordering::Relaxed),
+                    kind,
+                    label: label.to_owned(),
+                    state: JobState::Running,
+                    done: 0,
+                    total: 0,
+                    message: None,
+                    error: None,
+                };
+                hook.before_write(&info)?;
+            }
+            Ok(f())
+        })
+    }
+
     /// Current and recently finished jobs, newest first.
     pub fn list(&self) -> Vec<JobInfo> {
         let jobs = self
