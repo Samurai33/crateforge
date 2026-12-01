@@ -210,6 +210,11 @@ export const commands = {
 	dupesClearIgnores: (options?: InvokeOptions) => __TAURI_INVOKE<number>("dupes_clear_ignores", undefined, options),
 	/**  Archives (or brings back) tracks: hidden from lists without deleting anything (LIB-16). */
 	tracksArchive: (trackIds: (number | null)[], archived: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_archive", { trackIds, archived }, options),
+	/**
+	 *  Shows the track's file in Finder / Explorer (`tauri-plugin-opener`'s Rust API only; nothing
+	 *  is exposed to the webview, SECURITY.md §4). The path is checked through `fs_guard`.
+	 */
+	trackReveal: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("track_reveal", { track }, options),
 };
 
 /** Events */

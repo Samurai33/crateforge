@@ -1122,6 +1122,31 @@
     "oneKeeperPerGroup": "Tornar principal precisa de exatamente uma faixa marcada por grupo.",
     "clearIgnores": "Limpar lista de ignorados",
     "ignoresCleared_one": "Lista de ignorados limpa ({{formatted}} par). Podem ser sugeridos de novo.",
-    "ignoresCleared_other": "Lista de ignorados limpa ({{formatted}} pares). Podem ser sugeridos de novo."
+    "ignoresCleared_other": "Lista de ignorados limpa ({{formatted}} pares). Podem ser sugeridos de novo.",
+    "preview": {
+      "play": "Tocar A/B",
+      "switch": "Alternar A/B",
+      "playing": "Tocando {{side}}: {{title}}",
+      "hint": "Prévia A/B: A é a principal, B a duplicata em foco. Pressione B na lista para alternar."
+    },
+    "reveal": "Mostrar no gerenciador de arquivos",
+    "csv": {
+      "copy": "Copiar como CSV",
+      "copied_one": "Copiada {{formatted}} linha como CSV.",
+      "copied_other": "Copiadas {{formatted}} linhas como CSV.",
+      "failed": "Não foi possível copiar para a área de transferência.",
+      "group": "Grupo",
+      "keeper": "Principal",
+      "match": "Correspondência %",
+      "title": "Título",
+      "artist": "Artista",
+      "path": "Caminho",
+      "format": "Formato",
+      "bitrate": "Bitrate",
+      "duration": "Duração",
+      "size": "Tamanho (bytes)",
+      "yes": "sim",
+      "no": "não"
+    }
   }
 }

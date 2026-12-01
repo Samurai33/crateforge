@@ -90,6 +90,7 @@
     "allow-dupes-ignore",
     "allow-dupes-clear-ignores",
     "allow-tracks-archive",
+    "allow-track-reveal",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

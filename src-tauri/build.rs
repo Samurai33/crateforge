@@ -89,6 +89,7 @@ const COMMANDS: &[&str] = &[
     "dupes_ignore",
     "dupes_clear_ignores",
     "tracks_archive",
+    "track_reveal",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

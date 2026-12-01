@@ -629,3 +629,21 @@ pub(crate) async fn tracks_archive(
     .await
     .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
+
+/// Shows the track's file in Finder / Explorer (`tauri-plugin-opener`'s Rust API only; nothing
+/// is exposed to the webview, SECURITY.md §4). The path is checked through `fs_guard`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn track_reveal(state: State<'_, AppState>, track: f64) -> Result<(), ApiError> {
+    let id = track_id(track)?;
+    let files = state.files();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, _) = files.path(id)?;
+        tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| {
+            tracing::info!(error = %e, "reveal failed");
+            ApiError::new(ErrorCode::NotFound, "The file can't be shown.")
+        })
+    })
+    .await
+    .map_err(crate::commands::join_error)?
+}

@@ -116,11 +116,12 @@ pub(crate) struct TrackFiles {
 }
 
 impl TrackFiles {
-    /// Opens a library track's file for reading, through `fs_guard` (SECURITY.md §2).
-    pub(crate) fn open(
+    /// A library track's file path, checked through `fs_guard` and required to be a regular file
+    /// (opening a FIFO or device would block a worker forever).
+    pub(crate) fn path(
         &self,
         id: i64,
-    ) -> Result<(std::fs::File, cf_db::library::TrackFile), cf_core::ApiError> {
+    ) -> Result<(std::path::PathBuf, cf_db::library::TrackFile), cf_core::ApiError> {
         use cf_core::{ApiError, ErrorCode};
         let track = self
             .db
@@ -145,14 +146,22 @@ impl TrackFiles {
                 tracing::info!(error = %e, "track file not available");
                 ApiError::new(ErrorCode::NotFound, "The file is missing.")
             })?;
-        // Only regular files: opening a FIFO or device would block a worker forever.
         let regular = std::fs::metadata(guarded.as_path()).is_ok_and(|m| m.file_type().is_file());
         if !regular {
             return Err(ApiError::new(ErrorCode::NotFound, "The file is missing."));
         }
-        let file = std::fs::File::open(guarded.as_path()).map_err(|e| {
+        Ok((guarded.as_path().to_path_buf(), track))
+    }
+
+    /// Opens a library track's file for reading, through `fs_guard` (SECURITY.md §2).
+    pub(crate) fn open(
+        &self,
+        id: i64,
+    ) -> Result<(std::fs::File, cf_db::library::TrackFile), cf_core::ApiError> {
+        let (path, track) = self.path(id)?;
+        let file = std::fs::File::open(&path).map_err(|e| {
             tracing::info!(error = %e, "track file could not be opened");
-            ApiError::new(ErrorCode::NotFound, "The file is missing.")
+            cf_core::ApiError::new(cf_core::ErrorCode::NotFound, "The file is missing.")
         })?;
         Ok((file, track))
     }

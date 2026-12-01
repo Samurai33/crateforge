@@ -167,6 +167,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             dupes::dupes_ignore,
             dupes::dupes_clear_ignores,
             dupes::tracks_archive,
+            dupes::track_reveal,
         ])
         .events(collect_events![
             events::JobUpdated,

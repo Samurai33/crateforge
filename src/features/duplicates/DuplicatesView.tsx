@@ -1,5 +1,16 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Crown, Diff, EyeOff, Lock, Merge, Search } from 'lucide-react';
+import {
+  Check,
+  ClipboardCopy,
+  Crown,
+  Diff,
+  EyeOff,
+  FolderOpen,
+  Lock,
+  Merge,
+  Play,
+  Search,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Input, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +19,7 @@ import { type Criterion, commands, events, type DupeMember_Serialize as Member }
 import { Grid, type GridColumn } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { usePlayer } from '../player/store';
 import { CriteriaList } from './CriteriaList';
 import { loadCriteria, loadForm, type ScanForm, saveCriteria, saveForm, toOptions } from './options';
 import { ScanPanel } from './ScanPanel';
@@ -107,6 +119,9 @@ export function DuplicatesView() {
   const [scanJob, setScanJob] = useState<number | null>(null);
   const lastBucket = useRef(-1);
   const scanBtnRef = useRef<HTMLButtonElement>(null);
+  const [activeIdx, setActiveIdx] = useState(0);
+  /** A/B preview pair: A = the group's keeper, B = the duplicate, and which one is loaded. */
+  const [ab, setAb] = useState<{ a: Member; b: Member; side: 'A' | 'B' } | null>(null);
   const [filter, setFilter] = useState('');
   const [dupesOnly, setDupesOnly] = useState(false);
   const [delta, setDelta] = useState(false);
@@ -226,6 +241,92 @@ export function DuplicatesView() {
       void commands.jobCancel(scanJob);
     }
     requestAnimationFrame(() => scanBtnRef.current?.focus());
+  };
+
+  const trackTitle = (m: Member) => m.facts.title ?? baseName(m.facts.path);
+
+  /** Loads A or B in the player (autoplay) and continues from `positionMs`. */
+  const loadSide = (pair: { a: Member; b: Member }, side: 'A' | 'B', positionMs: number | null) => {
+    const row = side === 'A' ? pair.a : pair.b;
+    const id = row.facts.id;
+    if (id === null) {
+      return;
+    }
+    usePlayer.getState().setNowPlaying({
+      id,
+      title: row.facts.title ?? null,
+      artist: row.facts.artist ?? null,
+      bpm: row.facts.bpm ?? null,
+      art: null,
+    });
+    commands
+      .playerLoad(id, true)
+      .then(() => (positionMs !== null && positionMs > 0 ? commands.playerSeek(positionMs) : null))
+      .then(() => {
+        setAb({ ...pair, side });
+        setStatus(t('dupes.preview.playing', { side, title: trackTitle(row) }));
+      }, report);
+  };
+  const focusedRow = rows[activeIdx];
+  const canPreview = focusedRow !== undefined && !focusedRow.isKeeper && focusedRow.id !== null;
+  const playAB = () => {
+    if (focusedRow && canPreview) {
+      loadSide({ a: focusedRow.keeper, b: focusedRow.member }, 'A', null);
+    }
+  };
+  const switchAB = () => {
+    if (!ab) {
+      playAB();
+      return;
+    }
+    loadSide(ab, ab.side === 'A' ? 'B' : 'A', usePlayer.getState().status?.positionMs ?? null);
+  };
+  const reveal = () => {
+    if (focusedRow?.id != null) {
+      commands.trackReveal(focusedRow.id).catch(report);
+    }
+  };
+  const copyCsv = () => {
+    const esc = (v: string | number) => {
+      let s = String(v);
+      if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    const header = [
+      'group',
+      'keeper',
+      'match',
+      'title',
+      'artist',
+      'path',
+      'format',
+      'bitrate',
+      'duration',
+      'size',
+    ].map((k) => t(`dupes.csv.${k}`));
+    const lines = rows.map((r) =>
+      [
+        r.group + 1,
+        t(r.isKeeper ? 'dupes.csv.yes' : 'dupes.csv.no'),
+        r.isKeeper ? '' : Math.round(r.member.score),
+        r.member.facts.title ?? '',
+        r.member.facts.artist ?? '',
+        r.member.facts.path,
+        r.member.facts.format ?? '',
+        r.member.facts.bitrate ?? '',
+        formatDuration(r.member.facts.durationMs ?? null),
+        r.member.facts.fileSize ?? '',
+      ]
+        .map(esc)
+        .join(','),
+    );
+    const text = [header.map(esc).join(','), ...lines].join('\r\n');
+    navigator.clipboard.writeText(text).then(
+      () => setStatus(t('dupes.csv.copied', { count: rows.length, formatted: fmt(rows.length) })),
+      () => setError(t('dupes.csv.failed')),
+    );
   };
 
   const clearIgnores = () => {
@@ -558,8 +659,41 @@ export function DuplicatesView() {
             })
           : ''}
       </p>
-      <div className="min-h-64 flex-1 border-border border-t">
+      <div className="flex flex-wrap items-center gap-2 px-3 pb-2">
+        <Button className={btn} isDisabled={!canPreview && !ab} onPress={switchAB} aria-keyshortcuts="B">
+          <Play aria-hidden="true" size={14} />
+          {ab ? t('dupes.preview.switch') : t('dupes.preview.play')}
+        </Button>
+        <Button className={btn} isDisabled={focusedRow?.id == null} onPress={reveal}>
+          <FolderOpen aria-hidden="true" size={14} />
+          {t('dupes.reveal')}
+        </Button>
+        <Button className={btn} isDisabled={rows.length === 0} onPress={copyCsv}>
+          <ClipboardCopy aria-hidden="true" size={14} />
+          {t('dupes.csv.copy')}
+        </Button>
+        <p className="min-w-0 flex-1 text-fg-muted text-xs">{t('dupes.preview.hint')}</p>
+      </div>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for the B shortcut bubbling from the grid */}
+      {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: same listener, no semantics of its own */}
+      <div
+        className="min-h-64 flex-1 border-border border-t"
+        onKeyDown={(e) => {
+          if (
+            e.code === 'KeyB' &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey &&
+            !e.shiftKey &&
+            (e.target as HTMLElement).getAttribute('role') === 'grid'
+          ) {
+            e.preventDefault();
+            switchAB();
+          }
+        }}
+      >
         <Grid
+          onActiveChange={setActiveIdx}
           label={t('dupes.gridLabel')}
           rowCount={rows.length}
           columns={columns}

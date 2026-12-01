@@ -1122,6 +1122,31 @@
     "oneKeeperPerGroup": "Make keeper needs exactly one marked track per group.",
     "clearIgnores": "Clear ignore list",
     "ignoresCleared_one": "Ignore list cleared ({{formatted}} pair). They can be suggested again.",
-    "ignoresCleared_other": "Ignore list cleared ({{formatted}} pairs). They can be suggested again."
+    "ignoresCleared_other": "Ignore list cleared ({{formatted}} pairs). They can be suggested again.",
+    "preview": {
+      "play": "Play A/B",
+      "switch": "Switch A/B",
+      "playing": "Playing {{side}}: {{title}}",
+      "hint": "A/B preview: A is the keeper, B the focused duplicate. Press B in the list to switch."
+    },
+    "reveal": "Show in file manager",
+    "csv": {
+      "copy": "Copy as CSV",
+      "copied_one": "Copied {{formatted}} row as CSV.",
+      "copied_other": "Copied {{formatted}} rows as CSV.",
+      "failed": "Could not copy to the clipboard.",
+      "group": "Group",
+      "keeper": "Keeper",
+      "match": "Match %",
+      "title": "Title",
+      "artist": "Artist",
+      "path": "Path",
+      "format": "Format",
+      "bitrate": "Bitrate",
+      "duration": "Duration",
+      "size": "Size (bytes)",
+      "yes": "yes",
+      "no": "no"
+    }
   }
 }
