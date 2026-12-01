@@ -1,0 +1,49 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Aliases only: every --color-* points at a --cf-* token (no self-references). */
+@theme inline {
+  --color-bg: var(--cf-bg);
+  --color-surface: var(--cf-surface);
+  --color-surface-raised: var(--cf-surface-raised);
+  --color-border: var(--cf-border);
+  --color-border-strong: var(--cf-border-strong);
+  --color-fg: var(--cf-text);
+  --color-fg-muted: var(--cf-text-muted);
+  --color-accent: var(--cf-accent);
+  --color-accent-contrast: var(--cf-accent-contrast);
+  --color-focus: var(--cf-focus);
+  --color-danger: var(--cf-danger);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--cf-bg);
+  color: var(--cf-text);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cf-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion must override component motion (WCAG 2.3.3) */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion must override component motion (WCAG 2.3.3) */
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "3 days",
+  "labels": ["dependencies"],
+  "rangeStrategy": "pin",
+  "packageRules": [
+    { "matchManagers": ["github-actions"], "groupName": "github actions" },
+    {
+      "matchPackageNames": ["specta", "specta-typescript", "tauri-specta"],
+      "groupName": "specta (release candidates — review API changes)"
+    }
+  ]
+}

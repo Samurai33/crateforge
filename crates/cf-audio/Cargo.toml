@@ -1,0 +1,10 @@
+[package]
+name = "cf-audio"
+description = "CrateForge: Decoding, waveforms, BPM/beatgrid, key, energy, cue generation, fingerprints."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,52 @@
+/* Design tokens (UX.md §5). Raw tokens use the --cf-* prefix; index.css aliases them into
+   Tailwind's --color-* theme. Components use theme utilities only — never raw colors. */
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}
+
+/* Dark (default) */
+:root {
+  color-scheme: dark;
+  --cf-bg: oklch(0.17 0.01 260);
+  --cf-surface: oklch(0.21 0.012 260);
+  --cf-surface-raised: oklch(0.25 0.014 260);
+  --cf-border: oklch(0.32 0.015 260); /* decorative dividers only (≈1.5:1) */
+  --cf-border-strong: oklch(0.58 0.015 260); /* control boundaries, ≥3:1 (WCAG 1.4.11) */
+  --cf-text: oklch(0.95 0.005 260);
+  --cf-text-muted: oklch(0.75 0.01 260);
+  --cf-accent: oklch(0.72 0.15 250);
+  --cf-accent-contrast: oklch(0.15 0.02 260);
+  --cf-focus: oklch(0.8 0.15 250);
+  --cf-danger: oklch(0.7 0.19 25);
+}
+
+/* Light, when the OS asks for it and the user did not force dark */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --cf-bg: oklch(0.98 0.003 260);
+    --cf-surface: oklch(1 0 0);
+    --cf-surface-raised: oklch(0.96 0.005 260);
+    --cf-border: oklch(0.86 0.01 260);
+    --cf-border-strong: oklch(0.55 0.015 260);
+    --cf-text: oklch(0.2 0.015 260);
+    --cf-text-muted: oklch(0.42 0.015 260);
+    --cf-accent: oklch(0.5 0.17 255);
+    --cf-accent-contrast: oklch(0.99 0 0);
+    --cf-focus: oklch(0.5 0.17 255);
+    --cf-danger: oklch(0.52 0.2 25);
+  }
+}
+
+/* High contrast: same specificity as the theme rules and declared after them, so it wins in
+   both themes (UX.md §2). */
+@media (prefers-contrast: more) {
+  :root,
+  :root:not([data-theme="dark"]) {
+    --cf-border: var(--cf-text);
+    --cf-border-strong: var(--cf-text);
+    --cf-text-muted: var(--cf-text);
+  }
+}

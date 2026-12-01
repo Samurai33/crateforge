@@ -1,0 +1,10 @@
+[package]
+name = "cf-tags"
+description = "CrateForge: Audio tag reading/writing, normalization and Smart Fixes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

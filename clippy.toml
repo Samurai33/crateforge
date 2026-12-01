@@ -1,0 +1,2 @@
+# Product names that appear in docs (keep clippy's default list via "..").
+doc-valid-idents = ["VirtualDJ", "Rekordbox", "Traktor", "Serato", "CrateForge", "TypeScript", "SQLite", "WebKitGTK", "WKWebView", "WebView2", ".."]

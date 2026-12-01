@@ -1,0 +1,49 @@
+{
+  "name": "crateforge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome ci --error-on-warnings .",
+    "format": "biome check --write . && cargo fmt --all",
+    "gen:bindings": "cargo run --quiet -p crateforge --bin gen-bindings",
+    "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "check:deny": "cargo deny check",
+    "check": "pnpm check:rust && pnpm check:deny && pnpm typecheck && pnpm lint"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-table": "9.3.1",
+    "@tanstack/react-virtual": "3.14.31",
+    "@tauri-apps/api": "2.13.0",
+    "i18next": "27.2.10",
+    "lucide-react": "1.84.0",
+    "react": "19.3.1",
+    "react-aria-components": "1.22.1",
+    "react-dom": "19.3.1",
+    "react-i18next": "18.0.3",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@tailwindcss/vite": "4.3.5",
+    "@tauri-apps/cli": "2.13.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": []
+  }
+}

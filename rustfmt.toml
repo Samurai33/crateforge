@@ -1,0 +1,4 @@
+# Stable-only options (nightly-only options would print warnings and break the zero-warning rule).
+edition = "2024"
+max_width = 100
+use_field_init_shorthand = true

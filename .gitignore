@@ -6,3 +6,4 @@ fixtures/**/*.mp3
 fixtures/**/*.flac
 *.db
 .DS_Store
+src-tauri/gen/

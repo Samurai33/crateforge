@@ -1,0 +1,18 @@
+{
+  "app": {
+    "name": "CrateForge",
+    "tagline": "Your DJ library, clean and in sync.",
+    "versionLine": "Version {{version}} · {{os}} {{arch}}",
+    "loading": "Loading…",
+    "language": "Language"
+  },
+  "errors": {
+    "invalid_input": "Some input was not valid.",
+    "not_found": "That item no longer exists.",
+    "path_not_allowed": "That location is outside your library folders.",
+    "cancelled": "Cancelled.",
+    "target_app_running": "Close the DJ app first, then try again.",
+    "verification_failed": "The change could not be verified and was rolled back.",
+    "internal": "Something went wrong."
+  }
+}
