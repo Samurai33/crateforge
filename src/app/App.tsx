@@ -16,6 +16,7 @@ import { useQuickTags } from '../features/edit/quickTags';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
+import { QuickFixesView } from '../features/fixes/QuickFixesView';
 import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
@@ -59,6 +60,7 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.relocate': 'relocate.done',
   'jobs.checkMissing': 'missing.checkDone',
   'jobs.bulkEdit': 'edit.bulkDone',
+  'jobs.fixApply': 'fixes.applied',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform']);
@@ -104,6 +106,13 @@ export function App() {
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
           void queryClient.invalidateQueries({ queryKey: ['track'] });
+          if (job.label === 'jobs.fixScan' || job.label === 'jobs.fixApply') {
+            void queryClient.invalidateQueries({ queryKey: ['fixes'] });
+          }
+          if (job.label === 'jobs.fixApply') {
+            // Counts are stale after a fix: rescan in the background.
+            void commands.fixesScan();
+          }
           const done = DONE_MESSAGE[job.label];
           if (done) {
             setStatus(t(done));
@@ -379,6 +388,8 @@ export function App() {
         <div className="min-h-0 flex-1">
           {view === 'library' ? (
             <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
+          ) : view === 'quickFixes' ? (
+            <QuickFixesView />
           ) : (
             <ComingSoon />
           )}

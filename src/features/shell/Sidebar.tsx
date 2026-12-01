@@ -6,23 +6,38 @@ import { useTranslation } from 'react-i18next';
 import { useUi, type View } from '../../app/store';
 import { commands, type SavedView } from '../../bindings';
 import { toApiError } from '../../lib/api';
+import { formatCount } from '../../lib/format';
+import { useEnsureScan } from '../fixes/QuickFixesView';
 import { PlaylistTree } from '../playlists/components/PlaylistTree';
 
 const ITEM =
   'flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 text-fg outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised data-[selected]:bg-selection data-[selected]:text-selection-fg data-[selected]:font-semibold';
 
-function Item({ id, icon, label }: { id: View; icon: ReactNode; label: string }) {
+function Item({
+  id,
+  icon,
+  label,
+  badge,
+}: {
+  id: View;
+  icon: ReactNode;
+  label: string;
+  badge?: string | undefined;
+}) {
   return (
     <ListBoxItem id={id} textValue={label} className={ITEM}>
       {icon}
-      {label}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {badge && <span className="shrink-0 text-xs tabular-nums">{badge}</span>}
     </ListBoxItem>
   );
 }
 
 /** Left navigation (UX.md §4). Keyboard: arrows move, Enter/Space selects (RAC ListBox). */
 export function Sidebar() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  // Quick Fix counts (scanned once per session in the background).
+  const fixTotal = (useEnsureScan().data?.counts ?? []).reduce((n, c) => n + c.count, 0);
   const view = useUi((s) => s.view);
   const listId = useUi((s) => s.listId);
   const setView = useUi((s) => s.setView);
@@ -49,7 +64,12 @@ export function Sidebar() {
         </ListBoxSection>
         <ListBoxSection>
           <Header className={header}>{t('nav.tools')}</Header>
-          <Item id="quickFixes" icon={<Wand2 aria-hidden="true" size={16} />} label={t('nav.quickFixes')} />
+          <Item
+            id="quickFixes"
+            icon={<Wand2 aria-hidden="true" size={16} />}
+            label={t('nav.quickFixes')}
+            badge={fixTotal > 0 ? formatCount(fixTotal, i18n.resolvedLanguage ?? 'en') : undefined}
+          />
           <Item id="duplicates" icon={<Copy aria-hidden="true" size={16} />} label={t('nav.duplicates')} />
           <Item id="sync" icon={<RefreshCw aria-hidden="true" size={16} />} label={t('nav.sync')} />
         </ListBoxSection>
