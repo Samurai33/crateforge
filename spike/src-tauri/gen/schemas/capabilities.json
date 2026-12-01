@@ -1,0 +1,1 @@
+{"main":{"identifier":"main","description":"Spike window: only the bench_report command.","local":true,"windows":["main"],"permissions":["allow-bench-report"]}}

@@ -1,70 +1,54 @@
-# Roadmap — ordered work queue
+# Roadmap — milestones & epics
 
-Rules for Claude: take the **first unchecked task**, read only the spec it links, implement, `cargo check`
-+ `pnpm typecheck`, tick the box, commit `feat(<scope>): <task> (Refs: <ID>)`. One task = one commit.
-"Done when" is the acceptance check — verify it by reasoning/compile, not by writing tests.
+Source of truth for *what* ships *when* (ADR-0005). Each milestone = a GitHub milestone; each epic = a GitHub
+issue labeled `epic` + one branch `feat/<slug>` + one squash-merged PR. Tasks inside an epic are commits.
+Workflow: `docs/TEAM.md`. Run `/next` to pick the next open epic task.
 
-## M0 — Skeleton (day 1)
-- [ ] **T000** Spike (throwaway branch `spike/webview-perf`): Tauri window with RAC Table + Virtualizer and TanStack Virtual variant, 100k fake rows, 20 columns, plus canvas waveform scrolling. Measure fps/input latency on WKWebView, WebView2, WebKitGTK. Write results + choice in ADR-0004 "Spike results". *Done when* ADR updated (fallback per ADR-0001 if it fails).
-- [ ] **T001** Scaffold Tauri 2 + React 19 + Vite + TS strict + Tailwind v4 + React Aria Components + Biome + i18next; Cargo workspace with empty crates; all config from QUALITY.md (workspace lints, rust-toolchain, rustfmt, deny.toml, tsconfig, biome.json) and `pnpm check` script. *Done when* `pnpm tauri dev` opens a window and `pnpm check` passes with zero warnings.
-- [ ] **T001b** Security baseline from SECURITY.md §2: CSP, isolation pattern, freezePrototype, per-window capability files, `fs_guard` module, `cfart://` protocol stub. CI workflow (QUALITY.md §CI) on 3 OSes. *Done when* CI green.
-- [ ] **T002** tauri-specta wiring + `pnpm gen:bindings` script + `ApiError` type. *Done when* a `ping` command is called from UI via bindings.
-- [ ] **T003** `cf-db`: open DB (pragmas), refinery migrations, schema V1 from ARCHITECTURE §2.1, writer task + reader pool.
-- [ ] **T004** `cf-jobs`: JobManager, progress events, cancellation; UI global job tray (bottom bar) listening to `job://*`.
-- [ ] **T005** App shell UI: sidebar (Library, Incoming, Playlists, Quick Fixes, Utilities, Sync), top search bar, main table area, right inspector, command palette (cmdk), dark theme.
+---
+## M0 — Foundation
+**Exit criteria**: `pnpm tauri dev` opens the shell on mac/win/linux; CI green with zero warnings on 3 OS;
+capabilities/CSP baseline reviewed; grid scrolls 100k rows ≥ 58 fps in CI Chromium & WebKitGTK; security + UX reviewers: no blocking findings.
 
-## M1 — Library core (P0)
-- [ ] **T010** `cf-scan` folder walk + `cf-tags` read via lofty → import job (LIB-01). *Done when* 10k files import with progress, re-import skips unchanged.
-- [ ] **T011** `library_list_tracks` paginated + sort + FTS search; virtualized TanStack table with column chooser (LIB-02/03).
-- [ ] **T012** Query syntax parser `cf-db::query` (LIB-13) + autocomplete.
-- [ ] **T013** Inspector panel + inline/bulk edit + `edit_log` + undo/redo (TAG-01, LIB-12).
-- [ ] **T014** Playlists tree CRUD + drag & drop + manual order (PL-01).
-- [ ] **T015** Custom tags: categories, chips column, tag panel, smartlist field (TAG-03).
-- [ ] **T016** Smartlists: rule JSON → SQL compiler, editor UI, nested groups, playlist refs, limit (PL-02/06).
-- [ ] **T017** Rust audio player + waveform-less transport + keyboard shortcuts (LIB-05).
-- [ ] **T018** Missing files check + Relocate + drive remap (LIB-08/14).
-- [ ] **T019** Watch folders + Incoming list (LIB-07).
-- [ ] **T020** Backups (SYS-01) + Time Machine restore UI (SAFE-04).
+- [ ] **E01** (#3) **Workspace & zero-warning toolchain** — Tauri 2 + React 19 + Vite + TS strict + Tailwind v4 + RAC + Biome + i18next; Cargo workspace with all crates (empty); QUALITY.md config (workspace lints, toolchain, rustfmt, deny.toml, tsconfig, biome.json); `pnpm check`; tauri-specta bindings + `ApiError`; CI matrix (macos-15, windows-2022, ubuntu-24.04).
+- [ ] **E02** (#4) **Security baseline** — SECURITY.md §2 in config (CSP incl. `style-src-attr`, isolation, freezePrototype, per-window capabilities, no generic plugins); `fs_guard`; `cfart://` protocol; keychain wrapper; `cargo deny` in CI.
+- [ ] **E03** (#5) **Data & jobs core** — `cf-db` (pragmas, refinery migrations, schema V1, writer task + reader pool, repositories), `cf-jobs` (manager, progress events, cancel, write lock, auto-backup hook), `edit_log` batch API + undo/redo commands.
+- [ ] **E04** (#6) **App shell & the Grid** — layout (sidebar Tree, toolbar, main, inspector, player bar, job tray), command palette, shortcuts registry, tokens + dark/light/high-contrast, en/pt-BR; **`src/components/grid/`** (TanStack Virtual + headless Table + APG keyboard/selection/announcements, windowed data source with LRU) — per ADR-0004.
 
-## M2 — Analysis (P0)
-- [ ] **T030** Decode pipeline + analysis queue (ANA-09).
-- [ ] **T031** Waveforms 3-band + canvas renderer in player/inspector (ANA-01).
-- [ ] **T032** BPM + beatgrid + downbeat (ANA-02).
-- [ ] **T033** Key detection + key table `cf-core::key` (ANA-03).
-- [ ] **T034** Cue/loop editor on waveform, 16 hot + memory + loops (ANA-06).
-- [ ] **T035** Cue Point Generator + templates + fill-empty policy (ANA-05).
-- [ ] **T036** Fingerprint computation stored (for DD audio).
+## Beta 1 — Library, Clean & Convert
+**Exit criteria**: a real 50k-track Rekordbox library imports in < 60 s, is searchable < 30 ms, cleaned with Smart Fixes,
+de-duplicated with merge (playlists intact), and exported back to Rekordbox XML and Traktor NML; round-trip fixtures
+identical; no data-loss path (verify + rollback proven); release gate 1–9 passed; signed beta builds mac + win.
 
-## M3 — Smart Fixes & Duplicates (P0)
-- [ ] **T040** Fix framework + preview diff UI + apply batch (FIX-01).
-- [ ] **T041** Built-in fixes table (FIX-02) — implement all P0 rows of smart-fixes.md.
-- [ ] **T042** Hashing (partial + full, cached) + exact dupe scan (DD-01 exact).
-- [ ] **T043** Worded matcher: tokenize, score, weighting, similar words, fields, no-order, inverted-index candidate gen (DD-01/02).
-- [ ] **T044** Audio fingerprint dupe scan (DD-01 audio).
-- [ ] **T045** Results UI: groups, dupes-only, delta values, filter, ignore list, A/B preview (DD-05).
-- [ ] **T046** Keeper criteria editor (DD-03) + Merge action with playlist/cue/tag/history transfer (DD-04).
+- [ ] **E05** (#7) **Library import & files** — folder scan + lofty tags (LIB-01), unchanged-skip, missing files + relocate + drive remap (LIB-08/14), album art cache (read), Rust player (cpal+symphonia) + overview waveform (LIB-05, ANA-01 overview only).
+- [ ] **E06** (#8) **Browse & edit** — paged `library_list_tracks`, FTS + query syntax + autocomplete (LIB-02/03/13), inspector (LIB-06), inline + bulk edit + find/replace (TAG-01/02), custom tags + categories (TAG-03), ratings/colors.
+- [ ] **E07** (#9) **Playlists & smartlists** — tree CRUD + DnD + keyboard alternatives (PL-01), smartlist rules → SQL incl. nested groups, playlist refs, limit (PL-02/06), "Recently deleted".
+- [ ] **E08** (#10) **Smart Fixes** — framework + preview diff + batch apply/undo (FIX-01), all built-in P0 fixes (FIX-02), Quick Fixes sidebar counts.
+- [ ] **E09** (#11) **Find Duplicates** — hashing (partial/full, cached), exact scan, worded/fields/no-order/tags matcher with inverted index + duration guard (DD-01/02), results UI (dupes-only, delta, filter, ignore list, A/B) (DD-05), keeper criteria (DD-03), **merge with playlist/cue/tag/history transfer** (DD-04), reference/excluded folders (DD-06).
+- [ ] **E10** (#12) **Sync engine + Rekordbox XML + Traktor NML** — `DjAdapter`, Snapshot/SyncPlan, diff UI, safety pipeline (backup → running check → apply → verify → rollback) (SAFE-01/02/04), field mapping + cue conversion + grid protection (SYNC-08/11, ANA-08), Rekordbox XML import/export (SYNC-01), Traktor NML import/export with unknown-element round-trip (SYNC-03), Serato DB + crates **read** + Markers2/BeatGrid **read** (SYNC-02 read), Apple Music XML import (SYNC-07).
+- [ ] **E11** (#13) **Backups & Time Machine** — rolling backups (SYS-01), restore browser, settings page (SYS-05).
+- [ ] **E12** (#14) **Beta 1 release gate** — TESTING.md 1–9, fuzz targets for every B1 parser, perf fixtures 100k, signing/notarization, beta channel updater.
 
-## M4 — Sync (P0)
-- [ ] **T050** `DjAdapter` trait, Snapshot/SyncPlan types, plan diff UI, safety pipeline (backup → running check → apply → verify → rollback) (SAFE-01/02).
-- [ ] **T051** Rekordbox XML import + export (SYNC-01).
-- [ ] **T052** Traktor NML import + export, round-trip unknown elements (SYNC-03).
-- [ ] **T053** Serato database V2 + crates read/write; Markers2/BeatGrid GEOB read/write with SAFE-03 guard (SYNC-02).
-- [ ] **T054** Field mapping UI per target, custom tags → comment, color/key/rating maps, grid protection, cue policy (SYNC-08/11, ANA-08).
-- [ ] **T055** Write tags to files job (TAG-07) with Serato frame guard.
-- [ ] **T056** Release gate M4 → see TESTING.md (first public beta).
+## Beta 2 — Analysis & full sync
+**Exit criteria**: own BPM within ±0.05 of Rekordbox on 95 % of a 1k-track reference set, key agreement ≥ 80 % with
+Mixed In Key-tagged set, first-downbeat correct ≥ 90 %; Serato round-trip byte-safe (GEOB verify); Engine USB
+round-trip with playlist order intact; gate passed.
 
-## M5 — Parity P1
-- [ ] **T060** Engine DJ m.db adapter incl. USB drives (SYNC-04) · **T061** VirtualDJ (SYNC-05) · **T062** Apple Music XML import (SYNC-07) · **T063** Mixxx (SYNC-13)
-- [ ] **T064** rekordbox master.db read + USB export.pdb read for two-way (SYNC-01 P1, SYNC-12)
-- [ ] **T065** Two-way 3-way merge + conflict UI (SYNC-09)
-- [ ] **T066** DJ app running detection + queue sync (SAFE-05)
-- [ ] **T067** Find Tags & Album Art providers + review UI (TAG-05/06, LIB-09)
-- [ ] **T068** Energy (ANA-04) · **T069** Beatgrid editor (ANA-07) · **T070** Cue confidence/review/learn (ANA-10)
-- [ ] **T071** Recipes + auto on Incoming (FIX-03/04) · **T072** Smartlist Generator (PL-03) · **T073** Playlist tools (PL-04)
-- [ ] **T074** Reference/excluded folders + Incoming dupe check (DD-06/07)
-- [ ] **T075** History import + columns (HIST-01/02) · **T076** Track Timeline (LIB-10) · **T077** Stats (LIB-11)
-- [ ] **T078** Rename/organize/trash files (FILE-01/02/04) · **T079** Local API (SYS-03) · **T080** Updater (SYS-06)
-- [ ] **T081** Release gate v1.0
+- [ ] **E13** (#15) **Analysis pipeline** — decode once, queue, resumable (ANA-09), detailed 3-band waveform (ANA-01), BPM + multi-segment grid + downbeat (ANA-02), key (ANA-03), energy (ANA-04), fingerprint (DD audio).
+- [ ] **E14** (#16) **Cues & grids** — cue/loop editor 16 hot + memory + loops (ANA-06), beatgrid editor (ANA-07), Cue Generator + templates (ANA-05), confidence + review + learn (ANA-10).
+- [ ] **E15** (#17) **Serato write** — database V2/crates write, Markers2/BeatGrid write with SAFE-03 snapshot/verify, Serato 4 DB (verify format), write tags to files job (TAG-07).
+- [ ] **E16** (#18) **Engine DJ + VirtualDJ** — Engine m.db read/write incl. USB drives & linked-list order verify (SYNC-04, SYNC-12 Engine), VirtualDJ database.xml + vdjfolder (SYNC-05).
+- [ ] **E17** (#19) **Incoming automation** — watch folders (LIB-07), recipes (FIX-03/04), Incoming dupe check (DD-07), audio fingerprint dupe scan (DD-01 audio).
+- [ ] **E18** (#20) **Beta 2 release gate** — accuracy reference sets, fuzz new parsers, full gate.
 
-## M6 — P2 backlog
-djay Pro · Convert formats · Beatport charts · streaming refs · cloud BYO backup · plugins · harmonic sort & suggest next · ML tagging · mobile.
+## v1.0 — Lexicon parity
+**Exit criteria**: every PRD row tagged V1 shipped; parity checklist vs Lexicon manual signed off; gate passed; stable channel.
+
+- [ ] **E19** (#21) **Rekordbox deep** — master.db read, USB export.pdb + ANLZ read (two-way, SYNC-12), DJ-app-running detection + queued sync (SAFE-05), direct master.db write (decision gate: ToS/legal review first).
+- [ ] **E20** (#22) **Two-way sync** — 3-way merge with `last_synced_hash`, conflict UI (SYNC-09), smartlists compiled for targets (SYNC-14), history import (HIST-01/02).
+- [ ] **E21** (#23) **Online & metadata** — Find Tags & Album Art providers + review UI (TAG-05/06, LIB-09 bulk), keychain-stored tokens.
+- [ ] **E22** (#24) **Insights & set prep** — Track Timeline (LIB-10), Stats (LIB-11), Smartlist Generator (PL-03), playlist tools (PL-04).
+- [ ] **E23** (#25) **Files & platform** — rename/organize/trash (FILE-01/02/04), Local API with token + Host check (SYS-03), Mixxx adapter (SYNC-13), stable updater + signed installers (SYS-06).
+- [ ] **E24** (#26) **v1.0 release gate**.
+
+## Post-1.0 backlog
+djay Pro · format conversion · Beatport charts · streaming refs · BYO cloud backup · plugins · harmonic sort & suggest next · ML tagging · mobile.

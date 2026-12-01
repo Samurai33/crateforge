@@ -1,11 +1,10 @@
 ---
-description: Implement the next unchecked task from the roadmap
+description: Implement the next task of the current milestone's open epic
 ---
-1. Open `docs/tasks/ROADMAP.md`, take the first unchecked task (or the one in $ARGUMENTS).
-2. Read ONLY the spec sections it references (PRD row, the feature doc, formats doc if sync).
-3. Implement end-to-end (crate fn → tauri command → regenerate bindings → UI) following CLAUDE.md.
-4. Verify: `pnpm check` (fmt, clippy -D warnings, cargo deny, tsc, biome) — must be **zero warnings**. Fix until clean. Do not write tests.
-   Self-review against SECURITY.md §4 and UX.md §2 for anything you touched (input validation, capabilities, a11y, i18n).
-5. If you made a judgment call on an ambiguous spec, add a `> NOTE:` line in that spec.
-6. Tick the task box, commit `feat(<scope>): <summary>` with `Refs: <IDs>`.
-7. Print a 3-line summary: what changed, what's stubbed, next task id.
+1. Open `docs/tasks/ROADMAP.md`. Current milestone = first one with unchecked epics. Take its first unchecked epic (or the epic in $ARGUMENTS). Find its GitHub issue (`gh api repos/{owner}/{repo}/issues?milestone=...&labels=epic`).
+2. Branch `feat/<epic-slug>` from latest `main` (reuse it if it exists). Read ONLY the specs the epic references (PRD rows, feature doc, formats doc, SECURITY/UX sections touched).
+3. Implement the next unfinished slice end-to-end (crate fn → tauri command + capability → `pnpm gen:bindings` → UI with i18n en + pt-BR). Commit per slice: `feat(<scope>): ... ` with `Refs: <IDs>, #<issue>`.
+4. Verify: `pnpm check` — **zero warnings**. Do not write tests (release gate writes them).
+5. When the epic is complete: run subagents `security-reviewer` and `ux-a11y-reviewer` on `git diff origin/main...HEAD`, fix blocking findings, tick the epic in ROADMAP.md, push, open a draft PR with `Closes #<issue>`.
+6. Ambiguity → pick the simplest behavior consistent with the specs, add `> NOTE:` in the spec. Scope change → stop and tell the Tech Lead (main session).
+7. Print: epic, what's done, what's left, next step.

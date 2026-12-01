@@ -57,4 +57,4 @@ Vite build must print no warnings (chunk size limit raised deliberately in confi
 - New dependency = justify in commit body (why, size, maintenance, license). Prefer std / existing deps.
 
 ## CI (GitHub Actions) — every PR
-matrix {macos-14, windows-2022, ubuntu-24.04}: fmt check → clippy -D warnings → `cargo deny` → typecheck → biome ci → `tauri build --debug` (catches platform-specific warnings).
+matrix {macos-15, windows-2022, ubuntu-24.04} (macos-14 runners are retired): fmt check → clippy -D warnings → `cargo deny` → typecheck → biome ci → `tauri build --debug` (catches platform-specific warnings).
