@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fixes-preview"
+description = "Enables the fixes_preview command without any pre-configured scope."
+commands.allow = ["fixes_preview"]
+
+[[permission]]
+identifier = "deny-fixes-preview"
+description = "Denies the fixes_preview command without any pre-configured scope."
+commands.deny = ["fixes_preview"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fixes-reset-ignores"
+description = "Enables the fixes_reset_ignores command without any pre-configured scope."
+commands.allow = ["fixes_reset_ignores"]
+
+[[permission]]
+identifier = "deny-fixes-reset-ignores"
+description = "Denies the fixes_reset_ignores command without any pre-configured scope."
+commands.deny = ["fixes_reset_ignores"]

@@ -67,6 +67,12 @@
     "allow-list-rules",
     "allow-list-set-rules",
     "allow-smart-count",
+    "allow-fixes-scan",
+    "allow-fixes-counts",
+    "allow-fixes-preview",
+    "allow-fixes-apply",
+    "allow-fixes-ignore",
+    "allow-fixes-reset-ignores",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

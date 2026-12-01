@@ -157,6 +157,21 @@ export const commands = {
 	 *  smartlist being edited, so a reference back to it is reported as a cycle.
 	 */
 	smartCount: (list: number | null, rules: SmartRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("smart_count", { list, rules }, options),
+	/**  Starts a scan of the whole library; the counts land in [`fixes_counts`]. Returns the job id. */
+	fixesScan: (options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_scan", undefined, options),
+	/**  The last scan's counts (empty until a scan ran). */
+	fixesCounts: (options?: InvokeOptions) => __TAURI_INVOKE<FixScan_Serialize>("fixes_counts", undefined, options),
+	/**  What one fix would change: the total and the first rows, ignored tracks left out. */
+	fixesPreview: (fix: FixId, options?: InvokeOptions) => __TAURI_INVOKE<FixPreview_Serialize>("fixes_preview", { fix }, options),
+	/**
+	 *  Applies `fix` to the given tracks (suggestions recomputed from the current tags) as one
+	 *  undoable write job (backup first). `all` = every track the fix finds, ignoring `track_ids`.
+	 */
+	fixesApply: (fix: FixId, trackIds: (number | null)[], all: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_apply", { fix, trackIds, all }, options),
+	/**  Ignores (or stops ignoring) a fix for the given tracks. Returns how many changed. */
+	fixesIgnore: (fix: FixId, trackIds: (number | null)[], ignored: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_ignore", { fix, trackIds, ignored }, options),
+	/**  Forgets every "ignore" of a fix. */
+	fixesResetIgnores: (fix: FixId, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_reset_ignores", { fix }, options),
 };
 
 /** Events */
@@ -367,6 +382,23 @@ export type ErrorCode =
 /**  Unexpected failure; see `detail`. */
 "internal";
 
+/**  A suggested value for one field (`None` clears it). */
+export type FieldChange = FieldChange_Serialize | FieldChange_Deserialize;
+
+/**  A suggested value for one field (`None` clears it). */
+export type FieldChange_Deserialize = {
+	field: FixField,
+	old?: string | null,
+	new?: string | null,
+};
+
+/**  A suggested value for one field (`None` clears it). */
+export type FieldChange_Serialize = {
+	field: FixField,
+	old: string | null,
+	new: string | null,
+};
+
 /**  What kind of value a field holds; decides its operators. */
 export type FieldKind = "text" | "number" | "date" | "key" | "color" | "tag" | "list" | "flag" | 
 /**  A search query (one text value). */
@@ -389,6 +421,64 @@ export type FieldSummary_Serialize = {
 	/**  The shared value, when every selected track has the same one. */
 	value: string | null,
 	mixed: boolean,
+};
+
+export type FixCount = {
+	fix: FixId,
+	count: number,
+};
+
+/**  Text fields a fix may read or change. */
+export type FixField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "bpm";
+
+/**  Every built-in fix, in the order the Quick Fixes list shows them. */
+export type FixId = "trim_whitespace" | "remove_original_mix" | "extract_feat_from_title" | "normalize_feat" | "extract_remixer" | "artist_title_from_filename" | "split_artist_in_title" | "remove_track_number_prefix" | "remove_key_bpm_prefix" | "remove_catalog_number" | "remove_urls_junk" | "fix_encoding" | "replace_underscores" | "trim_symbols" | "fix_casing" | "remove_empty_brackets" | "unify_brackets" | "genre_normalize" | "bpm_halve_double" | "year_invalid" | "fill_album_artist" | "comment_cleanup" | "remove_dup_artists";
+
+export type FixPreview = FixPreview_Serialize | FixPreview_Deserialize;
+
+export type FixPreviewRow = FixPreviewRow_Serialize | FixPreviewRow_Deserialize;
+
+export type FixPreviewRow_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	artist?: string | null,
+	changes: FieldChange_Deserialize[],
+};
+
+export type FixPreviewRow_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	artist: string | null,
+	changes: FieldChange_Serialize[],
+};
+
+export type FixPreview_Deserialize = {
+	/**  Tracks the fix would change (ignored ones left out). */
+	total: number,
+	/**  The first [`PREVIEW_ROWS`] of them. */
+	rows: FixPreviewRow_Deserialize[],
+};
+
+export type FixPreview_Serialize = {
+	/**  Tracks the fix would change (ignored ones left out). */
+	total: number,
+	/**  The first [`PREVIEW_ROWS`] of them. */
+	rows: FixPreviewRow_Serialize[],
+};
+
+/**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
+export type FixScan = FixScan_Serialize | FixScan_Deserialize;
+
+/**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
+export type FixScan_Deserialize = {
+	scannedAt?: number | null,
+	counts: FixCount[],
+};
+
+/**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
+export type FixScan_Serialize = {
+	scannedAt: number | null,
+	counts: FixCount[],
 };
 
 /**  Snapshot of a job, sent to the UI. */

@@ -8,6 +8,7 @@ pub mod activity;
 pub mod bulk;
 pub mod edit;
 pub mod files;
+pub mod fixes;
 pub mod history;
 pub mod import;
 pub mod library;

@@ -66,6 +66,12 @@ const COMMANDS: &[&str] = &[
     "list_rules",
     "list_set_rules",
     "smart_count",
+    "fixes_scan",
+    "fixes_counts",
+    "fixes_preview",
+    "fixes_apply",
+    "fixes_ignore",
+    "fixes_reset_ignores",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

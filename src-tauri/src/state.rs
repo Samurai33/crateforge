@@ -31,6 +31,8 @@ pub(crate) struct AppState {
     /// The last Relocate scan's proposals, until applied or replaced (LIB-08). Kept here so the
     /// webview only ever sends track ids back, never paths.
     pub(crate) relocate_plan: Arc<std::sync::Mutex<Vec<cf_scan::relocate::Proposal>>>,
+    /// The last Smart Fixes scan (FIX-01); reset when a fix is applied.
+    pub(crate) fix_scan: crate::fixes::FixScanCell,
 }
 
 const ROOTS_KEY: &str = "library_roots";
@@ -85,6 +87,7 @@ impl AppState {
             waveform_job: std::sync::Mutex::default(),
             remaps,
             relocate_plan: Arc::default(),
+            fix_scan: Arc::default(),
         })
     }
 

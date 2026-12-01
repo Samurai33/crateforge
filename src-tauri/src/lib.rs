@@ -5,6 +5,7 @@ mod art_protocol;
 mod cache;
 mod commands;
 mod events;
+mod fixes;
 mod missing;
 mod playlists;
 mod state;
@@ -139,6 +140,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             playlists::list_rules,
             playlists::list_set_rules,
             playlists::smart_count,
+            fixes::fixes_scan,
+            fixes::fixes_counts,
+            fixes::fixes_preview,
+            fixes::fixes_apply,
+            fixes::fixes_ignore,
+            fixes::fixes_reset_ignores,
         ])
         .events(collect_events![
             events::JobUpdated,
