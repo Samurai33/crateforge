@@ -15,6 +15,7 @@
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write . && cargo fmt --all",
     "gen:bindings": "cargo run --quiet -p crateforge --bin gen-bindings",
+    "seed:demo": "cargo run --quiet --release -p crateforge --bin seed-demo --",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
     "check:deny": "cargo deny check",
     "check": "pnpm check:rust && pnpm check:deny && pnpm typecheck && pnpm lint"

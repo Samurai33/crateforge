@@ -6,7 +6,10 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use cf_core::{ApiError, ErrorCode, time::now_ms};
-use cf_db::history::BatchSummary;
+use cf_db::{
+    history::BatchSummary,
+    library::{TrackPage, TrackQuery},
+};
 use cf_jobs::JobInfo;
 use serde::Serialize;
 use specta::Type;
@@ -34,6 +37,29 @@ pub(crate) fn app_info() -> AppInfo {
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
     }
+}
+
+/// One window of the track grid (never the whole library; ARCHITECTURE.md §3).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_page(
+    state: State<'_, AppState>,
+    query: TrackQuery,
+) -> Result<TrackPage, ApiError> {
+    if query.limit == 0 || query.limit > cf_db::library::MAX_PAGE {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "page size out of range",
+        ));
+    }
+    if query.search.as_ref().is_some_and(|s| s.len() > 500) {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "search text too long",
+        ));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.track_page(&query)).await
 }
 
 /// Current and recently finished background jobs, newest first.

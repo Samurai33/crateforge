@@ -20,9 +20,11 @@
   --cf-accent-contrast: oklch(0.15 0.02 260);
   --cf-focus: oklch(0.8 0.15 250);
   --cf-danger: oklch(0.7 0.19 25);
+  --cf-selection: oklch(0.38 0.09 250);
+  --cf-selection-fg: oklch(0.98 0.005 260);
 }
 
-/* Light, when the OS asks for it and the user did not force dark */
+/* Light: when the OS asks for it (unless the user forced dark), or when the user forced light */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
@@ -37,7 +39,25 @@
     --cf-accent-contrast: oklch(0.99 0 0);
     --cf-focus: oklch(0.5 0.17 255);
     --cf-danger: oklch(0.52 0.2 25);
+    --cf-selection: oklch(0.88 0.05 250);
+    --cf-selection-fg: oklch(0.2 0.03 260);
   }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --cf-bg: oklch(0.98 0.003 260);
+  --cf-surface: oklch(1 0 0);
+  --cf-surface-raised: oklch(0.96 0.005 260);
+  --cf-border: oklch(0.86 0.01 260);
+  --cf-border-strong: oklch(0.55 0.015 260);
+  --cf-text: oklch(0.2 0.015 260);
+  --cf-text-muted: oklch(0.42 0.015 260);
+  --cf-accent: oklch(0.5 0.17 255);
+  --cf-accent-contrast: oklch(0.99 0 0);
+  --cf-focus: oklch(0.5 0.17 255);
+  --cf-danger: oklch(0.52 0.2 25);
+  --cf-selection: oklch(0.88 0.05 250);
+  --cf-selection-fg: oklch(0.2 0.03 260);
 }
 
 /* High contrast: same specificity as the theme rules and declared after them, so it wins in

@@ -4,6 +4,7 @@
 
 const COMMANDS: &[&str] = &[
     "app_info",
+    "library_page",
     "jobs_list",
     "job_cancel",
     "history_list",

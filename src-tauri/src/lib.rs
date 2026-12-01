@@ -17,6 +17,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::app_info,
+            commands::library_page,
             commands::jobs_list,
             commands::job_cancel,
             commands::history_list,

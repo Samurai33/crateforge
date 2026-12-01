@@ -17,5 +17,108 @@
     "backup_failed": "The automatic backup failed, so nothing was changed.",
     "busy": "A background task is changing your library. Try again when it finishes.",
     "conflict": "Something changed since then, so this can't be undone safely."
+  },
+  "nav": {
+    "label": "Navigation",
+    "library": "Library",
+    "incoming": "Incoming",
+    "tools": "Tools",
+    "quickFixes": "Quick Fixes",
+    "duplicates": "Find Duplicates",
+    "sync": "Sync",
+    "playlists": "Playlists",
+    "noPlaylists": "No playlists yet"
+  },
+  "search": {
+    "label": "Search library",
+    "placeholder": "Search title, artist, album, label, genre…",
+    "clear": "Clear search"
+  },
+  "columns": {
+    "title": "Title",
+    "artist": "Artist",
+    "album": "Album",
+    "genre": "Genre",
+    "label": "Label",
+    "bpm": "BPM",
+    "key": "Key",
+    "time": "Time",
+    "year": "Year",
+    "rating": "Rating",
+    "bitrate": "Bitrate",
+    "format": "Format",
+    "added": "Added"
+  },
+  "rating": {
+    "stars_one": "{{count}} star",
+    "stars_other": "{{count}} stars"
+  },
+  "library": {
+    "gridLabel": "Tracks",
+    "count_one": "{{formatted}} track",
+    "count_other": "{{formatted}} tracks",
+    "selected_one": "· {{formatted}} selected",
+    "selected_other": "· {{formatted}} selected",
+    "emptyTitle": "Your library is empty",
+    "emptyHint": "Import from Rekordbox, Serato, Traktor or a music folder (coming in the next update). To try the app now, run “pnpm seed:demo 100000”.",
+    "noResults": "No tracks match your search",
+    "noResultsHint": "Try fewer or shorter words."
+  },
+  "grid": {
+    "sortedAsc": "Sorted by {{column}}, ascending",
+    "sortedDesc": "Sorted by {{column}}, descending"
+  },
+  "inspector": {
+    "title": "Track details",
+    "empty": "Select a track to see its details.",
+    "multi": "{{count}} tracks selected — showing the focused one.",
+    "none": "—"
+  },
+  "player": {
+    "label": "Player",
+    "play": "Play",
+    "idle": "Nothing playing. Playback arrives with library import."
+  },
+  "jobs": {
+    "title": "Background tasks",
+    "none": "No background tasks.",
+    "button_one": "{{count}} task",
+    "button_other": "{{count}} tasks",
+    "tray_one": "Background tasks: {{count}} running",
+    "tray_other": "Background tasks: {{count}} running",
+    "state": {
+      "queued": "Queued",
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    }
+  },
+  "palette": {
+    "open": "Commands",
+    "title": "Command palette",
+    "search": "Search commands",
+    "placeholder": "Type a command…",
+    "empty": "No matching commands.",
+    "actions": {
+      "search": "Search the library",
+      "inspector": "Show or hide track details",
+      "undo": "Undo",
+      "redo": "Redo",
+      "themeSystem": "Theme: follow system",
+      "themeDark": "Theme: dark",
+      "themeLight": "Theme: light",
+      "language": "Language: {{language}}"
+    }
+  },
+  "history": {
+    "undoDone": "Undid: {{action}}",
+    "redoDone": "Redid: {{action}}",
+    "nothingToUndo": "Nothing to undo.",
+    "nothingToRedo": "Nothing to redo."
+  },
+  "comingSoon": {
+    "title": "Coming soon",
+    "hint": "This area arrives in Beta 1. The Library is ready to explore."
   }
 }
