@@ -1,15 +1,17 @@
-import { AlertTriangle, FolderInput, Library, Star } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Bookmark, FolderInput, Library } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
-import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
-import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
-import { ColorLabel } from '../../lib/colors';
-import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from '../../bindings';
+import { Grid, type GridSort } from '../../components/grid/Grid';
+import { toApiError } from '../../lib/api';
+import { formatCount } from '../../lib/format';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
-import { TagChips } from '../tags/TagChips';
+import { resolvedLayout, useColumnCatalog, visibleColumns } from './columns';
+import { ColumnsMenu } from './components/ColumnsMenu';
 import { useImportFolder } from './useImport';
 import { useTrackWindow } from './useTrackWindow';
 
@@ -26,6 +28,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const sort = useUi((s) => s.sort);
   const setSort = useUi((s) => s.setSort);
   const setStatus = useUi((s) => s.setStatus);
+  const setDialog = useUi((s) => s.setDialog);
   const data = useTrackWindow(search, sort);
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
@@ -58,100 +61,67 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     onSelectTrack(activeTrack, selection.size);
   }, [activeTrack, selection.size, onSelectTrack]);
 
-  const columns = useMemo<GridColumn<TrackRow>[]>(
-    () => [
-      {
-        id: 'title',
-        header: t('columns.title'),
-        width: 280,
-        sortable: true,
-        cell: (r) =>
-          r.missing ? (
-            <span className="flex items-center gap-1">
-              <AlertTriangle
-                role="img"
-                aria-label={t('library.missing')}
-                size={12}
-                className="shrink-0 text-danger"
-              />
-              {r.title}
-            </span>
-          ) : (
-            r.title
-          ),
-      },
-      { id: 'artist', header: t('columns.artist'), width: 200, sortable: true, cell: (r) => r.artist },
-      {
-        id: 'bpm',
-        header: t('columns.bpm'),
-        width: 72,
-        align: 'end',
-        sortable: true,
-        cell: (r) => formatBpm(r.bpm, locale),
-      },
-      { id: 'key', header: t('columns.key'), width: 56, sortable: true, cell: (r) => r.key },
-      {
-        id: 'duration',
-        header: t('columns.time'),
-        width: 64,
-        align: 'end',
-        sortable: true,
-        cell: (r) => formatDuration(r.durationMs),
-      },
-      { id: 'genre', header: t('columns.genre'), width: 140, sortable: true, cell: (r) => r.genre },
-      { id: 'album', header: t('columns.album'), width: 180, sortable: true, cell: (r) => r.album },
-      { id: 'label', header: t('columns.label'), width: 150, sortable: true, cell: (r) => r.label },
-      { id: 'year', header: t('columns.year'), width: 60, align: 'end', sortable: true, cell: (r) => r.year },
-      {
-        id: 'rating',
-        header: t('columns.rating'),
-        width: 86,
-        sortable: true,
-        cell: (r) =>
-          r.rating ? <Stars count={r.rating} label={t('rating.stars', { count: r.rating })} /> : '',
-      },
-      {
-        id: 'tags',
-        header: t('columns.tags'),
-        width: 180,
-        cell: (r) => (r.tags.length > 0 ? <TagChips tags={r.tags} /> : ''),
-      },
-      {
-        id: 'color',
-        header: t('columns.color'),
-        width: 96,
-        cell: (r) => (r.color ? <ColorLabel color={r.color} /> : ''),
-      },
-      {
-        id: 'bitrate',
-        header: t('columns.bitrate'),
-        width: 76,
-        align: 'end',
-        sortable: true,
-        cell: (r) => r.bitrate,
-      },
-      { id: 'format', header: t('columns.format'), width: 70, sortable: true, cell: (r) => r.format },
-      {
-        id: 'date_added',
-        header: t('columns.added'),
-        width: 120,
-        sortable: true,
-        cell: (r) => formatDate(r.dateAdded, locale),
-      },
-    ],
-    [t, locale],
-  );
+  const catalog = useColumnCatalog();
+  const layout = useUi((s) => s.columns);
+  const setColumns = useUi((s) => s.setColumns);
+  const columns = useMemo(() => visibleColumns(catalog, layout), [catalog, layout]);
+  const queryClient = useQueryClient();
 
   const onSortChange = useCallback(
-    (s: GridSort) => {
-      setSort({ column: s.columnId as TrackColumn, descending: s.descending });
-      const col = columns.find((c) => c.id === s.columnId);
+    (list: GridSort[]) => {
+      setSort(list.map((s) => ({ column: s.columnId as TrackColumn, descending: s.descending })));
+      const first = list[0];
+      const col = catalog.find((c) => c.id === first?.columnId);
       const count = formatCount(data.total ?? 0, locale);
-      setStatus(t(s.descending ? 'grid.sortedDesc' : 'grid.sortedAsc', { column: col?.header ?? '', count }));
+      if (first) {
+        const key = first.descending ? 'grid.sortedDesc' : 'grid.sortedAsc';
+        const levels = list.length > 1 ? t('grid.thenBy', { count: list.length - 1 }) : '';
+        setStatus(`${t(key, { column: col?.header ?? '', count })}${levels}`);
+      }
     },
-    [columns, data.total, locale, setSort, setStatus, t],
+    [catalog, data.total, locale, setSort, setStatus, t],
   );
 
+  const onColumnResize = useCallback(
+    (id: string, width: number) => {
+      const current = useUi.getState().columns;
+      const base =
+        current.order.length > 0
+          ? current
+          : (() => {
+              const r = resolvedLayout(catalog, current);
+              return { order: r.order, hidden: [...r.hidden], widths: current.widths };
+            })();
+      setColumns({ ...base, widths: [...base.widths.filter(([c]) => c !== id), [id, Math.round(width)]] });
+    },
+    [catalog, setColumns],
+  );
+
+  // In-place editing (F2 on an editable cell): same validation and undo as the inspector.
+  const onCellEdit = useCallback(
+    async (index: number, columnId: string, value: string) => {
+      const row = getRow(index);
+      const field = catalog.find((c) => c.id === columnId)?.editField;
+      if (!row || row.id === null || !field) {
+        return;
+      }
+      try {
+        await commands.trackEdit([row.id], field, value.trim() === '' ? null : value);
+      } catch (e) {
+        const code = toApiError(e).code;
+        setStatus(
+          code === 'invalid_input'
+            ? t(`edit.invalid.${field}`, { defaultValue: t('edit.invalid.generic') })
+            : t(`errors.${code}`),
+        );
+        throw e;
+      }
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: ['track', row.id] });
+      setStatus(t('edit.saved', { field: catalog.find((c) => c.id === columnId)?.header ?? '' }));
+    },
+    [catalog, getRow, queryClient, refresh, setStatus, t],
+  );
   const onSelectionChange = useCallback((next: Set<number>, index: number) => {
     setSelection(next);
     setActiveIndex(index);
@@ -169,11 +139,11 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   );
 
   const total = data.total ?? 0;
-  const gridSort = sort ? { columnId: sort.column, descending: sort.descending } : undefined;
+  const gridSort = sort.map((s) => ({ columnId: s.column, descending: s.descending }));
 
   return (
     <section aria-labelledby="library-heading" className="flex h-full min-h-0 flex-col">
-      <header className="flex items-baseline gap-3 px-3 py-2">
+      <header className="flex flex-wrap items-center gap-3 px-3 py-2">
         <h1 id="library-heading" className="font-semibold text-base">
           {t('nav.library')}
         </h1>
@@ -182,6 +152,15 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
             ? t('app.loading')
             : t('library.count', { count: total, formatted: formatCount(total, locale) })}
         </p>
+        <span className="flex-1" />
+        <ColumnsMenu catalog={catalog} />
+        <Button
+          onPress={() => setDialog('saveView')}
+          className="flex min-h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+        >
+          <Bookmark aria-hidden="true" size={14} />
+          {t('views.save')}
+        </Button>
         {/* not live: the grid already announces selection changes per row */}
         {selection.size > 1 && (
           <p className="text-fg-muted">
@@ -204,12 +183,14 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onRangeChange={data.onRangeChange}
           sort={gridSort}
           onSortChange={onSortChange}
+          onColumnResize={onColumnResize}
+          onCellEdit={onCellEdit}
           selection={selection}
           onSelectionChange={onSelectionChange}
           onActiveChange={setActiveIndex}
           onActivate={onActivate}
           loadingLabel={t('app.loading')}
-          resetKey={`${search}\u0000${sort?.column ?? ''}\u0000${String(sort?.descending ?? '')}`}
+          resetKey={`${search}\u0000${JSON.stringify(sort)}`}
           empty={
             data.total === undefined ? (
               <p className="px-3 py-4 text-fg-muted">{t('app.loading')}</p>
@@ -271,18 +252,5 @@ function MissingBanner({ count }: { count: number }) {
         {t('missing.check')}
       </Button>
     </div>
-  );
-}
-
-/** Filled stars for a rating; the text equivalent is for assistive tech (icons are hidden). */
-function Stars({ count, label }: { count: number; label: string }) {
-  return (
-    <span className="inline-flex items-center">
-      {Array.from({ length: count }, (_, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length decorative icons
-        <Star key={i} aria-hidden="true" size={11} className="fill-current" />
-      ))}
-      <span className="sr-only">{label}</span>
-    </span>
   );
 }

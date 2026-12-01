@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-views-delete"
+description = "Enables the views_delete command without any pre-configured scope."
+commands.allow = ["views_delete"]
+
+[[permission]]
+identifier = "deny-views-delete"
+description = "Denies the views_delete command without any pre-configured scope."
+commands.deny = ["views_delete"]

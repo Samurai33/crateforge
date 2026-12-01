@@ -392,6 +392,40 @@ pub(crate) async fn track_details(
     blocking(move || db.track_details(id)).await
 }
 
+/// Saved views (LIB-03): named search + sort + columns.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn views_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<cf_db::views::SavedView>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.views()).await
+}
+
+/// Saves a view (replacing one with the same name). Returns the updated list.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn views_save(
+    state: State<'_, AppState>,
+    view: cf_db::views::SavedView,
+) -> Result<Vec<cf_db::views::SavedView>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.save_view(view)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn views_delete(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<cf_db::views::SavedView>, ApiError> {
+    if name.len() > 1024 {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "name too long"));
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.delete_view(&name)).await
+}
+
 /// Cues, playlists, change history and DJ-app links of one track (inspector tabs, LIB-06).
 #[tauri::command]
 #[specta::specta]

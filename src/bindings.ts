@@ -27,6 +27,11 @@ export const commands = {
 	trackDetails: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackDetails_Serialize | null>("track_details", { track }, options),
 	/**  Cues, playlists, change history and DJ-app links of one track (inspector tabs, LIB-06). */
 	trackActivity: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TrackActivity_Serialize>("track_activity", { track }, options),
+	/**  Saved views (LIB-03): named search + sort + columns. */
+	viewsList: (options?: InvokeOptions) => __TAURI_INVOKE<SavedView[]>("views_list", undefined, options),
+	/**  Saves a view (replacing one with the same name). Returns the updated list. */
+	viewsSave: (view: SavedView, options?: InvokeOptions) => __TAURI_INVOKE<SavedView[]>("views_save", { view }, options),
+	viewsDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<SavedView[]>("views_delete", { name }, options),
 	/**
 	 *  Sets one field on the given tracks as a single undoable action (TAG-01). `value` is the text
 	 *  the user typed (blank clears); it's parsed and validated in Rust. Returns how many values
@@ -211,6 +216,13 @@ export type BulkPreview_Serialize = {
 	tracks: number,
 	/**  The first changes, for review. */
 	sample: BulkChange_Serialize[],
+};
+
+/**  Grid columns: order, hidden ids and widths (px). Ids are the grid's own column ids. */
+export type ColumnLayout = {
+	order: string[],
+	hidden: string[],
+	widths: ([string, number])[],
 };
 
 export type CueInfo = CueInfo_Serialize | CueInfo_Deserialize;
@@ -442,6 +454,13 @@ export type RemapRuleInfo = {
 	to: string,
 };
 
+export type SavedView = {
+	name: string,
+	search: string,
+	sort: SortSpec[],
+	columns: ColumnLayout,
+};
+
 export type SortSpec = {
 	column: TrackColumn,
 	descending: boolean,
@@ -518,7 +537,7 @@ export type TrackActivity_Serialize = {
 export type TrackColor = "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";
 
 /**  Columns the grid can sort by. */
-export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added";
+export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added" | "remixer" | "album_artist" | "composer" | "grouping" | "comment" | "track_no" | "energy" | "sample_rate" | "size" | "path" | "date_modified" | "play_count" | "last_played";
 
 /**  Everything the inspector shows and edits for one track (LIB-06). */
 export type TrackDetails = TrackDetails_Serialize | TrackDetails_Deserialize;
@@ -624,7 +643,8 @@ export type TrackQuery = TrackQuery_Serialize | TrackQuery_Deserialize;
 export type TrackQuery_Deserialize = {
 	offset: number,
 	limit: number,
-	sort?: SortSpec | null,
+	/**  Primary sort first; at most [`MAX_SORTS`] (extra entries are ignored). */
+	sort?: SortSpec[],
 	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
 	search?: string | null,
 };
@@ -632,7 +652,8 @@ export type TrackQuery_Deserialize = {
 export type TrackQuery_Serialize = {
 	offset: number,
 	limit: number,
-	sort: SortSpec | null,
+	/**  Primary sort first; at most [`MAX_SORTS`] (extra entries are ignored). */
+	sort: SortSpec[],
 	/**  Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment. */
 	search: string | null,
 };
@@ -662,6 +683,20 @@ export type TrackRow_Deserialize = {
 	color?: TrackColor | null,
 	/**  Custom tags (TAG-03), sorted by name. */
 	tags: TagChip_Deserialize[],
+	remixer?: string | null,
+	albumArtist?: string | null,
+	composer?: string | null,
+	grouping?: string | null,
+	comment?: string | null,
+	trackNo?: number | null,
+	energy?: number | null,
+	sampleRate?: number | null,
+	fileSize?: number | null,
+	/**  Stored location (NFC, `/` separators). */
+	path: string,
+	dateModified: number | null,
+	playCount: number,
+	lastPlayed?: number | null,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -686,6 +721,20 @@ export type TrackRow_Serialize = {
 	color: TrackColor | null,
 	/**  Custom tags (TAG-03), sorted by name. */
 	tags: TagChip_Serialize[],
+	remixer: string | null,
+	albumArtist: string | null,
+	composer: string | null,
+	grouping: string | null,
+	comment: string | null,
+	trackNo: number | null,
+	energy: number | null,
+	sampleRate: number | null,
+	fileSize: number | null,
+	/**  Stored location (NFC, `/` separators). */
+	path: string,
+	dateModified: number | null,
+	playCount: number,
+	lastPlayed: number | null,
 };
 
 /**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */

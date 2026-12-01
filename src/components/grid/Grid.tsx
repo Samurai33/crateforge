@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   memo,
+  type PointerEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -24,6 +25,8 @@ export interface GridColumn<R> {
   align?: 'start' | 'end';
   sortable?: boolean;
   cell: (row: R) => ReactNode;
+  /** Editable in place (F2): the text to start editing from. */
+  edit?: (row: R) => string;
 }
 
 export interface GridSort {
@@ -40,8 +43,15 @@ export interface GridProps<R> {
   getRow: (index: number) => R | undefined;
   /** Called with the rendered index range so the data source can fetch windows. */
   onRangeChange: (start: number, end: number) => void;
-  sort?: GridSort | undefined;
-  onSortChange?: (sort: GridSort) => void;
+  /** Primary sort first. */
+  sort?: readonly GridSort[];
+  onSortChange?: (sort: GridSort[]) => void;
+  /** Most sort levels Shift+click can build. */
+  maxSorts?: number;
+  /** A column was resized (mouse drag, or Mod+←/→ in the header). */
+  onColumnResize?: (columnId: string, width: number) => void;
+  /** Commit an in-place edit (F2 on an editable cell). Rejecting keeps the editor open. */
+  onCellEdit?: (index: number, columnId: string, value: string) => Promise<void>;
   selection: ReadonlySet<number>;
   onSelectionChange: (selection: Set<number>, activeIndex: number) => void;
   /** The focused (active) row changed — e.g. Mod+arrow moves focus without selecting. */
@@ -60,17 +70,28 @@ export interface GridProps<R> {
 const OVERSCAN = 8;
 /** -1 = the header row is active (keyboard sorting, APG grid). */
 const HEADER = -1;
+const MIN_WIDTH = 40;
+const MAX_WIDTH = 1000;
+const RESIZE_STEP = 16;
+
+interface Editing {
+  row: number;
+  col: number;
+  value: string;
+}
 
 /**
  * Virtualized data grid implementing the WAI-ARIA APG grid pattern (ADR-0004, UX.md §2).
  *
- * - One tab stop; the active row/header cell is exposed via `aria-activedescendant` and is always
- *   rendered (custom range extractor), so assistive tech never points at a missing element.
- * - Rows: arrows, PageUp/PageDown, Home/End, Shift range, Mod toggle, Space, Mod+A, Escape,
- *   Enter. ArrowUp from the first row enters the header: Left/Right pick a column, Enter/Space
- *   sorts, ArrowDown returns to the rows (so sorting works without a mouse, WCAG 2.1.1).
- * - The sticky header is accounted for in scrolling (scrollMargin/scrollPaddingStart), so the
- *   active row is never hidden under or below it (WCAG 2.4.11).
+ * - One tab stop; the active cell (or header cell) is exposed via `aria-activedescendant` and its
+ *   row is always rendered (custom range extractor), so assistive tech never points at a missing
+ *   element.
+ * - Rows: ↑/↓, PageUp/PageDown, Home/End, Shift range, Mod toggle, Space, Mod+A, Escape, Enter.
+ *   ←/→ move between cells; F2 edits the active cell when its column is editable (Enter saves,
+ *   Escape cancels, Tab saves and moves to the next editable cell).
+ * - Header (↑ from the first row): ←/→ pick a column, Enter/Space sort (Shift adds a sort level),
+ *   Mod+←/→ resize, ↓ returns to the rows — sorting and resizing work without a mouse (2.1.1).
+ * - The sticky header is accounted for in scrolling, so the active row is never hidden (2.4.11).
  */
 export function Grid<R>({
   label,
@@ -78,8 +99,11 @@ export function Grid<R>({
   columns,
   getRow,
   onRangeChange,
-  sort,
+  sort = [],
   onSortChange,
+  maxSorts = 3,
+  onColumnResize,
+  onCellEdit,
   selection,
   onSelectionChange,
   onActiveChange,
@@ -92,13 +116,19 @@ export function Grid<R>({
   const idPrefix = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const [activeCol, setActiveCol] = useState(0);
   const [headerCol, setHeaderCol] = useState(0);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  /** Set while the editor is saving or closing, so the input's blur doesn't save again (or save a
+   *  cancelled edit). */
+  const closing = useRef(false);
   const anchor = useRef(0);
   /** Focus changes are only reported once the user has interacted with the grid. */
   const touched = useRef(false);
   const headerHeight = rowHeight + 4;
   const totalWidth = useMemo(() => columns.reduce((sum, c) => sum + c.width, 0), [columns]);
   const activeRow = active === HEADER ? 0 : active;
+  const col = Math.min(activeCol, Math.max(0, columns.length - 1));
 
   const rangeExtractor = useCallback(
     (range: Range) => {
@@ -142,6 +172,7 @@ export function Grid<R>({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when resetKey changes
   useEffect(() => {
     setActive(0);
+    setEditing(null);
     anchor.current = 0;
     touched.current = false;
     scrollRef.current?.scrollTo({ top: 0 });
@@ -167,29 +198,105 @@ export function Grid<R>({
         onSelectionChange(new Set([next]), next);
       } else if (mode === 'extend') {
         const [a, b] = anchor.current < next ? [anchor.current, next] : [next, anchor.current];
-        const range = new Set<number>();
+        const span = new Set<number>();
         for (let i = a; i <= b; i++) {
-          range.add(i);
+          span.add(i);
         }
-        onSelectionChange(range, next);
+        onSelectionChange(span, next);
       }
     },
     [rowCount, virtualizer, onSelectionChange],
   );
 
+  /** Plain: sort by this column only (toggling direction). Additive: add/toggle a sort level. */
   const sortBy = useCallback(
-    (col: GridColumn<R> | undefined) => {
-      if (!col?.sortable || !onSortChange) {
+    (column: GridColumn<R> | undefined, additive: boolean) => {
+      if (!column?.sortable || !onSortChange) {
         return;
       }
-      const sorted = sort?.columnId === col.id;
-      onSortChange({ columnId: col.id, descending: sorted ? !sort.descending : false });
+      const at = sort.findIndex((s) => s.columnId === column.id);
+      if (!additive) {
+        const current = sort[0]?.columnId === column.id ? sort[0] : undefined;
+        onSortChange([{ columnId: column.id, descending: current ? !current.descending : false }]);
+      } else if (at >= 0) {
+        onSortChange(sort.map((s, i) => (i === at ? { ...s, descending: !s.descending } : s)));
+      } else {
+        onSortChange([...sort, { columnId: column.id, descending: false }].slice(0, maxSorts));
+      }
     },
-    [onSortChange, sort],
+    [maxSorts, onSortChange, sort],
   );
+
+  const resize = useCallback(
+    (index: number, delta: number) => {
+      const column = columns[index];
+      if (column && onColumnResize) {
+        onColumnResize(column.id, Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, column.width + delta)));
+      }
+    },
+    [columns, onColumnResize],
+  );
+
+  const startEdit = useCallback(
+    (rowIndex: number, colIndex: number) => {
+      const column = columns[colIndex];
+      const row = getRow(rowIndex);
+      if (!column?.edit || row === undefined || !onCellEdit) {
+        return false;
+      }
+      closing.current = false;
+      setEditing({ row: rowIndex, col: colIndex, value: column.edit(row) });
+      return true;
+    },
+    [columns, getRow, onCellEdit],
+  );
+
+  /** Saves the editor; `next` moves to the next/previous editable column after a successful save. */
+  const commitEdit = useCallback(
+    async (next?: 1 | -1) => {
+      if (!editing || !onCellEdit || closing.current) {
+        return;
+      }
+      closing.current = true;
+      const column = columns[editing.col];
+      const row = getRow(editing.row);
+      const changed = column?.edit && row !== undefined && column.edit(row) !== editing.value;
+      try {
+        if (changed && column) {
+          await onCellEdit(editing.row, column.id, editing.value);
+        }
+      } catch {
+        closing.current = false;
+        return; // keep the editor open; the caller announced the problem
+      }
+      setEditing(null);
+      if (next) {
+        for (let c = editing.col + next; c >= 0 && c < columns.length; c += next) {
+          if (columns[c]?.edit) {
+            setActiveCol(c);
+            startEdit(editing.row, c);
+            return;
+          }
+        }
+      }
+      scrollRef.current?.focus({ preventScroll: true });
+    },
+    [columns, editing, getRow, onCellEdit, startEdit],
+  );
+
+  const cancelEdit = useCallback(() => {
+    closing.current = true;
+    setEditing(null);
+    scrollRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const onHeaderKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      if (isModKey(e) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        resize(headerCol, e.key === 'ArrowLeft' ? -RESIZE_STEP : RESIZE_STEP);
+        e.preventDefault();
+        return;
+      }
       switch (e.key) {
         case 'ArrowLeft':
           setHeaderCol((c) => Math.max(0, c - 1));
@@ -204,22 +311,26 @@ export function Grid<R>({
           setHeaderCol(columns.length - 1);
           break;
         case 'ArrowDown':
+          setActiveCol(headerCol);
           moveTo(0, 'keep');
           break;
         case 'Enter':
         case ' ':
-          sortBy(columns[headerCol]);
+          sortBy(columns[headerCol], e.shiftKey);
           break;
         default:
           return;
       }
       e.preventDefault();
     },
-    [columns, headerCol, moveTo, sortBy],
+    [columns, headerCol, moveTo, resize, sortBy],
   );
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      if (editing) {
+        return; // the cell editor handles its own keys
+      }
       if (active === HEADER) {
         onHeaderKeyDown(e);
         return;
@@ -231,14 +342,24 @@ export function Grid<R>({
       const mode = e.shiftKey ? 'extend' : isModKey(e) ? 'keep' : 'replace';
       const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page };
       const step = steps[e.key];
+      const plain = !e.shiftKey && !e.altKey && !isModKey(e);
       if (e.key === 'ArrowUp' && active === 0 && !e.shiftKey && onSortChange) {
         e.preventDefault();
         touched.current = true;
+        setHeaderCol(col);
         setActive(HEADER);
         scrollRef.current?.scrollTo({ top: 0 });
       } else if (step !== undefined) {
         e.preventDefault();
         moveTo(active + step, mode);
+      } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && plain) {
+        e.preventDefault();
+        touched.current = true;
+        setActiveCol(Math.max(0, Math.min(columns.length - 1, col + (e.key === 'ArrowLeft' ? -1 : 1))));
+      } else if (e.key === 'F2' && plain && rowCount > 0) {
+        if (startEdit(active, col)) {
+          e.preventDefault();
+        }
       } else if (e.key === 'Home' || e.key === 'End') {
         e.preventDefault();
         moveTo(e.key === 'Home' ? 0 : rowCount - 1, mode);
@@ -265,6 +386,9 @@ export function Grid<R>({
     },
     [
       active,
+      col,
+      columns.length,
+      editing,
       headerHeight,
       moveTo,
       onActivate,
@@ -274,12 +398,14 @@ export function Grid<R>({
       rowCount,
       rowHeight,
       selection,
+      startEdit,
     ],
   );
 
   const onRowMouseDown = useCallback(
-    (index: number, e: MouseEvent) => {
+    (index: number, colIndex: number, e: MouseEvent) => {
       touched.current = true;
+      setActiveCol(colIndex);
       if (e.shiftKey) {
         moveTo(index, 'extend');
       } else if (isModKey(e)) {
@@ -300,9 +426,34 @@ export function Grid<R>({
     [moveTo, onSelectionChange, selection],
   );
 
+  /** Drag the header's right edge to resize (keyboard: Mod+←/→ in the header). */
+  const onResizeStart = useCallback(
+    (index: number, e: PointerEvent<HTMLDivElement>) => {
+      const column = columns[index];
+      if (!column || !onColumnResize) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startWidth = column.width;
+      const move = (ev: globalThis.PointerEvent) =>
+        onColumnResize(column.id, Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, startWidth + ev.clientX - startX)));
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    },
+    [columns, onColumnResize],
+  );
+
   const rowId = (index: number) => `${idPrefix}-row-${index}`;
-  const headerId = (col: number) => `${idPrefix}-col-${col}`;
-  const activeDescendant = active === HEADER ? headerId(headerCol) : rowCount > 0 ? rowId(active) : undefined;
+  const cellId = (index: number, c: number) => `${idPrefix}-cell-${index}-${c}`;
+  const headerId = (c: number) => `${idPrefix}-col-${c}`;
+  const activeDescendant =
+    active === HEADER ? headerId(headerCol) : rowCount > 0 ? cellId(active, col) : undefined;
 
   return (
     <div
@@ -312,7 +463,7 @@ export function Grid<R>({
       aria-rowcount={rowCount + 1}
       aria-colcount={columns.length}
       aria-multiselectable="true"
-      aria-activedescendant={activeDescendant}
+      aria-activedescendant={editing ? undefined : activeDescendant}
       tabIndex={0}
       onKeyDown={onKeyDown}
       className="cf-grid group/grid relative h-full overflow-auto bg-surface outline-none focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
@@ -324,37 +475,52 @@ export function Grid<R>({
           className="flex border-border border-b"
           style={{ height: headerHeight }}
         >
-          {columns.map((col, i) => {
-            const sorted = sort?.columnId === col.id;
-            const ariaSort = sorted ? (sort.descending ? 'descending' : 'ascending') : 'none';
+          {columns.map((column, i) => {
+            const level = sort.findIndex((s) => s.columnId === column.id);
+            const s = level >= 0 ? sort[level] : undefined;
+            // APG: aria-sort on the primary sort column only.
+            const ariaSort = level === 0 && s ? (s.descending ? 'descending' : 'ascending') : 'none';
             const isActive = active === HEADER && headerCol === i;
             return (
               <div
-                key={col.id}
+                key={column.id}
                 id={headerId(i)}
                 role="columnheader"
-                aria-sort={col.sortable ? ariaSort : undefined}
+                aria-colindex={i + 1}
+                aria-sort={column.sortable ? ariaSort : undefined}
                 data-active={isActive || undefined}
-                className="flex shrink-0 items-center data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2"
-                style={{ width: col.width }}
+                className="relative flex shrink-0 items-center data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2"
+                style={{ width: column.width }}
               >
-                {col.sortable && onSortChange ? (
+                {column.sortable && onSortChange ? (
                   <button
                     type="button"
                     tabIndex={-1}
-                    onClick={() => sortBy(col)}
-                    className={`flex h-full w-full items-center gap-1 px-2 font-semibold text-fg-muted hover:text-fg ${col.align === 'end' ? 'justify-end' : ''}`}
+                    onClick={(e) => sortBy(column, e.shiftKey)}
+                    className={`flex h-full w-full min-w-0 items-center gap-1 px-2 font-semibold text-fg-muted hover:text-fg ${column.align === 'end' ? 'justify-end' : ''}`}
                   >
-                    {col.header}
-                    {sorted &&
-                      (sort.descending ? (
-                        <ArrowDown aria-hidden="true" size={12} />
+                    <span className="truncate">{column.header}</span>
+                    {s &&
+                      (s.descending ? (
+                        <ArrowDown aria-hidden="true" size={12} className="shrink-0" />
                       ) : (
-                        <ArrowUp aria-hidden="true" size={12} />
+                        <ArrowUp aria-hidden="true" size={12} className="shrink-0" />
                       ))}
+                    {s && sort.length > 1 && (
+                      <span aria-hidden="true" className="shrink-0 text-xs">
+                        {level + 1}
+                      </span>
+                    )}
                   </button>
                 ) : (
-                  <span className="px-2 font-semibold text-fg-muted">{col.header}</span>
+                  <span className="truncate px-2 font-semibold text-fg-muted">{column.header}</span>
+                )}
+                {onColumnResize && (
+                  <div
+                    aria-hidden="true"
+                    onPointerDown={(e) => onResizeStart(i, e)}
+                    className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-border-strong"
+                  />
                 )}
               </div>
             );
@@ -379,13 +545,19 @@ export function Grid<R>({
             <GridRow
               key={item.key}
               id={rowId(item.index)}
+              cellId={cellId}
               index={item.index}
               top={item.start - headerHeight}
               height={rowHeight}
               row={getRow(item.index)}
               columns={columns}
               active={item.index === active}
+              activeCol={item.index === active ? col : -1}
               selected={selection.has(item.index)}
+              editing={editing && editing.row === item.index ? editing : null}
+              onEditChange={(value) => setEditing((ed) => (ed ? { ...ed, value } : ed))}
+              onEditCommit={commitEdit}
+              onEditCancel={cancelEdit}
               loadingLabel={loadingLabel}
               onMouseDown={onRowMouseDown}
               onDoubleClick={onActivate}
@@ -399,27 +571,39 @@ export function Grid<R>({
 
 interface GridRowProps<R> {
   id: string;
+  cellId: (index: number, col: number) => string;
   index: number;
   top: number;
   height: number;
   row: R | undefined;
   columns: readonly GridColumn<R>[];
   active: boolean;
+  activeCol: number;
   selected: boolean;
+  editing: Editing | null;
+  onEditChange: (value: string) => void;
+  onEditCommit: (next?: 1 | -1) => void;
+  onEditCancel: () => void;
   loadingLabel: string;
-  onMouseDown: (index: number, e: MouseEvent) => void;
+  onMouseDown: (index: number, col: number, e: MouseEvent) => void;
   onDoubleClick: ((index: number) => void) | undefined;
 }
 
 function GridRowInner<R>({
   id,
+  cellId,
   index,
   top,
   height,
   row,
   columns,
   active,
+  activeCol,
   selected,
+  editing,
+  onEditChange,
+  onEditCommit,
+  onEditCancel,
   loadingLabel,
   onMouseDown,
   onDoubleClick,
@@ -431,24 +615,53 @@ function GridRowInner<R>({
       aria-rowindex={index + 2}
       aria-selected={selected}
       data-active={active || undefined}
-      onMouseDown={(e) => onMouseDown(index, e)}
       onDoubleClick={() => onDoubleClick?.(index)}
-      className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2 aria-selected:bg-selection aria-selected:text-selection-fg"
+      className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[active]:outline-1 data-[active]:outline-focus data-[active]:-outline-offset-1 aria-selected:bg-selection aria-selected:text-selection-fg"
       style={{ transform: `translateY(${top}px)`, height }}
     >
       {row === undefined ? (
-        <div role="gridcell" className="px-2 opacity-70" style={{ width: '100%' }}>
+        <div role="gridcell" id={cellId(index, 0)} className="px-2 opacity-70" style={{ width: '100%' }}>
           {loadingLabel}
         </div>
       ) : (
-        columns.map((col) => (
+        columns.map((column, c) => (
           <div
-            key={col.id}
+            key={column.id}
+            id={cellId(index, c)}
             role="gridcell"
-            className={`shrink-0 truncate px-2 leading-6 ${col.align === 'end' ? 'text-right' : ''}`}
-            style={{ width: col.width }}
+            aria-colindex={c + 1}
+            data-active={c === activeCol || undefined}
+            onMouseDown={(e) => onMouseDown(index, c, e)}
+            className={`shrink-0 truncate px-2 leading-6 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2 ${column.align === 'end' ? 'text-right' : ''}`}
+            style={{ width: column.width }}
           >
-            {col.cell(row)}
+            {editing?.col === c ? (
+              <input
+                // biome-ignore lint/a11y/noAutofocus: the user asked to edit this cell (F2)
+                autoFocus
+                aria-label={column.header}
+                value={editing.value}
+                onChange={(e) => onEditChange(e.target.value)}
+                onBlur={() => onEditCommit()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    onEditCommit();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    onEditCancel();
+                  } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    onEditCommit(e.shiftKey ? -1 : 1);
+                  }
+                }}
+                className="h-full w-full bg-bg px-1 text-fg outline-2 outline-focus"
+              />
+            ) : (
+              column.cell(row)
+            )}
           </div>
         ))
       )}

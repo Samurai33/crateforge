@@ -15,6 +15,7 @@ mod migrate;
 mod pool;
 pub mod query;
 pub mod tags;
+pub mod views;
 
 use std::{
     path::Path,

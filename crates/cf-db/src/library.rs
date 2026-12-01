@@ -11,6 +11,8 @@ use crate::{Db, Result, query::Filter};
 
 /// Largest window the UI may request at once.
 pub const MAX_PAGE: u32 = 500;
+/// Sort levels honored (primary + two tie-breakers).
+pub const MAX_SORTS: usize = 3;
 
 /// Columns the grid can sort by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -29,6 +31,19 @@ pub enum TrackColumn {
     Rating,
     Format,
     DateAdded,
+    Remixer,
+    AlbumArtist,
+    Composer,
+    Grouping,
+    Comment,
+    TrackNo,
+    Energy,
+    SampleRate,
+    Size,
+    Path,
+    DateModified,
+    PlayCount,
+    LastPlayed,
 }
 
 impl TrackColumn {
@@ -48,11 +63,24 @@ impl TrackColumn {
             Self::Rating => "rating",
             Self::Format => "format",
             Self::DateAdded => "date_added",
+            Self::Remixer => "remixer COLLATE NOCASE",
+            Self::AlbumArtist => "album_artist COLLATE NOCASE",
+            Self::Composer => "composer COLLATE NOCASE",
+            Self::Grouping => "grouping COLLATE NOCASE",
+            Self::Comment => "comment COLLATE NOCASE",
+            Self::TrackNo => "track_no",
+            Self::Energy => "energy",
+            Self::SampleRate => "sample_rate",
+            Self::Size => "file_size",
+            Self::Path => "path COLLATE NOCASE",
+            Self::DateModified => "date_modified",
+            Self::PlayCount => "play_count",
+            Self::LastPlayed => "last_played",
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SortSpec {
     pub column: TrackColumn,
@@ -64,7 +92,9 @@ pub struct SortSpec {
 pub struct TrackQuery {
     pub offset: u32,
     pub limit: u32,
-    pub sort: Option<SortSpec>,
+    /// Primary sort first; at most [`MAX_SORTS`] (extra entries are ignored).
+    #[serde(default)]
+    pub sort: Vec<SortSpec>,
     /// Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment.
     pub search: Option<String>,
 }
@@ -93,6 +123,20 @@ pub struct TrackRow {
     pub color: Option<cf_core::color::TrackColor>,
     /// Custom tags (TAG-03), sorted by name.
     pub tags: Vec<crate::tags::TagChip>,
+    pub remixer: Option<String>,
+    pub album_artist: Option<String>,
+    pub composer: Option<String>,
+    pub grouping: Option<String>,
+    pub comment: Option<String>,
+    pub track_no: Option<u32>,
+    pub energy: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub file_size: Option<f64>,
+    /// Stored location (NFC, `/` separators).
+    pub path: String,
+    pub date_modified: f64,
+    pub play_count: u32,
+    pub last_played: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -266,17 +310,20 @@ fn color(rgb: Option<i64>) -> Option<cf_core::color::TrackColor> {
 }
 
 /// `ORDER BY` for the grid's sort (closed column set), ties broken by id.
-pub(crate) fn order_by(sort: Option<SortSpec>) -> String {
-    sort.map_or_else(
-        || "t.id".to_owned(),
-        |s| {
+pub(crate) fn order_by(sort: &[SortSpec]) -> String {
+    let mut parts: Vec<String> = sort
+        .iter()
+        .take(MAX_SORTS)
+        .map(|s| {
             format!(
-                "{} {}, t.id",
+                "{} {}",
                 s.column.sql(),
                 if s.descending { "DESC" } else { "ASC" }
             )
-        },
-    )
+        })
+        .collect();
+    parts.push("t.id".to_owned());
+    parts.join(", ")
 }
 
 fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
@@ -288,11 +335,13 @@ fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
 }
 
 fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackRow>> {
-    let order = order_by(q.sort);
+    let order = order_by(&q.sort);
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
-                nullif(t.art_sha, ''), t.color, {chips}
+                nullif(t.art_sha, ''), t.color, {chips}, t.remixer, t.album_artist, t.composer,
+                t.grouping, t.comment, t.track_no, t.energy, t.sample_rate, t.file_size, t.path,
+                t.date_modified, t.play_count, t.last_played
          FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
         filter.where_clause(),
         chips = crate::tags::CHIPS_SQL
@@ -327,6 +376,19 @@ fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackR
             art: r.get(15)?,
             color: color(r.get(16)?),
             tags: crate::tags::parse_chips(r.get(17)?),
+            remixer: r.get(18)?,
+            album_artist: r.get(19)?,
+            composer: r.get(20)?,
+            grouping: r.get(21)?,
+            comment: r.get(22)?,
+            track_no: opt_u32(23)?,
+            energy: opt_u32(24)?,
+            sample_rate: opt_u32(25)?,
+            file_size: r.get::<_, Option<i64>>(26)?.map(as_f64),
+            path: r.get(27)?,
+            date_modified: as_f64(r.get(28)?),
+            play_count: opt_u32(29)?.unwrap_or(0),
+            last_played: r.get::<_, Option<i64>>(30)?.map(as_f64),
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

@@ -1,22 +1,24 @@
 import { create } from 'zustand';
-import type { SortSpec } from '../bindings';
+import type { ColumnLayout, SavedView, SortSpec } from '../bindings';
 
 export type ThemePref = 'system' | 'dark' | 'light';
 export type View = 'library' | 'incoming' | 'quickFixes' | 'duplicates' | 'sync';
 /** Inspector tabs (LIB-06). */
 export type InspectorTab = 'tags' | 'file' | 'cues' | 'playlists' | 'history' | 'sync';
 /** App-level dialogs that more than one place can open. */
-export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | 'manageTags' | null;
+export type AppDialog = 'relocate' | 'remap' | 'bulkEdit' | 'findReplace' | 'manageTags' | 'saveView' | null;
 
 interface UiState {
   view: View;
   search: string;
-  sort: SortSpec | null;
+  /** Primary sort first (LIB-02 multi-sort, up to three levels). */
+  sort: SortSpec[];
+  /** Grid column order / visibility / widths (LIB-02); empty = defaults. */
+  columns: ColumnLayout;
   inspectorOpen: boolean;
   paletteOpen: boolean;
   theme: ThemePref;
-  /** Message for the global polite live region (undo/redo results, errors). */
-  /** Message + nonce for the live region, so repeating the same message is re-announced. */
+  /** Message + nonce for the global polite live region, so repeating a message re-announces it. */
   status: { text: string; nonce: number };
   dialog: AppDialog;
   /** Matches from the last Relocate scan waiting for review (0 = none). */
@@ -27,7 +29,10 @@ interface UiState {
   inspectorTab: InspectorTab;
   setView: (view: View) => void;
   setSearch: (search: string) => void;
-  setSort: (sort: SortSpec | null) => void;
+  setSort: (sort: SortSpec[]) => void;
+  setColumns: (columns: ColumnLayout) => void;
+  /** Saved view (LIB-03): its search, sort and columns at once. */
+  applyView: (view: SavedView) => void;
   toggleInspector: () => void;
   setPaletteOpen: (open: boolean) => void;
   setTheme: (theme: ThemePref) => void;
@@ -39,6 +44,8 @@ interface UiState {
 }
 
 const THEME_KEY = 'cf.theme';
+const COLUMNS_KEY = 'cf.columns.library';
+const EMPTY_LAYOUT: ColumnLayout = { order: [], hidden: [], widths: [] };
 
 function storedTheme(): ThemePref {
   try {
@@ -46,6 +53,35 @@ function storedTheme(): ThemePref {
     return v === 'dark' || v === 'light' ? v : 'system';
   } catch {
     return 'system';
+  }
+}
+
+/** Last column layout (a UI preference, like the theme); malformed data falls back to defaults. */
+function storedColumns(): ColumnLayout {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? 'null') as Partial<ColumnLayout> | null;
+    const strings = (a: unknown) =>
+      Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : [];
+    return {
+      order: strings(v?.order),
+      hidden: strings(v?.hidden),
+      widths: Array.isArray(v?.widths)
+        ? v.widths.filter(
+            (w): w is [string, number] =>
+              Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'number',
+          )
+        : [],
+    };
+  } catch {
+    return EMPTY_LAYOUT;
+  }
+}
+
+function saveColumns(columns: ColumnLayout): void {
+  try {
+    localStorage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+  } catch {
+    // storage unavailable: layout lasts for this session only
   }
 }
 
@@ -61,7 +97,8 @@ export function applyTheme(theme: ThemePref): void {
 export const useUi = create<UiState>()((set) => ({
   view: 'library',
   search: '',
-  sort: null,
+  sort: [],
+  columns: storedColumns(),
   inspectorOpen: true,
   paletteOpen: false,
   theme: storedTheme(),
@@ -73,7 +110,15 @@ export const useUi = create<UiState>()((set) => ({
   inspectorTab: 'tags',
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
-  setSort: (sort) => set({ sort }),
+  setSort: (sort) => set({ sort: sort.slice(0, 3) }),
+  setColumns: (columns) => {
+    saveColumns(columns);
+    set({ columns });
+  },
+  applyView: (view) => {
+    saveColumns(view.columns);
+    set({ view: 'library', search: view.search, sort: view.sort.slice(0, 3), columns: view.columns });
+  },
   toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setTheme: (theme) => {

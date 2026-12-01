@@ -361,7 +361,7 @@ impl Db {
             .as_deref()
             .map(crate::query::parse)
             .unwrap_or_default();
-        let order = crate::library::order_by(q.sort);
+        let order = crate::library::order_by(&q.sort);
         let sql = format!(
             "SELECT t.id FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
             filter.where_clause()

@@ -55,7 +55,17 @@
     "format": "Formato",
     "added": "Adicionada",
     "color": "Cor",
-    "tags": "Tags"
+    "tags": "Tags",
+    "choose": "Colunas",
+    "moveUp": "Mover {{column}} para cima",
+    "moveDown": "Mover {{column}} para baixo",
+    "resizeHint": "Redimensione arrastando a borda do cabeçalho da coluna, ou com Ctrl/⌘+← → na linha de cabeçalho.",
+    "reset": "Restaurar colunas",
+    "folder": "Pasta",
+    "extension": "Extensão",
+    "modified": "Modificada",
+    "plays": "Execuções",
+    "lastPlayed": "Última execução"
   },
   "rating": {
     "stars_one": "{{count}} estrela",
@@ -77,7 +87,9 @@
   },
   "grid": {
     "sortedAsc": "Ordenado por {{column}}, crescente. {{count}} faixas",
-    "sortedDesc": "Ordenado por {{column}}, decrescente. {{count}} faixas"
+    "sortedDesc": "Ordenado por {{column}}, decrescente. {{count}} faixas",
+    "thenBy_one": ", depois por mais {{count}} coluna",
+    "thenBy_other": ", depois por mais {{count}} colunas"
   },
   "inspector": {
     "title": "Detalhes da faixa",
@@ -183,7 +195,8 @@
       "unrate": "Remover nota",
       "color": "Cor: {{color}}",
       "uncolor": "Remover cor",
-      "manageTags": "Gerenciar tags…"
+      "manageTags": "Gerenciar tags…",
+      "saveView": "Salvar a visão atual…"
     }
   },
   "history": {
@@ -368,5 +381,17 @@
     "fade_in": "Fade in",
     "fade_out": "Fade out",
     "load": "Ponto de carga"
+  },
+  "views": {
+    "title": "Visões salvas",
+    "save": "Salvar visão",
+    "saveTitle": "Salvar visão",
+    "saveIntro": "Salva a busca, a ordenação e as colunas atuais. As visões salvas aparecem na barra lateral.",
+    "name": "Nome",
+    "saved": "Visão {{name}} salva.",
+    "applied": "Visão {{name}} aplicada.",
+    "deleted": "Visão {{name}} removida.",
+    "delete": "Remover a visão {{name}}",
+    "badName": "Os nomes precisam ter de 1 a 64 caracteres."
   }
 }

@@ -19,6 +19,15 @@ export function SearchBox({ inputRef }: { inputRef: React.RefObject<HTMLInputEle
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef('');
+  const storeSearch = useUi((s) => s.search);
+
+  // A saved view (or anything else) set the search: show it in the box.
+  useEffect(() => {
+    if (storeSearch !== latest.current) {
+      latest.current = storeSearch;
+      setText(storeSearch);
+    }
+  }, [storeSearch]);
 
   useEffect(() => {
     clearTimeout(timer.current);

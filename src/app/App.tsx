@@ -15,6 +15,7 @@ import { useQuickTags } from '../features/edit/quickTags';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
+import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
@@ -188,6 +189,7 @@ export function App() {
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
       { id: 'manage-tags', label: t('palette.actions.manageTags'), run: () => setDialog('manageTags') },
+      { id: 'save-view', label: t('palette.actions.saveView'), run: () => setDialog('saveView') },
       ...[0, 1, 2, 3, 4, 5].map((n) => ({
         id: `rate-${n}`,
         label: n === 0 ? t('palette.actions.unrate') : t('palette.actions.rate', { count: n }),
@@ -234,14 +236,19 @@ export function App() {
       ...SORTABLE.map((column) => ({
         id: `sort-${column}`,
         label: t('palette.actions.sortBy', { column: t(`columns.${COLUMN_LABEL[column]}`) }),
-        run: () => setSort({ column, descending: false }),
+        run: () => setSort([{ column, descending: false }]),
       })),
-      ...(sort
+      ...(sort[0]
         ? [
             {
               id: 'sort-reverse',
               label: t('palette.actions.reverseSort'),
-              run: () => setSort({ ...sort, descending: !sort.descending }),
+              run: () => {
+                const [first, ...rest] = sort;
+                if (first) {
+                  setSort([{ ...first, descending: !first.descending }, ...rest]);
+                }
+              },
             },
           ]
         : []),
@@ -302,6 +309,7 @@ export function App() {
       <BulkEditDialog />
       <FindReplaceDialog />
       <ManageTagsDialog onEdited={onEdited} />
+      <SaveViewDialog />
       <RemapDialog />
       <p aria-live="polite" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}

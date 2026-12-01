@@ -55,7 +55,17 @@
     "format": "Format",
     "added": "Added",
     "color": "Color",
-    "tags": "Tags"
+    "tags": "Tags",
+    "choose": "Columns",
+    "moveUp": "Move {{column}} up",
+    "moveDown": "Move {{column}} down",
+    "resizeHint": "Resize a column by dragging the edge of its header, or with Ctrl/⌘+← → in the header row.",
+    "reset": "Reset columns",
+    "folder": "Folder",
+    "extension": "Extension",
+    "modified": "Modified",
+    "plays": "Plays",
+    "lastPlayed": "Last played"
   },
   "rating": {
     "stars_one": "{{count}} star",
@@ -77,7 +87,9 @@
   },
   "grid": {
     "sortedAsc": "Sorted by {{column}}, ascending. {{count}} tracks",
-    "sortedDesc": "Sorted by {{column}}, descending. {{count}} tracks"
+    "sortedDesc": "Sorted by {{column}}, descending. {{count}} tracks",
+    "thenBy_one": ", then by {{count}} more column",
+    "thenBy_other": ", then by {{count}} more columns"
   },
   "inspector": {
     "title": "Track details",
@@ -183,7 +195,8 @@
       "unrate": "Remove rating",
       "color": "Color: {{color}}",
       "uncolor": "Remove color",
-      "manageTags": "Manage tags…"
+      "manageTags": "Manage tags…",
+      "saveView": "Save the current view…"
     }
   },
   "history": {
@@ -368,5 +381,17 @@
     "fade_in": "Fade in",
     "fade_out": "Fade out",
     "load": "Load point"
+  },
+  "views": {
+    "title": "Saved views",
+    "save": "Save view",
+    "saveTitle": "Save view",
+    "saveIntro": "Saves the current search, sort and columns. Saved views appear in the sidebar.",
+    "name": "Name",
+    "saved": "View {{name}} saved.",
+    "applied": "View {{name}} applied.",
+    "deleted": "View {{name}} removed.",
+    "delete": "Remove view {{name}}",
+    "badName": "Names need 1 to 64 characters."
   }
 }
