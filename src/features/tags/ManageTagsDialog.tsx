@@ -1,7 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Button, Dialog, Heading, Input, Label, Modal, ModalOverlay, TextField } from 'react-aria-components';
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  FieldError,
+  Heading,
+  Input,
+  Label,
+  Modal,
+  ModalOverlay,
+  TextField,
+} from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands, type TagCategory_Serialize as TagCategory } from '../../bindings';
@@ -12,40 +23,55 @@ import { ColorPicker } from '../edit/quickTags';
 const btn =
   'flex min-h-8 items-center gap-1.5 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
 const input =
-  'min-h-8 w-full min-w-0 rounded-md border border-border-strong bg-bg px-2 outline-none focus:outline-2 focus:outline-focus';
+  'min-h-8 w-full min-w-0 rounded-md border border-border-strong bg-bg px-2 outline-none focus:outline-2 focus:outline-focus data-[invalid]:border-danger';
+const fieldError = 'text-danger text-xs';
 
-/** Create, rename, color and delete tag categories and tags (TAG-03). Deleting asks twice. */
+/**
+ * Runs a change and resolves to the error message to show (translated), or `null` on success.
+ * `inline`: the caller shows the error next to its field, so the dialog-level message stays quiet.
+ */
+type Change = (p: Promise<unknown>, opts?: { done?: string; inline?: boolean }) => Promise<string | null>;
+
+/** Create, rename, color and delete tag categories and tags (TAG-03). */
 export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
   const { t } = useTranslation();
   const open = useUi((s) => s.dialog === 'manageTags');
   const setDialog = useUi((s) => s.setDialog);
-  const setStatus = useUi((s) => s.setStatus);
   const queryClient = useQueryClient();
   const tags = useQuery({ queryKey: ['tags'], queryFn: () => commands.tagsList(), enabled: open });
   const [newCategory, setNewCategory] = useState('');
+  const [newCategoryError, setNewCategoryError] = useState<string | null>(null);
+  // Messages live inside the dialog: while a modal is open everything outside it (including the
+  // app's live region) is hidden from assistive tech.
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
 
-  /** Runs a change, then refreshes tags, the grid and the inspector; errors go to the live region. */
-  const change = (p: Promise<unknown>, done?: string) =>
+  useEffect(() => {
+    if (!open) {
+      setMessage(null);
+      setNewCategoryError(null);
+    }
+  }, [open]);
+
+  const change: Change = (p, opts = {}) =>
     p.then(
       () => {
         void queryClient.invalidateQueries({ queryKey: ['tags'] });
         void queryClient.invalidateQueries({ queryKey: ['track'] });
         onEdited();
-        if (done) {
-          setStatus(done);
-        }
+        setMessage(opts.done ? { error: false, text: opts.done } : null);
+        return null;
       },
-      (e) => {
+      (e: unknown) => {
         const code = toApiError(e).code;
-        setStatus(
-          t(
-            code === 'conflict'
-              ? 'tags.duplicate'
-              : code === 'invalid_input'
-                ? 'tags.badName'
-                : `errors.${code}`,
-          ),
+        const text = t(
+          code === 'conflict'
+            ? 'tags.duplicate'
+            : code === 'invalid_input'
+              ? 'tags.badName'
+              : `errors.${code}`,
         );
+        setMessage(opts.inline ? null : { error: true, text });
+        return text;
       },
     );
 
@@ -66,32 +92,52 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
             <CategoryEditor key={c.id} category={c} change={change} />
           ))}
           <form
-            className="flex items-end gap-2"
+            className="flex items-start gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (newCategory.trim() !== '') {
-                void change(commands.tagCategoryCreate(newCategory, null), t('tags.categoryAdded')).then(() =>
-                  setNewCategory(''),
-                );
+                void change(commands.tagCategoryCreate(newCategory, null), {
+                  done: t('tags.categoryAdded'),
+                  inline: true,
+                }).then((error) => {
+                  setNewCategoryError(error);
+                  if (error === null) {
+                    setNewCategory('');
+                  }
+                });
               }
             }}
           >
             <TextField
               value={newCategory}
-              onChange={setNewCategory}
+              onChange={(v) => {
+                setNewCategory(v);
+                setNewCategoryError(null);
+              }}
+              isInvalid={newCategoryError !== null}
               className="flex min-w-0 flex-1 flex-col gap-1"
             >
               <Label className="font-semibold">{t('tags.newCategory')}</Label>
               <Input placeholder={t('tags.newCategoryHint')} className={input} />
+              <FieldError className={fieldError}>{newCategoryError}</FieldError>
             </TextField>
-            <Button type="submit" className={btn}>
+            <Button type="submit" className={`${btn} mt-6`}>
               <Plus aria-hidden="true" size={14} />
               {t('tags.addCategory')}
             </Button>
           </form>
+          {/* Always rendered, so screen readers pick up changes to it. */}
+          <div role="status" className="min-h-5">
+            {message && !message.error && <p>{message.text}</p>}
+          </div>
+          {message?.error && (
+            <p role="alert" className="text-danger">
+              {message.text}
+            </p>
+          )}
           <div className="flex justify-end">
             <Button slot="close" className={btn}>
-              {t('remap.close')}
+              {t('common.close')}
             </Button>
           </div>
         </Dialog>
@@ -100,41 +146,63 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
   );
 }
 
-function CategoryEditor({
-  category,
-  change,
+/** A text field that saves on Enter / blur and shows a refused save inline. */
+function NameField({
+  value,
+  label,
+  visibleLabel,
+  save,
 }: {
-  category: TagCategory;
-  change: (p: Promise<unknown>, done?: string) => Promise<void>;
+  value: string;
+  label: string;
+  visibleLabel: boolean;
+  save: (name: string) => Promise<string | null>;
 }) {
+  const [name, setName] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setName(value), [value]);
+  const commit = () => {
+    if (name !== value) {
+      void save(name).then(setError);
+    }
+  };
+  return (
+    <TextField
+      value={name}
+      onChange={(v) => {
+        setName(v);
+        setError(null);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      isInvalid={error !== null}
+      {...(visibleLabel ? {} : { 'aria-label': label })}
+      className="flex min-w-0 flex-1 flex-col gap-1"
+    >
+      {visibleLabel && <Label className="text-fg-muted text-xs">{label}</Label>}
+      <Input className={input} />
+      <FieldError className={fieldError}>{error}</FieldError>
+    </TextField>
+  );
+}
+
+function CategoryEditor({ category, change }: { category: TagCategory; change: Change }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
-  const [name, setName] = useState(category.name);
   const [newTag, setNewTag] = useState('');
-  useEffect(() => setName(category.name), [category.name]);
+  const [newTagError, setNewTagError] = useState<string | null>(null);
   const id = category.id ?? 0;
-  const tracks = category.tags.reduce((n, g) => n + g.count, 0);
 
   return (
     <section aria-label={category.name} className="flex flex-col gap-2 rounded-md border border-border p-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <TextField
-          value={name}
-          onChange={setName}
-          onBlur={() =>
-            name !== category.name && void change(commands.tagCategoryUpdate(id, name, category.color))
-          }
-          onKeyDown={(e) =>
-            e.key === 'Enter' &&
-            name !== category.name &&
-            void change(commands.tagCategoryUpdate(id, name, category.color))
-          }
-          className="flex min-w-0 flex-1 flex-col gap-1"
-        >
-          <Label className="text-fg-muted text-xs">{t('tags.categoryName')}</Label>
-          <Input className={input} />
-        </TextField>
-        <div className="w-40">
+      <div className="flex flex-wrap items-start gap-2">
+        <NameField
+          value={category.name}
+          label={t('tags.categoryName')}
+          visibleLabel
+          save={(name) => change(commands.tagCategoryUpdate(id, name, category.color), { inline: true })}
+        />
+        <div className="mt-5 w-40">
           <ColorPicker
             value={category.color}
             onChange={(c) => void change(commands.tagCategoryUpdate(id, category.name, c))}
@@ -142,9 +210,13 @@ function CategoryEditor({
         </div>
         <ConfirmDelete
           label={t('tags.deleteCategory', { name: category.name })}
-          confirm={t('tags.confirmDeleteCategory', { formatted: formatCount(tracks, locale) })}
+          title={t('tags.confirmDeleteCategoryTitle', { name: category.name })}
+          body={t('tags.confirmDeleteCategoryBody', {
+            count: category.tags.length,
+            formatted: formatCount(category.tags.length, locale),
+          })}
           onConfirm={() =>
-            void change(commands.tagCategoryDelete(id), t('tags.deleted', { name: category.name }))
+            void change(commands.tagCategoryDelete(id), { done: t('tags.deleted', { name: category.name }) })
           }
         />
       </div>
@@ -154,21 +226,36 @@ function CategoryEditor({
         ))}
       </ul>
       <form
-        className="flex items-end gap-2"
+        className="flex items-start gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (newTag.trim() !== '') {
-            void change(commands.tagCreate(id, newTag), t('tags.tagAdded', { name: newTag.trim() })).then(
-              () => setNewTag(''),
-            );
+            void change(commands.tagCreate(id, newTag), {
+              done: t('tags.tagAdded', { name: newTag.trim() }),
+              inline: true,
+            }).then((error) => {
+              setNewTagError(error);
+              if (error === null) {
+                setNewTag('');
+              }
+            });
           }
         }}
       >
-        <TextField value={newTag} onChange={setNewTag} className="flex min-w-0 flex-1 flex-col gap-1">
+        <TextField
+          value={newTag}
+          onChange={(v) => {
+            setNewTag(v);
+            setNewTagError(null);
+          }}
+          isInvalid={newTagError !== null}
+          className="flex min-w-0 flex-1 flex-col gap-1"
+        >
           <Label className="text-fg-muted text-xs">{t('tags.newTagIn', { category: category.name })}</Label>
           <Input className={input} />
+          <FieldError className={fieldError}>{newTagError}</FieldError>
         </TextField>
-        <Button type="submit" className={btn}>
+        <Button type="submit" className={`${btn} mt-5`}>
           <Plus aria-hidden="true" size={14} />
           {t('tags.addTag')}
         </Button>
@@ -177,74 +264,85 @@ function CategoryEditor({
   );
 }
 
-function TagRow({
-  tag,
-  change,
-}: {
-  tag: TagCategory['tags'][number];
-  change: (p: Promise<unknown>, done?: string) => Promise<void>;
-}) {
+function TagRow({ tag, change }: { tag: TagCategory['tags'][number]; change: Change }) {
   const { t, i18n } = useTranslation();
-  const [name, setName] = useState(tag.name);
-  useEffect(() => setName(tag.name), [tag.name]);
+  const locale = i18n.resolvedLanguage ?? 'en';
   const id = tag.id ?? 0;
-  const save = () => name !== tag.name && void change(commands.tagRename(id, name));
+  const tracks = { count: tag.count, formatted: formatCount(tag.count, locale) };
   return (
-    <li className="flex items-center gap-2">
-      <TextField
-        aria-label={t('tags.tagName')}
-        value={name}
-        onChange={setName}
-        onBlur={save}
-        onKeyDown={(e) => e.key === 'Enter' && save()}
-        className="min-w-0 flex-1"
-      >
-        <Input className={input} />
-      </TextField>
-      <span className="shrink-0 text-fg-muted text-xs tabular-nums">
-        {t('tags.count', {
-          count: tag.count,
-          formatted: formatCount(tag.count, i18n.resolvedLanguage ?? 'en'),
-        })}
-      </span>
+    <li className="flex items-start gap-2">
+      <NameField
+        value={tag.name}
+        label={t('tags.tagName')}
+        visibleLabel={false}
+        save={(name) => change(commands.tagRename(id, name), { inline: true })}
+      />
+      <span className="mt-2 shrink-0 text-fg-muted text-xs tabular-nums">{t('tags.count', tracks)}</span>
       <ConfirmDelete
         label={t('tags.deleteTag', { name: tag.name })}
-        confirm={t('tags.confirmDeleteTag', {
-          formatted: formatCount(tag.count, i18n.resolvedLanguage ?? 'en'),
-        })}
-        onConfirm={() => void change(commands.tagDelete(id), t('tags.deleted', { name: tag.name }))}
+        title={t('tags.confirmDeleteTagTitle', { name: tag.name })}
+        body={t('tags.confirmDeleteTagBody', tracks)}
+        onConfirm={() => void change(commands.tagDelete(id), { done: t('tags.deleted', { name: tag.name }) })}
       />
     </li>
   );
 }
 
-/** Delete in two presses: the first turns the button into an explicit confirmation. */
+/**
+ * Deleting a tag can't be undone, so it asks in an alert dialog that names what goes, starts on
+ * Cancel and labels the destructive button with the item (UX.md §1) — never a repeat press in place.
+ */
 function ConfirmDelete({
   label,
-  confirm,
+  title,
+  body,
   onConfirm,
 }: {
   label: string;
-  confirm: string;
+  title: string;
+  body: string;
   onConfirm: () => void;
 }) {
-  const [armed, setArmed] = useState(false);
-  return armed ? (
-    <Button
-      autoFocus
-      onPress={onConfirm}
-      onBlur={() => setArmed(false)}
-      className="min-h-8 shrink-0 rounded-md border border-danger px-2 text-danger outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
-    >
-      {confirm}
-    </Button>
-  ) : (
-    <Button
-      onPress={() => setArmed(true)}
-      aria-label={label}
-      className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
-    >
-      <Trash2 aria-hidden="true" size={14} />
-    </Button>
+  const { t } = useTranslation();
+  return (
+    <DialogTrigger>
+      <Button
+        aria-label={label}
+        className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      >
+        <Trash2 aria-hidden="true" size={14} />
+      </Button>
+      <ModalOverlay
+        isDismissable
+        className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
+      >
+        <Modal className="w-full max-w-md rounded-lg border border-border-strong bg-surface-raised shadow-xl">
+          <Dialog role="alertdialog" className="flex flex-col gap-3 p-4 outline-none">
+            {({ close }) => (
+              <>
+                <Heading slot="title" className="font-semibold text-base">
+                  {title}
+                </Heading>
+                <p>{body}</p>
+                <div className="flex justify-end gap-2">
+                  <Button autoFocus slot="close" className={btn}>
+                    {t('common.cancel')}
+                  </Button>
+                  <Button
+                    onPress={() => {
+                      close();
+                      onConfirm();
+                    }}
+                    className="min-h-8 rounded-md border border-danger px-3 font-semibold text-danger outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:outline-offset-2"
+                  >
+                    {label}
+                  </Button>
+                </div>
+              </>
+            )}
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </DialogTrigger>
   );
 }

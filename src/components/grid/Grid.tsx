@@ -50,8 +50,9 @@ export interface GridProps<R> {
   maxSorts?: number;
   /** A column was resized (mouse drag, or Mod+←/→ in the header). */
   onColumnResize?: (columnId: string, width: number) => void;
-  /** Commit an in-place edit (F2 on an editable cell). Rejecting keeps the editor open. */
-  onCellEdit?: (index: number, columnId: string, value: string) => Promise<void>;
+  /** Commit an in-place edit (F2 on an editable cell). Resolves to an error message (translated)
+   *  to keep the editor open and show it next to the cell, or `undefined` when saved. */
+  onCellEdit?: (index: number, columnId: string, value: string) => Promise<string | undefined>;
   selection: ReadonlySet<number>;
   onSelectionChange: (selection: Set<number>, activeIndex: number) => void;
   /** The focused (active) row changed — e.g. Mod+arrow moves focus without selecting. */
@@ -78,6 +79,8 @@ interface Editing {
   row: number;
   col: number;
   value: string;
+  /** Why the last save was refused; shown next to the editor until the value changes. */
+  error: string | null;
 }
 
 /**
@@ -184,6 +187,26 @@ export function Grid<R>({
     }
   }, [active, rowCount]);
 
+  // Keep the active cell (or header cell) horizontally in view: tables are wider than the pane, and
+  // a focus indicator scrolled out of sight fails 2.4.7.
+  const focusCol = active === HEADER ? headerCol : col;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !touched.current) {
+      return;
+    }
+    let left = 0;
+    for (let i = 0; i < focusCol; i++) {
+      left += columns[i]?.width ?? 0;
+    }
+    const right = left + (columns[focusCol]?.width ?? 0);
+    if (left < el.scrollLeft) {
+      el.scrollLeft = left;
+    } else if (right > el.scrollLeft + el.clientWidth) {
+      el.scrollLeft = Math.min(left, right - el.clientWidth);
+    }
+  }, [focusCol, columns]);
+
   const moveTo = useCallback(
     (index: number, mode: 'replace' | 'extend' | 'keep') => {
       if (rowCount === 0) {
@@ -245,7 +268,7 @@ export function Grid<R>({
         return false;
       }
       closing.current = false;
-      setEditing({ row: rowIndex, col: colIndex, value: column.edit(row) });
+      setEditing({ row: rowIndex, col: colIndex, value: column.edit(row), error: null });
       return true;
     },
     [columns, getRow, onCellEdit],
@@ -261,13 +284,11 @@ export function Grid<R>({
       const column = columns[editing.col];
       const row = getRow(editing.row);
       const changed = column?.edit && row !== undefined && column.edit(row) !== editing.value;
-      try {
-        if (changed && column) {
-          await onCellEdit(editing.row, column.id, editing.value);
-        }
-      } catch {
+      const error = changed && column ? await onCellEdit(editing.row, column.id, editing.value) : undefined;
+      if (error !== undefined) {
         closing.current = false;
-        return; // keep the editor open; the caller announced the problem
+        setEditing((ed) => (ed ? { ...ed, error } : ed)); // keep the editor open, explain why
+        return;
       }
       setEditing(null);
       if (next) {
@@ -452,8 +473,13 @@ export function Grid<R>({
   const rowId = (index: number) => `${idPrefix}-row-${index}`;
   const cellId = (index: number, c: number) => `${idPrefix}-cell-${index}-${c}`;
   const headerId = (c: number) => `${idPrefix}-col-${c}`;
+  // A loading row renders only its first cell.
   const activeDescendant =
-    active === HEADER ? headerId(headerCol) : rowCount > 0 ? cellId(active, col) : undefined;
+    active === HEADER
+      ? headerId(headerCol)
+      : rowCount > 0
+        ? cellId(active, getRow(active) === undefined ? 0 : col)
+        : undefined;
 
   return (
     <div
@@ -555,7 +581,7 @@ export function Grid<R>({
               activeCol={item.index === active ? col : -1}
               selected={selection.has(item.index)}
               editing={editing && editing.row === item.index ? editing : null}
-              onEditChange={(value) => setEditing((ed) => (ed ? { ...ed, value } : ed))}
+              onEditChange={(value) => setEditing((ed) => (ed ? { ...ed, value, error: null } : ed))}
               onEditCommit={commitEdit}
               onEditCancel={cancelEdit}
               loadingLabel={loadingLabel}
@@ -615,12 +641,19 @@ function GridRowInner<R>({
       aria-rowindex={index + 2}
       aria-selected={selected}
       data-active={active || undefined}
+      data-editing={editing ? true : undefined}
       onDoubleClick={() => onDoubleClick?.(index)}
-      className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[active]:outline-1 data-[active]:outline-focus data-[active]:-outline-offset-1 aria-selected:bg-selection aria-selected:text-selection-fg"
+      className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[editing]:z-20 data-[active]:outline-1 data-[active]:outline-focus data-[active]:-outline-offset-1 aria-selected:bg-selection aria-selected:text-selection-fg"
       style={{ transform: `translateY(${top}px)`, height }}
     >
       {row === undefined ? (
-        <div role="gridcell" id={cellId(index, 0)} className="px-2 opacity-70" style={{ width: '100%' }}>
+        <div
+          role="gridcell"
+          id={cellId(index, 0)}
+          data-active={active || undefined}
+          className="px-2 opacity-70 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2"
+          style={{ width: '100%' }}
+        >
           {loadingLabel}
         </div>
       ) : (
@@ -632,33 +665,46 @@ function GridRowInner<R>({
             aria-colindex={c + 1}
             data-active={c === activeCol || undefined}
             onMouseDown={(e) => onMouseDown(index, c, e)}
-            className={`shrink-0 truncate px-2 leading-6 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2 ${column.align === 'end' ? 'text-right' : ''}`}
+            className={`shrink-0 px-2 leading-6 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2 ${editing?.col === c ? 'relative' : 'truncate'} ${column.align === 'end' ? 'text-right' : ''}`}
             style={{ width: column.width }}
           >
             {editing?.col === c ? (
-              <input
-                // biome-ignore lint/a11y/noAutofocus: the user asked to edit this cell (F2)
-                autoFocus
-                aria-label={column.header}
-                value={editing.value}
-                onChange={(e) => onEditChange(e.target.value)}
-                onBlur={() => onEditCommit()}
-                onMouseDown={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    onEditCommit();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    onEditCancel();
-                  } else if (e.key === 'Tab') {
-                    e.preventDefault();
-                    onEditCommit(e.shiftKey ? -1 : 1);
-                  }
-                }}
-                className="h-full w-full bg-bg px-1 text-fg outline-2 outline-focus"
-              />
+              <>
+                <input
+                  // biome-ignore lint/a11y/noAutofocus: the user asked to edit this cell (F2)
+                  autoFocus
+                  aria-label={column.header}
+                  aria-invalid={editing.error !== null || undefined}
+                  aria-describedby={editing.error !== null ? `${id}-edit-error` : undefined}
+                  value={editing.value}
+                  onChange={(e) => onEditChange(e.target.value)}
+                  onBlur={() => onEditCommit()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onEditCommit();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      onEditCancel();
+                    } else if (e.key === 'Tab') {
+                      e.preventDefault();
+                      onEditCommit(e.shiftKey ? -1 : 1);
+                    }
+                  }}
+                  className="h-full w-full bg-bg px-1 text-fg outline-2 outline-focus aria-[invalid]:outline-danger"
+                />
+                {editing.error !== null && (
+                  <p
+                    id={`${id}-edit-error`}
+                    role="alert"
+                    className="absolute top-full left-0 z-20 mt-0.5 w-max max-w-xs whitespace-normal rounded-sm border border-danger bg-surface-raised px-2 py-1 text-left text-danger text-xs shadow-md"
+                  >
+                    {editing.error}
+                  </p>
+                )}
+              </>
             ) : (
               column.cell(row)
             )}

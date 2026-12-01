@@ -103,22 +103,21 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
       const row = getRow(index);
       const field = catalog.find((c) => c.id === columnId)?.editField;
       if (!row || row.id === null || !field) {
-        return;
+        return undefined;
       }
       try {
         await commands.trackEdit([row.id], field, value.trim() === '' ? null : value);
       } catch (e) {
         const code = toApiError(e).code;
-        setStatus(
-          code === 'invalid_input'
-            ? t(`edit.invalid.${field}`, { defaultValue: t('edit.invalid.generic') })
-            : t(`errors.${code}`),
-        );
-        throw e;
+        // Shown next to the editor (role="alert") by the grid.
+        return code === 'invalid_input'
+          ? t(`edit.invalid.${field}`, { defaultValue: t('edit.invalid.generic') })
+          : t(`errors.${code}`);
       }
       refresh();
       void queryClient.invalidateQueries({ queryKey: ['track', row.id] });
       setStatus(t('edit.saved', { field: catalog.find((c) => c.id === columnId)?.header ?? '' }));
+      return undefined;
     },
     [catalog, getRow, queryClient, refresh, setStatus, t],
   );

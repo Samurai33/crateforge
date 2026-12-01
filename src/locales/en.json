@@ -1,4 +1,8 @@
 {
+  "common": {
+    "cancel": "Cancel",
+    "close": "Close"
+  },
   "app": {
     "name": "CrateForge",
     "tagline": "Your DJ library, clean and in sync.",
@@ -368,11 +372,15 @@
     "count_other": "{{formatted}} tracks",
     "deleteCategory": "Delete category {{name}}",
     "deleteTag": "Delete tag {{name}}",
-    "confirmDeleteCategory": "Delete? Removes it from {{formatted}} tracks",
-    "confirmDeleteTag": "Delete? Removes it from {{formatted}} tracks",
     "deleted": "{{name}} deleted.",
     "duplicate": "That name is already used here.",
-    "badName": "Names need 1 to 64 characters."
+    "badName": "Names need 1 to 64 characters.",
+    "confirmDeleteTagTitle": "Delete tag {{name}}?",
+    "confirmDeleteTagBody_one": "It will be removed from {{formatted}} track. This can’t be undone.",
+    "confirmDeleteTagBody_other": "It will be removed from {{formatted}} tracks. This can’t be undone.",
+    "confirmDeleteCategoryTitle": "Delete category {{name}}?",
+    "confirmDeleteCategoryBody_one": "Its {{formatted}} tag will be deleted and removed from every track. This can’t be undone.",
+    "confirmDeleteCategoryBody_other": "Its {{formatted}} tags will be deleted and removed from every track. This can’t be undone."
   },
   "cues": {
     "hot": "Hot cue",

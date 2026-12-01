@@ -1,4 +1,8 @@
 {
+  "common": {
+    "cancel": "Cancelar",
+    "close": "Fechar"
+  },
   "app": {
     "name": "CrateForge",
     "tagline": "Sua biblioteca de DJ, limpa e sincronizada.",
@@ -368,11 +372,15 @@
     "count_other": "{{formatted}} faixas",
     "deleteCategory": "Excluir a categoria {{name}}",
     "deleteTag": "Excluir a tag {{name}}",
-    "confirmDeleteCategory": "Excluir? Sai de {{formatted}} faixas",
-    "confirmDeleteTag": "Excluir? Sai de {{formatted}} faixas",
     "deleted": "{{name}} excluída.",
     "duplicate": "Esse nome já está em uso aqui.",
-    "badName": "Os nomes precisam ter de 1 a 64 caracteres."
+    "badName": "Os nomes precisam ter de 1 a 64 caracteres.",
+    "confirmDeleteTagTitle": "Excluir a tag {{name}}?",
+    "confirmDeleteTagBody_one": "Ela vai sair de {{formatted}} faixa. Não dá para desfazer.",
+    "confirmDeleteTagBody_other": "Ela vai sair de {{formatted}} faixas. Não dá para desfazer.",
+    "confirmDeleteCategoryTitle": "Excluir a categoria {{name}}?",
+    "confirmDeleteCategoryBody_one": "A {{formatted}} tag dela vai ser excluída e sair de todas as faixas. Não dá para desfazer.",
+    "confirmDeleteCategoryBody_other": "As {{formatted}} tags dela vão ser excluídas e sair de todas as faixas. Não dá para desfazer."
   },
   "cues": {
     "hot": "Hot cue",

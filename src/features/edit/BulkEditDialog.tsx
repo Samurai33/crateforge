@@ -194,7 +194,7 @@ export function BulkEditDialog() {
           )}
           <div className="flex justify-end gap-2">
             <Button slot="close" className={btn}>
-              {t('relocate.cancel')}
+              {t('common.cancel')}
             </Button>
             <Button onPress={runPreview} isDisabled={edits.length === 0 || ids.length === 0} className={btn}>
               {t('edit.preview.button')}

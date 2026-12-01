@@ -63,16 +63,19 @@ export function FindReplaceDialog() {
     field: f as EditField,
     op: { mode: 'replace' as const, find, with: replaceWith, regex, matchCase },
   }));
+  // Errors stay in the dialog: while it's open the app's live region is hidden from assistive tech.
+  const [error, setError] = useState<string | undefined>(undefined);
   const changed = () => {
     setPreview(null);
     setFindError(undefined);
+    setError(undefined);
   };
   const report = (e: unknown) => {
     const code = toApiError(e).code;
     if (code === 'invalid_input') {
       setFindError(t(regex ? 'edit.find.badRegex' : 'edit.invalid.generic'));
     } else {
-      setStatus(t(`errors.${code}`));
+      setError(t(`errors.${code}`));
     }
   };
 
@@ -168,9 +171,14 @@ export function FindReplaceDialog() {
             </div>
           </CheckboxGroup>
           {preview && <PreviewList preview={preview} />}
+          {error && (
+            <p role="alert" className="text-danger">
+              {error}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button slot="close" className={btn}>
-              {t('relocate.cancel')}
+              {t('common.cancel')}
             </Button>
             <Button
               onPress={() => commands.tracksBulkPreview(ids, edits).then(setPreview, report)}

@@ -87,7 +87,7 @@ export function SaveViewDialog() {
                 slot="close"
                 className="min-h-8 rounded-md border border-border-strong px-3 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
               >
-                {t('relocate.cancel')}
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
