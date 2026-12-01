@@ -1,6 +1,7 @@
 //! CrateForge desktop shell. The only crate that knows about Tauri/IPC (ARCHITECTURE.md §1).
 #![forbid(unsafe_code)]
 
+mod art_protocol;
 mod commands;
 
 use tauri_specta::{Builder, collect_commands};
@@ -26,6 +27,12 @@ pub fn run() -> anyhow::Result<()> {
 
     let builder = specta_builder();
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(
+            art_protocol::SCHEME,
+            |ctx, request, responder| {
+                art_protocol::handle(&ctx, &request, responder);
+            },
+        )
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

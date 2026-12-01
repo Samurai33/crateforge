@@ -22,9 +22,26 @@
 - CSP (production): `default-src 'self'; img-src 'self' cfart: data:; media-src 'none'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`. Never `null`. `devCsp` = production CSP + Vite dev needs only: `ws://localhost:1420` (HMR) and
   `'unsafe-inline'` in `style-src` (Vite injects CSS as `<style>` in dev). **Dev-only — never copy into `csp`.**
   `style-src-attr 'unsafe-inline'` is required because virtualization positions rows with inline `style` attributes (found in T000); it does not allow `<style>` elements or inline scripts. Never add `'unsafe-inline'` to `style-src`/`script-src`.
-- `app.security.pattern = "isolation"` (inline isolation script; no external modules in the iframe).
+- `app.security.pattern = "isolation"` — `isolation/index.html` (inline script; external files don't load in the iframe on
+  Windows). Its hook is a second gate after the ACL: it only passes snake_case command names, `plugin:event|listen|unlisten` and
+  `plugin:__TAURI_CHANNEL__|fetch`. A blocked call **hangs** (never reaches Rust) instead of rejecting — so every command
+  name must be snake_case (also the IPC naming convention in CLAUDE.md). Verified with a negative test in E02.
 - `freezePrototype: true`. `withGlobalTauri: false`. No remote URLs loaded in any webview; external links open in system browser via our `open_url` command with `https:` allowlist.
-- Album art served through custom protocol `cfart://<sha>` from our cache only (no `file://`, no asset protocol over whole disk).
+- Album art served through custom protocol `cfart://localhost/<sha256>.<jpg|png|webp>` (`http://cfart.localhost/…` on Windows),
+  implemented in `src-tauri/src/art_protocol.rs`: strict name pattern, reads only `<app cache>/art/`, 20 MiB cap, `nosniff`.
+  `http://cfart.localhost` is allowed only in `tauri.windows.conf.json` (on WebKit it would be a real loopback origin).
+  No `file://`, no asset protocol over the whole disk.
+- File operations take `cf_scan::GuardedPath`, constructible only through `PathPolicy::check`/`check_new`
+  (`crates/cf-scan/src/fs_guard.rs`). Order: lexical rules → **lexical containment in a root before any filesystem
+  call** (a hostile UNC/automount path must never be opened: `canonicalize` on `\\host\share` sends NTLM
+  credentials) → canonical containment (symlink escapes). Everything outside the roots is `OutsideRoots`, so errors
+  don't reveal what exists elsewhere. `check_new` refuses an existing target (file or symlink). Whole drives can't
+  be approved as roots; `GuardedPath::is_root()` must be refused by delete/move.
+- Remaining TOCTOU gap (by design, a checked path is not a handle): writers open with `create_new(true)` (`O_EXCL`,
+  never follows a final symlink) and destructive ops re-check right before acting.
+- Secrets: `cf_online::secrets` — closed `SecretKey` enum, `Secret` redacts itself in Debug/Display, printable-ASCII only,
+  constant-time `verify`, no `PartialEq`; keyring errors are reduced to data-less `StoreFailure` (keyring's `BadEncoding`
+  carries raw secret bytes). OS keychain via `keyring` 4.
 
 ## 3. Parser safety rules (cf-tags, cf-formats, cf-audio)
 - Max sizes: tag frame 16 MiB, embedded art 20 MiB, XML/NML 512 MiB, any decompressed blob 64 MiB (zip-bomb guard), recursion depth 64.

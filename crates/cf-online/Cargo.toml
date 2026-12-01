@@ -8,3 +8,7 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+keyring = "4.2.0"
+thiserror.workspace = true
