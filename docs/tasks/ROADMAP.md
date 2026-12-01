@@ -20,7 +20,7 @@ de-duplicated with merge (playlists intact), and exported back to Rekordbox XML 
 identical; no data-loss path (verify + rollback proven); release gate 1–9 passed; signed beta builds mac + win.
 
 - [x] **E05** (#7) **Library import & files** — folder scan + lofty tags (LIB-01), unchanged-skip, missing files + relocate + drive remap (LIB-08/14), album art cache (read), Rust player (cpal+symphonia) + overview waveform (LIB-05, ANA-01 overview only).
-- [ ] **E06** (#8) **Browse & edit** — paged `library_list_tracks`, FTS + query syntax + autocomplete (LIB-02/03/13), inspector (LIB-06), inline + bulk edit + find/replace (TAG-01/02), custom tags + categories (TAG-03), ratings/colors.
+- [x] **E06** (#8) **Browse & edit** — paged `library_list_tracks`, FTS + query syntax + autocomplete (LIB-02/03/13), inspector (LIB-06), inline + bulk edit + find/replace (TAG-01/02), custom tags + categories (TAG-03), ratings/colors.
 - [ ] **E07** (#9) **Playlists & smartlists** — tree CRUD + DnD + keyboard alternatives (PL-01), smartlist rules → SQL incl. nested groups, playlist refs, limit (PL-02/06), "Recently deleted".
 - [ ] **E08** (#10) **Smart Fixes** — framework + preview diff + batch apply/undo (FIX-01), all built-in P0 fixes (FIX-02), Quick Fixes sidebar counts.
 - [ ] **E09** (#11) **Find Duplicates** — hashing (partial/full, cached), exact scan, worded/fields/no-order/tags matcher with inverted index + duration guard (DD-01/02), results UI (dupes-only, delta, filter, ignore list, A/B) (DD-05), keeper criteria (DD-03), **merge with playlist/cue/tag/history transfer** (DD-04), reference/excluded folders (DD-06).
