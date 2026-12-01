@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dupes-clear-ignores"
+description = "Enables the dupes_clear_ignores command without any pre-configured scope."
+commands.allow = ["dupes_clear_ignores"]
+
+[[permission]]
+identifier = "deny-dupes-clear-ignores"
+description = "Denies the dupes_clear_ignores command without any pre-configured scope."
+commands.deny = ["dupes_clear_ignores"]

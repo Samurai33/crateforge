@@ -83,6 +83,12 @@ const COMMANDS: &[&str] = &[
     "cleanup_to_tags",
     "recipe_preview",
     "recipe_apply",
+    "dupes_scan",
+    "dupes_results",
+    "dupes_merge",
+    "dupes_ignore",
+    "dupes_clear_ignores",
+    "tracks_archive",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -379,7 +379,9 @@ impl Db {
             let total = count(conn, &scope)?;
             let rows = rows(conn, q, &scope)?;
             let missing: i64 = conn
-                .prepare_cached("SELECT count(*) FROM track WHERE missing = 1")?
+                .prepare_cached(
+                    "SELECT count(*) FROM track WHERE missing = 1 AND date_archived IS NULL",
+                )?
                 .query_row([], |r| r.get(0))?;
             Ok(TrackPage {
                 total,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dupes-results"
+description = "Enables the dupes_results command without any pre-configured scope."
+commands.allow = ["dupes_results"]
+
+[[permission]]
+identifier = "deny-dupes-results"
+description = "Denies the dupes_results command without any pre-configured scope."
+commands.deny = ["dupes_results"]

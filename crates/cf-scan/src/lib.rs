@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fs_guard;
+pub mod hash;
 pub mod import;
 pub mod relocate;
 pub mod remap;

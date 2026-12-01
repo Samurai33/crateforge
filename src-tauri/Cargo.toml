@@ -34,6 +34,7 @@ cf-audio = { path = "../crates/cf-audio" }
 cf-db = { path = "../crates/cf-db" }
 cf-jobs = { path = "../crates/cf-jobs" }
 cf-scan = { path = "../crates/cf-scan" }
+cf-dedupe = { path = "../crates/cf-dedupe" }
 cf-tags = { path = "../crates/cf-tags" }
 serde_json = "1.0.154"
 tauri-plugin-dialog = "2.9.0"

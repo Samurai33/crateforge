@@ -35,6 +35,8 @@ pub(crate) struct AppState {
     pub(crate) fix_scan: crate::fixes::FixScanCell,
     /// Where the automatic backups go (LIB-15 shows the newest one's age).
     pub(crate) backup_dir: PathBuf,
+    /// The last Find Duplicates scan (DD-01).
+    pub(crate) dupe_scan: crate::dupes::DupeScanCell,
 }
 
 const ROOTS_KEY: &str = "library_roots";
@@ -91,6 +93,7 @@ impl AppState {
             relocate_plan: Arc::default(),
             fix_scan: Arc::default(),
             backup_dir: backups,
+            dupe_scan: Arc::default(),
         })
     }
 

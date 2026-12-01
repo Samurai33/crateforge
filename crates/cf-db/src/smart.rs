@@ -702,7 +702,7 @@ fn compile_rule(
         (FieldKind::List, op) => list_rule(op, &ids(rule)?, params, resolve),
         (FieldKind::Query, _) => {
             // Same closed field set, bound values and FTS sanitizing as the search box.
-            let filter = crate::query::parse(first(rule)?);
+            let filter = crate::query::parse_rule(first(rule)?);
             if filter.conditions.is_empty() {
                 return Ok("1".to_owned());
             }

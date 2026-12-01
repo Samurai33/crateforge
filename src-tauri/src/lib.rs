@@ -5,6 +5,7 @@ mod art_protocol;
 mod cache;
 mod cleanup;
 mod commands;
+mod dupes;
 mod events;
 mod fixes;
 mod health;
@@ -160,6 +161,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             cleanup::cleanup_to_tags,
             recipe::recipe_preview,
             recipe::recipe_apply,
+            dupes::dupes_scan,
+            dupes::dupes_results,
+            dupes::dupes_merge,
+            dupes::dupes_ignore,
+            dupes::dupes_clear_ignores,
+            dupes::tracks_archive,
         ])
         .events(collect_events![
             events::JobUpdated,
