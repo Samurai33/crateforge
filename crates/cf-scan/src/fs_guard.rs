@@ -1,36 +1,44 @@
 //! Path policy for every filesystem operation (SECURITY.md §1 "Filesystem").
 //!
 //! Paths reach us from hostile places: DJ databases, playlists, XML/NML files, rename templates.
-//! Every file operation in CrateForge takes a [`GuardedPath`], which can only be produced by
-//! [`PathPolicy::check`] or [`PathPolicy::check_new`]. The policy:
+//! Every file operation in CrateForge takes a [`GuardedPath`], which only [`PathPolicy::check`]
+//! and [`PathPolicy::check_new`] can produce. The order of checks matters:
 //!
-//! 1. rejects empty paths, NUL bytes, relative paths and `..` components *before* touching the
-//!    filesystem (no traversal tricks, no dependence on the current directory);
-//! 2. rejects Windows reserved device names (`CON`, `NUL`, `COM1`, …) and trailing dots/spaces in
-//!    any component, on every OS, so a library stays portable;
-//! 3. canonicalizes (resolving symlinks) and requires the result to be inside a user-approved root.
+//! 1. **Lexical rules, no filesystem access**: reject empty paths, NUL, relative paths, `..`,
+//!    Windows-invalid characters (incl. `:` → no NTFS alternate data streams) and reserved device
+//!    names in any component, on every OS.
+//! 2. **Lexical containment, no filesystem access**: the path must already lie under an approved
+//!    root (as given or canonical). A hostile `\\attacker\share\x.mp3` or `/net/host/…` is refused
+//!    here, *before* `canonicalize` could open it (which would make Windows send NTLM credentials
+//!    to the attacker, or trigger an automount). Every failure outside the roots is reported as
+//!    [`PathError::OutsideRoots`], so errors reveal nothing about the rest of the disk.
+//! 3. **Canonical containment**: resolve symlinks and re-check, so a symlink inside a root that
+//!    points outside it is refused.
 //!
-//! Roots are themselves canonicalized when added, so a symlinked root works and a symlink *inside*
-//! a root that points outside it is refused.
+//! Remaining gap (time-of-check/time-of-use): a [`GuardedPath`] is a checked path, not an open
+//! handle. File operations must open targets with `create_new(true)` (`O_EXCL`, does not follow a
+//! final symlink) and re-check right before destructive operations.
 
 use std::{
     ffi::OsStr,
     fmt,
-    path::{Component, Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
 };
 
-/// Longest path we accept (bytes of the UTF-8/OS representation). Generous: real music paths are
-/// far shorter, and Windows long-path mode allows ~32k.
+/// Longest path we accept (bytes). Real music paths are far shorter; Windows long paths ≈ 32k.
 const MAX_PATH_LEN: usize = 4096;
 
 /// Windows device names, reserved in every directory regardless of extension (`nul.txt` too).
 const RESERVED: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM0", "COM1", "COM2", "COM3", "COM4",
+    "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT0", "LPT1", "LPT2", "LPT3",
+    "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
 ];
 
-/// Why a path was refused. Messages never include the full path (SECURITY.md §4); callers that
-/// need it for diagnostics keep the original input themselves.
+/// Characters Windows forbids in a file name (plus ASCII control characters, checked separately).
+const INVALID_CHARS: &[char] = &['<', '>', ':', '"', '|', '?', '*', '\\'];
+
+/// Why a path was refused. Messages never include the path (SECURITY.md §4).
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PathError {
     #[error("path is empty")]
@@ -49,42 +57,62 @@ pub enum PathError {
     OutsideRoots,
     #[error("path has no parent folder")]
     NoParent,
+    #[error("a file or link already exists at the target")]
+    TargetExists,
+    #[error("a whole drive or filesystem root cannot be approved")]
+    RootTooBroad,
     #[error("path could not be resolved: {0}")]
     Unresolvable(std::io::ErrorKind),
 }
 
 /// A path that passed the policy: absolute, canonical, inside an approved root.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct GuardedPath(PathBuf);
+pub struct GuardedPath {
+    path: PathBuf,
+    is_root: bool,
+}
 
 impl GuardedPath {
     pub fn as_path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 
     pub fn into_path_buf(self) -> PathBuf {
-        self.0
+        self.path
+    }
+
+    /// True if this *is* an approved root. Destructive operations (delete, move) must refuse it.
+    pub fn is_root(&self) -> bool {
+        self.is_root
     }
 }
 
 impl AsRef<Path> for GuardedPath {
     fn as_ref(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
-// Debug deliberately prints only the file name: paths are user data and end up in logs.
+// Debug prints only the file name: paths are user data and end up in logs.
 impl fmt::Debug for GuardedPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = self.0.file_name().map(OsStr::to_string_lossy);
+        let name = self.path.file_name().map(OsStr::to_string_lossy);
         f.debug_tuple("GuardedPath").field(&name).finish()
     }
 }
 
-/// The set of folders the user approved (music folders, DJ app library folders, backup folder).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Root {
+    /// As the user chose it (lexically checked) — for the pre-filesystem containment test.
+    given: PathBuf,
+    /// Symlinks resolved — for the final containment test.
+    canonical: PathBuf,
+}
+
+/// The folders the user approved (music folders, DJ app library folders, backup folder).
 #[derive(Debug, Default, Clone)]
 pub struct PathPolicy {
-    roots: Vec<PathBuf>,
+    roots: Vec<Root>,
 }
 
 impl PathPolicy {
@@ -92,57 +120,96 @@ impl PathPolicy {
         Self::default()
     }
 
-    /// Adds an approved root. It must exist; it is stored canonicalized.
+    /// Approves a folder chosen by the user in a native picker. It must exist, and it may not be a
+    /// whole drive or filesystem root.
     pub fn add_root(&mut self, root: impl AsRef<Path>) -> Result<(), PathError> {
-        let root = root.as_ref();
-        lexical_check(root)?;
-        let canonical = root
+        let given = root.as_ref();
+        lexical_check(given)?;
+        if given.parent().is_none() {
+            return Err(PathError::RootTooBroad);
+        }
+        let canonical = given
             .canonicalize()
             .map_err(|e| PathError::Unresolvable(e.kind()))?;
-        if !self.roots.iter().any(|r| r == &canonical) {
-            self.roots.push(canonical);
+        if canonical.parent().is_none() {
+            return Err(PathError::RootTooBroad);
+        }
+        let root = Root {
+            given: given.to_path_buf(),
+            canonical,
+        };
+        if !self.roots.contains(&root) {
+            self.roots.push(root);
         }
         Ok(())
     }
 
-    pub fn roots(&self) -> &[PathBuf] {
-        &self.roots
+    /// Canonical approved roots.
+    pub fn roots(&self) -> impl Iterator<Item = &Path> {
+        self.roots.iter().map(|r| r.canonical.as_path())
     }
 
     /// Validates an existing file or folder.
     pub fn check(&self, path: impl AsRef<Path>) -> Result<GuardedPath, PathError> {
         let path = path.as_ref();
-        lexical_check(path)?;
+        self.pre_check(path)?;
         let canonical = path
             .canonicalize()
             .map_err(|e| PathError::Unresolvable(e.kind()))?;
-        self.inside_roots(canonical)
+        self.inside_canonical_roots(canonical)
     }
 
-    /// Validates a path that is about to be created (move/copy/rename target, backup file):
-    /// its parent must exist and be inside a root; the final name is checked lexically.
+    /// Validates the target of a create/move/copy/rename. The parent must exist inside a root and
+    /// **nothing may exist at the target** (not a file, not a dangling symlink): callers pick
+    /// another name on [`PathError::TargetExists`] and open with `create_new(true)`.
     pub fn check_new(&self, path: impl AsRef<Path>) -> Result<GuardedPath, PathError> {
         let path = path.as_ref();
-        lexical_check(path)?;
+        self.pre_check(path)?;
         let name = path.file_name().ok_or(PathError::NoParent)?;
         let parent = path.parent().ok_or(PathError::NoParent)?;
         let parent = parent
             .canonicalize()
             .map_err(|e| PathError::Unresolvable(e.kind()))?;
-        self.inside_roots(parent.join(name))
+        let target = parent.join(name);
+        match std::fs::symlink_metadata(&target) {
+            Ok(_) => return Err(PathError::TargetExists),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(PathError::Unresolvable(e.kind())),
+        }
+        self.inside_canonical_roots(target)
     }
 
-    fn inside_roots(&self, canonical: PathBuf) -> Result<GuardedPath, PathError> {
-        if self.roots.iter().any(|root| canonical.starts_with(root)) {
-            Ok(GuardedPath(canonical))
+    /// Steps 1 and 2: everything that can be decided without touching the filesystem.
+    fn pre_check(&self, path: &Path) -> Result<(), PathError> {
+        lexical_check(path)?;
+        let inside = self
+            .roots
+            .iter()
+            .any(|r| path.starts_with(&r.given) || path.starts_with(&r.canonical));
+        if inside {
+            Ok(())
         } else {
             Err(PathError::OutsideRoots)
         }
     }
+
+    fn inside_canonical_roots(&self, canonical: PathBuf) -> Result<GuardedPath, PathError> {
+        let root = self
+            .roots
+            .iter()
+            .find(|r| canonical.starts_with(&r.canonical));
+        match root {
+            Some(r) => Ok(GuardedPath {
+                is_root: canonical == r.canonical,
+                path: canonical,
+            }),
+            None => Err(PathError::OutsideRoots),
+        }
+    }
 }
 
-/// Checks that need no filesystem access. Public so importers can reject hostile paths from a
-/// DJ database early, before the file even needs to exist.
+/// Checks that need no filesystem access. Public so importers can reject hostile paths from a DJ
+/// database early, before the file even needs to exist.
 pub fn lexical_check(path: &Path) -> Result<(), PathError> {
     let raw = path.as_os_str();
     if raw.is_empty() {
@@ -160,6 +227,10 @@ pub fn lexical_check(path: &Path) -> Result<(), PathError> {
     for component in path.components() {
         match component {
             Component::ParentDir => return Err(PathError::ParentTraversal),
+            // Device namespace (`\\.\COM1`) is never a library location.
+            Component::Prefix(p) if matches!(p.kind(), Prefix::DeviceNS(_)) => {
+                return Err(PathError::ReservedName);
+            }
             Component::Normal(name) if !is_portable_name(name) => {
                 return Err(PathError::ReservedName);
             }
@@ -174,6 +245,12 @@ fn is_portable_name(name: &OsStr) -> bool {
     if name.ends_with('.') || name.ends_with(' ') {
         return false;
     }
+    if name
+        .chars()
+        .any(|c| c.is_ascii_control() || INVALID_CHARS.contains(&c))
+    {
+        return false;
+    }
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     !RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem))
 }
@@ -183,8 +260,9 @@ fn is_portable_name(name: &OsStr) -> bool {
 mod tests {
     use super::*;
 
-    fn tmp() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cf-guard-{}", std::process::id()));
+    fn tmp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cf-guard-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("music/sub")).unwrap();
         std::fs::create_dir_all(dir.join("outside")).unwrap();
         std::fs::write(dir.join("music/sub/a.mp3"), b"x").unwrap();
@@ -204,49 +282,77 @@ mod tests {
             lexical_check(&abs.join("a/../b")),
             Err(PathError::ParentTraversal)
         );
-        assert_eq!(
-            lexical_check(&abs.join("CON")),
-            Err(PathError::ReservedName)
-        );
-        assert_eq!(
-            lexical_check(&abs.join("nul.txt")),
-            Err(PathError::ReservedName)
-        );
-        assert_eq!(
-            lexical_check(&abs.join("Com1 .mp3")),
-            Err(PathError::ReservedName)
-        );
-        assert_eq!(
-            lexical_check(&abs.join("track.")),
-            Err(PathError::ReservedName)
-        );
-        assert!(lexical_check(&abs.join("Console - Live.mp3")).is_ok());
+        for bad in [
+            "CON",
+            "nul.txt",
+            "Com1 .mp3",
+            "track.",
+            "CONOUT$",
+            "LPT¹.wav",
+            "a:stream",
+            "x?.mp3",
+            "t\u{1}.mp3",
+        ] {
+            assert_eq!(
+                lexical_check(&abs.join(bad)),
+                Err(PathError::ReservedName),
+                "{bad}"
+            );
+        }
+        assert!(lexical_check(&abs.join("Console - Live (Remix).mp3")).is_ok());
     }
 
     #[test]
-    fn roots_are_enforced() {
-        let dir = tmp();
+    fn outside_paths_are_refused_without_touching_the_filesystem() {
+        let dir = tmp("pre");
         let mut policy = PathPolicy::new();
         policy.add_root(dir.join("music")).unwrap();
-        assert!(policy.check(dir.join("music/sub/a.mp3")).is_ok());
+        // Does not exist, and would hang/leak if opened: must fail lexically, as OutsideRoots.
+        for hostile in ["/net/attacker/share/x.mp3", "/nonexistent/x.mp3"] {
+            assert_eq!(
+                policy.check(hostile),
+                Err(PathError::OutsideRoots),
+                "{hostile}"
+            );
+            assert_eq!(
+                policy.check_new(hostile),
+                Err(PathError::OutsideRoots),
+                "{hostile}"
+            );
+        }
         assert_eq!(
             policy.check(dir.join("outside/b.mp3")),
             Err(PathError::OutsideRoots)
         );
+    }
+
+    #[test]
+    fn roots_and_targets() {
+        let dir = tmp("roots");
+        let mut policy = PathPolicy::new();
+        assert_eq!(policy.add_root("/"), Err(PathError::RootTooBroad));
+        policy.add_root(dir.join("music")).unwrap();
+        let file = policy.check(dir.join("music/sub/a.mp3")).unwrap();
+        assert!(!file.is_root());
+        assert!(policy.check(dir.join("music")).unwrap().is_root());
         assert!(policy.check_new(dir.join("music/sub/new.mp3")).is_ok());
         assert_eq!(
-            policy.check_new(dir.join("outside/new.mp3")),
-            Err(PathError::OutsideRoots)
+            policy.check_new(dir.join("music/sub/a.mp3")),
+            Err(PathError::TargetExists)
         );
         #[cfg(unix)]
         {
-            let link = dir.join("music/escape");
-            let _ = std::fs::remove_file(&link);
-            std::os::unix::fs::symlink(dir.join("outside"), &link).unwrap();
+            std::os::unix::fs::symlink(dir.join("outside"), dir.join("music/escape")).unwrap();
             assert_eq!(
-                policy.check(link.join("b.mp3")),
-                Err(PathError::OutsideRoots),
-                "symlink escaping a root must be refused"
+                policy.check(dir.join("music/escape/b.mp3")),
+                Err(PathError::OutsideRoots)
+            );
+            std::os::unix::fs::symlink(dir.join("outside/b.mp3"), dir.join("music/link.mp3"))
+                .unwrap();
+            assert_eq!(
+                policy.check_new(dir.join("music/link.mp3")),
+                Err(PathError::TargetExists),
+                "an existing symlink at the target must not be written through"
             );
         }
     }
