@@ -525,6 +525,12 @@ version = "0.1.0"
 [[package]]
 name = "cf-jobs"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "specta",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "cf-online"
@@ -697,6 +703,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cf-core",
+ "cf-db",
+ "cf-jobs",
+ "cf-scan",
  "serde",
  "specta",
  "specta-typescript",

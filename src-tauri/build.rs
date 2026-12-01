@@ -2,7 +2,14 @@
 //! A command registered in `lib.rs` but missing here has no permission and is rejected at runtime;
 //! capabilities that reference a permission not listed here fail the build (SECURITY.md §2).
 
-const COMMANDS: &[&str] = &["app_info"];
+const COMMANDS: &[&str] = &[
+    "app_info",
+    "jobs_list",
+    "job_cancel",
+    "history_list",
+    "history_undo",
+    "history_redo",
+];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);

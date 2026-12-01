@@ -13,6 +13,7 @@
     "cancelled": "Cancelado.",
     "target_app_running": "Feche o app de DJ e tente de novo.",
     "verification_failed": "A alteração não pôde ser verificada e foi desfeita.",
-    "internal": "Algo deu errado."
+    "internal": "Algo deu errado.",
+    "backup_failed": "O backup automático falhou, então nada foi alterado."
   }
 }

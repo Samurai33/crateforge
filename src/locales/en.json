@@ -13,6 +13,7 @@
     "cancelled": "Cancelled.",
     "target_app_running": "Close the DJ app first, then try again.",
     "verification_failed": "The change could not be verified and was rolled back.",
-    "internal": "Something went wrong."
+    "internal": "Something went wrong.",
+    "backup_failed": "The automatic backup failed, so nothing was changed."
   }
 }

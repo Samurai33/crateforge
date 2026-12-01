@@ -1,8 +1,18 @@
 //! IPC commands. Keep them thin: validate → call a crate → map the error to `cf_core::ApiError`
-//! (CLAUDE.md). Infallible commands return their value directly.
+//! (CLAUDE.md). Infallible commands return their value directly. Every command must be listed in
+//! `build.rs` `COMMANDS` and granted in `capabilities/main.json`.
 
+// Tauri's command macro injects `State<'_, T>` by value; taking a reference is not supported.
+#![allow(clippy::needless_pass_by_value)]
+
+use cf_core::{ApiError, ErrorCode, time::now_ms};
+use cf_db::history::BatchSummary;
+use cf_jobs::JobInfo;
 use serde::Serialize;
 use specta::Type;
+use tauri::State;
+
+use crate::state::AppState;
 
 /// Basic facts about the running app, used by the About dialog and diagnostics.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -23,5 +33,67 @@ pub(crate) fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
+    }
+}
+
+/// Current and recently finished background jobs, newest first.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn jobs_list(state: State<'_, AppState>) -> Vec<JobInfo> {
+    state.jobs.list()
+}
+
+/// Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn job_cancel(state: State<'_, AppState>, id: u32) -> bool {
+    state.jobs.cancel(id)
+}
+
+/// Undo history, newest first (at most 200 entries).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn history_list(
+    state: State<'_, AppState>,
+    limit: u32,
+) -> Result<Vec<BatchSummary>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.history(limit.min(200))).await
+}
+
+/// Reverts the latest action. `None` when there is nothing to undo.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn history_undo(
+    state: State<'_, AppState>,
+) -> Result<Option<BatchSummary>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.undo(now_ms())).await
+}
+
+/// Re-applies the most recently undone action. `None` when there is nothing to redo.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn history_redo(
+    state: State<'_, AppState>,
+) -> Result<Option<BatchSummary>, ApiError> {
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.redo(now_ms())).await
+}
+
+/// Runs database work off the IPC thread and maps errors to the public contract.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> cf_db::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+        .map_err(db_error)
+}
+
+fn db_error(e: cf_db::DbError) -> ApiError {
+    match e {
+        cf_db::DbError::Invalid(what) => ApiError::new(ErrorCode::InvalidInput, what),
+        other => ApiError::internal(other.to_string()),
     }
 }

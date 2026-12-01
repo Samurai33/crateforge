@@ -3,5 +3,14 @@
   "identifier": "main",
   "description": "Main window: only CrateForge's own typed commands (SECURITY.md §2).",
   "windows": ["main"],
-  "permissions": ["allow-app-info"]
+  "permissions": [
+    "allow-app-info",
+    "allow-jobs-list",
+    "allow-job-cancel",
+    "allow-history-list",
+    "allow-history-undo",
+    "allow-history-redo",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
 }

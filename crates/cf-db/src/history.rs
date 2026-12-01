@@ -304,3 +304,78 @@ fn json_to_sql(v: &Json) -> Result<SqlValue> {
         }
     })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // tests
+mod tests {
+    use super::*;
+
+    fn db() -> Db {
+        let path = std::env::temp_dir().join(format!("cf-db-history-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = Db::open(&path).unwrap();
+        db.write(|tx| {
+            tx.execute(
+                "INSERT INTO track (id, path, path_lc, title, bpm, date_added, date_modified)
+                 VALUES (1, '/m/a.mp3', '/m/a.mp3', 'Old (Original Mix)', 124.0, 0, 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        db
+    }
+
+    fn title(db: &Db) -> String {
+        db.read(|c| Ok(c.query_row("SELECT title FROM track WHERE id = 1", [], |r| r.get(0))?))
+            .unwrap()
+    }
+
+    #[test]
+    fn undo_redo_roundtrip_and_redo_stack_discard() {
+        let db = db();
+        db.write(|tx| {
+            let b = Batch::begin(tx, "history.smartFix", 1)?;
+            b.set_track_field(tx, 1, TrackField::Title, &Json::from("Old"), 1)?;
+            b.set_track_field(tx, 1, TrackField::Bpm, &Json::from(128.0), 1)?;
+            // unchanged value: not logged
+            b.set_track_field(tx, 1, TrackField::Title, &Json::from("Old"), 1)
+        })
+        .unwrap();
+        assert_eq!(title(&db), "Old");
+        assert_eq!(db.history(10).unwrap()[0].changes, 2);
+
+        assert!(db.undo(2).unwrap().is_some());
+        assert_eq!(title(&db), "Old (Original Mix)");
+        assert!(db.undo(2).unwrap().is_none(), "nothing left to undo");
+
+        assert!(db.redo(3).unwrap().is_some());
+        assert_eq!(title(&db), "Old");
+
+        db.undo(4).unwrap();
+        db.write(|tx| {
+            Batch::begin(tx, "history.edit", 5)?.set_track_field(
+                tx,
+                1,
+                TrackField::Title,
+                &Json::from("New"),
+                5,
+            )
+        })
+        .unwrap();
+        assert!(
+            db.redo(6).unwrap().is_none(),
+            "a new edit discards the redo stack"
+        );
+        assert!(matches!(
+            db.write(|tx| Batch::begin(tx, "x", 7)?.set_track_field(
+                tx,
+                1,
+                TrackField::Title,
+                &serde_json::json!({"a": 1}),
+                7
+            )),
+            Err(DbError::Invalid(_))
+        ));
+    }
+}
