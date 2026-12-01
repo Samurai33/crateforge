@@ -3,6 +3,7 @@
 import { defaultRangeExtractor, type Range, useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import {
+  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
   memo,
@@ -64,6 +65,9 @@ export interface GridProps<R> {
   onActiveChange?: (index: number) => void;
   /** Enter / double click. */
   onActivate?: (index: number) => void;
+  /** Makes rows draggable; fill `e.dataTransfer` for the row at `index` (e.g. drop on a playlist).
+   *  The keyboard alternative lives with the caller ("Add to playlist…"). */
+  onRowDragStart?: (index: number, e: DragEvent) => void;
   /** Changing this (e.g. the query) resets focus to the top and scrolls to the start. */
   resetKey?: string;
   /** Shown instead of rows when `rowCount` is 0. */
@@ -118,6 +122,7 @@ export function Grid<R>({
   onSelectionChange,
   onActiveChange,
   onActivate,
+  onRowDragStart,
   resetKey,
   empty,
   loadingLabel,
@@ -599,6 +604,7 @@ export function Grid<R>({
               loadingLabel={loadingLabel}
               onMouseDown={onRowMouseDown}
               onDoubleClick={onActivate}
+              onDragStart={onRowDragStart}
             />
           ))}
         </div>
@@ -625,6 +631,7 @@ interface GridRowProps<R> {
   loadingLabel: string;
   onMouseDown: (index: number, col: number, e: MouseEvent) => void;
   onDoubleClick: ((index: number) => void) | undefined;
+  onDragStart: ((index: number, e: DragEvent) => void) | undefined;
 }
 
 function GridRowInner<R>({
@@ -645,6 +652,7 @@ function GridRowInner<R>({
   loadingLabel,
   onMouseDown,
   onDoubleClick,
+  onDragStart,
 }: GridRowProps<R>) {
   return (
     <div
@@ -655,6 +663,8 @@ function GridRowInner<R>({
       data-active={active || undefined}
       data-editing={editing ? true : undefined}
       onDoubleClick={() => onDoubleClick?.(index)}
+      draggable={onDragStart !== undefined && !editing}
+      onDragStart={onDragStart ? (e) => onDragStart(index, e) : undefined}
       className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[editing]:z-20 data-[active]:outline-1 data-[active]:outline-focus data-[active]:-outline-offset-1 aria-selected:bg-selection aria-selected:text-selection-fg"
       style={{ transform: `translateY(${top}px)`, height }}
     >

@@ -446,6 +446,8 @@ export type ListNode_Deserialize = {
 	tracks?: number | null,
 	/**  The same track appears more than once (PL-01 warning). */
 	duplicates: boolean,
+	/**  A smartlist's rules (for the rule chips next to its name, PL-08). */
+	rules?: SmartRules_Deserialize | null,
 };
 
 /**  One list in the sidebar tree (flat, in tree order: parent before children, siblings by order). */
@@ -458,6 +460,8 @@ export type ListNode_Serialize = {
 	tracks: number | null,
 	/**  The same track appears more than once (PL-01 warning). */
 	duplicates: boolean,
+	/**  A smartlist's rules (for the rule chips next to its name, PL-08). */
+	rules: SmartRules_Serialize | null,
 };
 
 /**  What the grid shows. */

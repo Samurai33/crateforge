@@ -72,6 +72,8 @@ pub struct ListNode {
     pub tracks: Option<u32>,
     /// The same track appears more than once (PL-01 warning).
     pub duplicates: bool,
+    /// A smartlist's rules (for the rule chips next to its name, PL-08).
+    pub rules: Option<SmartRules>,
 }
 
 /// A list in "Recently deleted" (with everything that was inside it).
@@ -366,7 +368,7 @@ impl Db {
     pub fn lists(&self) -> Result<Vec<ListNode>> {
         self.read(|conn| {
             let mut stmt = conn.prepare_cached(
-                "SELECT p.id, p.parent_id, p.name, p.kind, c.n, c.n - c.distinct_n
+                "SELECT p.id, p.parent_id, p.name, p.kind, c.n, c.n - c.distinct_n, p.smart_rules
                  FROM playlist p
                  LEFT JOIN (SELECT playlist_id, count(*) AS n, count(DISTINCT track_id) AS distinct_n
                             FROM playlist_track GROUP BY playlist_id) c ON c.playlist_id = p.id
@@ -378,18 +380,19 @@ impl Db {
                 let kind: String = r.get(3)?;
                 let n: Option<i64> = r.get(4)?;
                 let dupes: Option<i64> = r.get(5)?;
+                let rules: Option<String> = r.get(6)?;
                 Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, Option<i64>>(1)?,
+                    (r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?),
                     r.get::<_, String>(2)?,
                     kind,
                     n,
                     dupes,
+                    rules,
                 ))
             })?;
             let mut all = Vec::new();
             for row in rows {
-                let (id, parent, name, kind, n, dupes) = row?;
+                let ((id, parent), name, kind, n, dupes, rules) = row?;
                 let Some(kind) = ListKind::from_sql(&kind) else {
                     continue;
                 };
@@ -401,6 +404,9 @@ impl Db {
                     tracks: (kind == ListKind::Playlist)
                         .then(|| u32::try_from(n.unwrap_or(0)).unwrap_or(u32::MAX)),
                     duplicates: dupes.unwrap_or(0) > 0,
+                    rules: (kind == ListKind::Smart)
+                        .then(|| rules.and_then(|j| serde_json::from_str(&j).ok()))
+                        .flatten(),
                 };
                 all.push((id, parent, node));
             }

@@ -1,5 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bookmark, FolderInput, Library } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Bookmark,
+  FolderInput,
+  Library,
+  ListPlus,
+  Minus,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -8,12 +18,16 @@ import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from 
 import { Grid, type GridSort } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
+import { toRanges } from '../edit/shared';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
+import { useListAction, useLists } from '../playlists/api';
+import { TRACKS_TYPE } from '../playlists/components/PlaylistTree';
+import { useListUi } from '../playlists/store';
 import { resolvedLayout, useColumnCatalog, visibleColumns } from './columns';
 import { ColumnsMenu } from './components/ColumnsMenu';
 import { useImportFolder } from './useImport';
-import { useTrackWindow } from './useTrackWindow';
+import { sourceOf, useTrackWindow } from './useTrackWindow';
 
 interface Props {
   onSelectTrack: (track: TrackRow | undefined, count: number) => void;
@@ -26,27 +40,29 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const locale = i18n.resolvedLanguage ?? 'en';
   const search = useUi((s) => s.search);
   const sort = useUi((s) => s.sort);
+  const listId = useUi((s) => s.listId);
   const setSort = useUi((s) => s.setSort);
   const setStatus = useUi((s) => s.setStatus);
   const setDialog = useUi((s) => s.setDialog);
-  const data = useTrackWindow(search, sort);
+  const data = useTrackWindow(search, sort, listId);
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
   const { refresh, getRow } = data;
   const player = usePlayerActions();
 
+  const libraryVersion = useUi((s) => s.libraryVersion);
   useEffect(() => {
-    if (refreshToken > 0) {
+    if (refreshToken > 0 || libraryVersion > 0) {
       refresh();
     }
-  }, [refreshToken, refresh]);
+  }, [refreshToken, libraryVersion, refresh]);
 
   // New query → clear the selection (indexes refer to the old order).
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on query change only
   useEffect(() => {
     setSelection(new Set());
     setActiveIndex(undefined);
-  }, [search, sort]);
+  }, [search, sort, listId]);
 
   // Bulk edit / find & replace act on the selection (positions in this search + sort).
   const setSelectionInStore = useUi((s) => s.setSelection);
@@ -158,11 +174,96 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const total = data.total ?? 0;
   const gridSort = sort.map((s) => ({ columnId: s.column, descending: s.descending }));
 
+  // ---- list mode (PL-01): the grid shows a playlist, folder or smartlist ----
+  const lists = useLists();
+  const current = listId === null ? undefined : lists.data?.find((n) => n.id === listId);
+  const openListDialog = useListUi((s) => s.open);
+  const listAction = useListAction();
+  const isPlaylist = current?.kind === 'playlist';
+  // Manual order: a playlist with no sort and no search; only then rows = entries in order.
+  const manualOrder = isPlaylist && sort.length === 0 && search.trim() === '';
+  const query = useCallback(
+    () => ({
+      offset: 0,
+      limit: 1,
+      sort,
+      search: search.trim() === '' ? null : search,
+      source: sourceOf(listId),
+    }),
+    [listId, search, sort],
+  );
+  const selectedEntries = useCallback(async () => {
+    const ranges = toRanges([...selection]);
+    return ranges.length === 0 ? [] : commands.listEntriesAt(query(), ranges);
+  }, [query, selection]);
+  const removeEntries = useCallback(async () => {
+    if (!isPlaylist || listId === null || selection.size === 0) {
+      return;
+    }
+    const entries = await selectedEntries();
+    const removed = await listAction(
+      () => commands.listRemoveEntries(listId, entries),
+      t('lists.removed', { count: entries.length, formatted: formatCount(entries.length, locale) }),
+    );
+    if (removed !== undefined) {
+      setSelection(new Set());
+    }
+  }, [isPlaylist, listAction, listId, locale, selectedEntries, selection.size, t]);
+  const moveEntries = useCallback(
+    async (delta: -1 | 1) => {
+      if (!manualOrder || listId === null || selection.size === 0) {
+        return;
+      }
+      const positions = [...selection].sort((a, b) => a - b);
+      const first = positions[0] ?? 0;
+      const last = positions[positions.length - 1] ?? 0;
+      if ((delta < 0 && first === 0) || (delta > 0 && last >= total - 1)) {
+        return;
+      }
+      const before = delta < 0 ? first - 1 : last + 2;
+      const done = await listAction(() => commands.listMoveEntries(listId, positions, before));
+      if (done !== undefined) {
+        // The block moved as one: keep it selected at its new place.
+        const start = delta < 0 ? first - 1 : first + 1;
+        setSelection(new Set(positions.map((_, i) => start + i)));
+        setStatus(t(delta < 0 ? 'lists.movedUp' : 'lists.movedDown'));
+      }
+    },
+    [listAction, listId, manualOrder, selection, setStatus, t, total],
+  );
+  // Delete removes from the playlist; Alt+↑/↓ moves the selection (manual order only).
+  const onListKeys = (e: React.KeyboardEvent) => {
+    if (!isPlaylist || e.target instanceof HTMLInputElement) {
+      return;
+    }
+    if (e.key === 'Delete' || (e.key === 'Backspace' && isModKeyLike(e))) {
+      e.preventDefault();
+      e.stopPropagation();
+      void removeEntries();
+    } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      e.stopPropagation();
+      void moveEntries(e.key === 'ArrowUp' ? -1 : 1);
+    }
+  };
+  // Dragging rows carries their grid positions; the drop target resolves them to tracks.
+  const onRowDragStart = useCallback(
+    (index: number, e: React.DragEvent) => {
+      const rows = selection.has(index) ? [...selection] : [index];
+      e.dataTransfer.setData(TRACKS_TYPE, JSON.stringify({ ranges: toRanges(rows) }));
+      e.dataTransfer.setData('text/plain', t('lists.dragTracks', { count: rows.length }));
+      e.dataTransfer.effectAllowed = 'copy';
+    },
+    [selection, t],
+  );
+  const headerBtn =
+    'flex min-h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
+
   return (
     <section aria-labelledby="library-heading" className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-3 px-3 py-2">
         <h1 id="library-heading" className="font-semibold text-base">
-          {t('nav.library')}
+          {current?.name ?? t('nav.library')}
         </h1>
         <p className="text-fg-muted" aria-live="polite">
           {data.total === undefined
@@ -170,6 +271,62 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
             : t('library.count', { count: total, formatted: formatCount(total, locale) })}
         </p>
         <span className="flex-1" />
+        {isPlaylist && (
+          <>
+            <Button
+              aria-keyshortcuts="Alt+ArrowUp"
+              isDisabled={!manualOrder || selection.size === 0}
+              onPress={() => void moveEntries(-1)}
+              className={headerBtn}
+            >
+              <ArrowUp aria-hidden="true" size={14} />
+              {t('lists.moveUp')}
+            </Button>
+            <Button
+              aria-keyshortcuts="Alt+ArrowDown"
+              isDisabled={!manualOrder || selection.size === 0}
+              onPress={() => void moveEntries(1)}
+              className={headerBtn}
+            >
+              <ArrowDown aria-hidden="true" size={14} />
+              {t('lists.moveDown')}
+            </Button>
+            <Button
+              aria-keyshortcuts="Delete"
+              isDisabled={selection.size === 0}
+              onPress={() => void removeEntries()}
+              className={headerBtn}
+            >
+              <Minus aria-hidden="true" size={14} />
+              {t('lists.removeFromPlaylist')}
+            </Button>
+          </>
+        )}
+        {current?.kind === 'smart' && current.id !== null && (
+          <Button
+            onPress={() =>
+              void listAction(() => commands.listRules(current.id ?? 0)).then(
+                (rules) =>
+                  rules &&
+                  openListDialog({
+                    kind: 'rules',
+                    id: current.id ?? 0,
+                    name: current.name,
+                    parent: current.parent,
+                    rules,
+                  }),
+              )
+            }
+            className={headerBtn}
+          >
+            <SlidersHorizontal aria-hidden="true" size={14} />
+            {t('smart.edit')}
+          </Button>
+        )}
+        <Button onPress={() => openListDialog({ kind: 'addTo' })} className={headerBtn}>
+          <ListPlus aria-hidden="true" size={14} />
+          {t('lists.addTo')}
+        </Button>
         <ColumnsMenu catalog={catalog} />
         <Button
           onPress={() => setDialog('saveView')}
@@ -191,7 +348,10 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           {t(`errors.${data.error}`)}
         </p>
       )}
-      <div className="min-h-0 flex-1 border-border border-t">
+      {isPlaylist && !manualOrder && (
+        <p className="mx-3 mb-2 text-fg-muted text-xs">{t('lists.manualOrderHint')}</p>
+      )}
+      <div className="min-h-0 flex-1 border-border border-t" onKeyDownCapture={onListKeys}>
         <Grid
           label={t('library.gridLabel')}
           rowCount={total}
@@ -208,8 +368,9 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onSelectionChange={onSelectionChange}
           onActiveChange={setActiveIndex}
           onActivate={onActivate}
+          onRowDragStart={onRowDragStart}
           loadingLabel={t('app.loading')}
-          resetKey={`${search}\u0000${JSON.stringify(sort)}`}
+          resetKey={`${listId ?? ''}\u0000${search}\u0000${JSON.stringify(sort)}`}
           empty={
             data.total === undefined ? (
               <p className="px-3 py-4 text-fg-muted">{t('app.loading')}</p>
@@ -272,4 +433,9 @@ function MissingBanner({ count }: { count: number }) {
       </Button>
     </div>
   );
+}
+
+/** Mod+Backspace also removes (the Mac habit for "delete"). */
+function isModKeyLike(e: React.KeyboardEvent): boolean {
+  return e.metaKey || e.ctrlKey;
 }

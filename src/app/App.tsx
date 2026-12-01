@@ -21,6 +21,7 @@ import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
 import { PlayerBar } from '../features/player/components/PlayerBar';
+import { ListDialogs } from '../features/playlists/components/ListDialogs';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
@@ -327,6 +328,7 @@ export function App() {
       <FindReplaceDialog />
       <ManageTagsDialog onEdited={onEdited} />
       <SaveViewDialog />
+      <ListDialogs />
       <RemapDialog />
       {/* data-live-announcer: React Aria keeps this region visible to assistive tech while a modal
           dialog hides the rest of the app, so messages still get announced. */}
