@@ -26,3 +26,9 @@ pub(crate) struct RelocatePlanReady {
 pub(crate) struct WaveformReady {
     pub(crate) track_id: f64,
 }
+
+/// The user clicked a native menu item; `id` is the command-palette action to run (SYS-09).
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub(crate) struct MenuAction {
+    pub(crate) id: String,
+}

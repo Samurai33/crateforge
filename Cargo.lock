@@ -881,6 +881,7 @@ dependencies = [
  "tauri-specta",
  "tracing",
  "tracing-subscriber",
+ "zstd",
 ]
 
 [[package]]

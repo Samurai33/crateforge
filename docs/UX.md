@@ -25,6 +25,7 @@ Nielsen heuristics. Verified at release gate with axe-core + manual VoiceOver/NV
 
 ## 3. Platform conventions
 - Native menu bar (Tauri menu API) with standard items (Edit → Undo/Redo/Cut/Copy/Paste/Select All; Window; Help). Native context menus for table rows.
+> NOTE: custom menu items have no native accelerator. The webview already handles those shortcuts (`src/lib/shortcuts.ts`), and a native accelerator would steal the keys from text fields. Items show the shortcut hint only through the palette; clicking one emits the `MenuAction { id }` event and the UI runs the palette action with that id.
 - Modifier: `Mod` = Cmd on mac, Ctrl elsewhere — defined once in `src/lib/shortcuts.ts`; shortcuts editable (SYS-05) with conflict detection.
 - Window: remember size/position/maximized; mac traffic lights with overlay title bar; Windows Snap layouts work; min size 1024×640.
 - Native file/folder pickers (dialog plugin, scoped), drag files from Finder/Explorer onto the app.

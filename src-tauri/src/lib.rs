@@ -2,16 +2,20 @@
 #![forbid(unsafe_code)]
 
 mod art_protocol;
+mod backups;
 mod cache;
 mod cleanup;
 mod commands;
+mod diagnostics;
 mod dupes;
 mod events;
 mod fixes;
 mod health;
+mod menu;
 mod missing;
 mod playlists;
 mod recipe;
+mod settings;
 mod state;
 mod sync;
 mod tags;
@@ -160,6 +164,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             health::health_hide,
             health::health_reset,
             health::health_backup_now,
+            backups::backups_list,
+            backups::backups_create,
+            backups::backups_restore,
+            backups::backups_delete,
+            backups::backups_reveal,
             health::health_delete_empty_playlists,
             cleanup::cleanup_values,
             cleanup::cleanup_rename,
@@ -185,12 +194,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             sync::sync_export_preview,
             sync::sync_export,
             sync::sync_last_report,
+            settings::settings_get,
+            settings::settings_set,
+            settings::settings_pick_app_path,
+            settings::settings_clear_app_path,
+            diagnostics::diagnostics_save,
+            menu::menu_set_labels,
         ])
         .events(collect_events![
             events::JobUpdated,
             events::PlayerChanged,
             events::RelocatePlanReady,
-            events::WaveformReady
+            events::WaveformReady,
+            events::MenuAction
         ])
         // The error contract every fallible command uses (ARCHITECTURE.md §3).
         .typ::<cf_core::ApiError>()
@@ -198,11 +214,17 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
 
 /// Starts the application.
 pub fn run() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    {
+        use tracing_subscriber::{layer::SubscriberExt as _, util::SubscriberInitExt as _};
+        let filter =
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+        // The second layer keeps the last log lines for the diagnostic bundle (SYS-10).
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(tracing_subscriber::fmt::layer())
+            .with(diagnostics::LogLayer)
+            .init();
+    }
 
     cf_tags::init_limits();
     let builder = specta_builder();
@@ -215,11 +237,13 @@ pub fn run() -> anyhow::Result<()> {
                 art_protocol::handle(&ctx, &request, responder);
             },
         )
+        .on_menu_event(menu::on_event)
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
             let state = state::AppState::init(app.handle())?;
             app.manage(state);
+            menu::install(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())?;

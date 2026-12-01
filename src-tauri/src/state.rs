@@ -11,9 +11,6 @@ use tauri_specta::Event as _;
 
 use crate::events::{JobUpdated, PlayerChanged};
 
-/// Backups kept by the automatic pre-write snapshot (E11 replaces this with the full policy).
-const KEEP_BACKUPS: usize = 20;
-
 #[derive(Debug)]
 pub(crate) struct AppState {
     pub(crate) db: Arc<Db>,
@@ -83,6 +80,7 @@ impl AppState {
             .app_cache_dir()
             .context("resolving app cache dir")?;
         let cache = Arc::new(crate::cache::Cache::new(cache_dir)?);
+        crate::backups::spawn_daily(Arc::clone(&db), jobs.clone(), backups.clone());
         Ok(Self {
             db,
             jobs,
@@ -297,7 +295,7 @@ impl cf_audio::player::PlayerEvents for Emitter {
     }
 }
 
-/// SYS-01 minimum: snapshot the library before every write job, keep the newest few.
+/// SYS-01: snapshot the library (compressed) before every write job; retention in `backups`.
 struct AutoBackup {
     db: Arc<Db>,
     dir: PathBuf,
@@ -306,62 +304,13 @@ struct AutoBackup {
 
 impl BeforeWrite for AutoBackup {
     fn before_write(&self, job: &JobInfo) -> Result<(), JobError> {
-        let name = format!("{}-job{}.db", cf_core::time::now_ms(), job.id);
-        let target = self
-            .policy
-            .check_new(self.dir.join(name))
-            .map_err(|e| JobError::failed("errors.backup_failed", e))?;
-        self.db
-            .backup_to(target.as_path())
-            .map_err(|e| JobError::failed("errors.backup_failed", e))?;
-        self.prune(target.as_path());
-        Ok(())
+        crate::backups::write_backup(
+            &self.db,
+            &self.dir,
+            &self.policy,
+            crate::backups::Tag::Job(job.id),
+        )
+        .map(drop)
+        .map_err(|e| JobError::failed("errors.backup_failed", format!("{e:#}")))
     }
-}
-
-impl AutoBackup {
-    /// Keeps the newest `KEEP_BACKUPS` auto-backups. Only files named `<ms>-job<id>.db` count,
-    /// ordered by their parsed timestamp; `just_written` is never deleted.
-    fn prune(&self, just_written: &std::path::Path) {
-        let Ok(entries) = std::fs::read_dir(&self.dir) else {
-            return;
-        };
-        let mut backups: Vec<(i64, PathBuf)> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter_map(|p| auto_backup_ts(&p).map(|ts| (ts, p)))
-            .collect();
-        backups.sort_unstable_by_key(|(ts, _)| std::cmp::Reverse(*ts));
-        for (_, old) in backups.into_iter().skip(KEEP_BACKUPS) {
-            if old == just_written {
-                continue;
-            }
-            if let Ok(guarded) = self.policy.check(&old)
-                && !guarded.is_root()
-                && let Err(e) = std::fs::remove_file(guarded.as_path())
-            {
-                tracing::warn!(error = %e, "failed to prune old backup");
-            }
-        }
-    }
-}
-
-/// Timestamp of the newest auto-backup in `dir`, if any.
-pub(crate) fn last_auto_backup(dir: &std::path::Path) -> Option<i64> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter_map(|e| auto_backup_ts(&e.path()))
-        .max()
-}
-
-/// Parses `<ms>-job<id>.db`; anything else is not ours to prune.
-fn auto_backup_ts(path: &std::path::Path) -> Option<i64> {
-    let name = path.file_name()?.to_str()?;
-    let (ts, rest) = name.split_once("-job")?;
-    let id = rest.strip_suffix(".db")?;
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    (digits(ts) && digits(id))
-        .then(|| ts.parse().ok())
-        .flatten()
 }

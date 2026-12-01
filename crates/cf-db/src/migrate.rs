@@ -19,6 +19,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_track_encoder.sql"),
 ];
 
+/// The schema version this build writes (`PRAGMA user_version` of a fully migrated library).
+pub(crate) fn latest_version() -> i64 {
+    i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX)
+}
+
 /// Migrates to the latest version. An existing library is snapshotted first
 /// (`<db>.pre-v<N>.bak`), because a migration is a write to user data (SAFE-04).
 pub(crate) fn run(conn: &mut Connection, db_path: &Path) -> Result<()> {

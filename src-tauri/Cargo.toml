@@ -38,6 +38,8 @@ cf-dedupe = { path = "../crates/cf-dedupe" }
 cf-formats = { path = "../crates/cf-formats" }
 cf-tags = { path = "../crates/cf-tags" }
 serde_json = "1.0.154"
+# Compresses library backups (SYS-01); same version as cf-audio, already in the tree and lockfile.
+zstd = "0.14.5"
 tauri-plugin-dialog = "2.9.0"
 # Reveal in Finder/Explorer only (SECURITY.md §4); used from Rust, the plugin is not registered for JS.
 tauri-plugin-opener = "2.7.3"
