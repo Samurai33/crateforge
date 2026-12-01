@@ -1,0 +1,10 @@
+[package]
+name = "cf-scan"
+description = "CrateForge: Filesystem walking, watch folders, hashing and the fs_guard path policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

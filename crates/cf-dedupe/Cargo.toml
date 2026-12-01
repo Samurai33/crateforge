@@ -1,0 +1,10 @@
+[package]
+name = "cf-dedupe"
+description = "CrateForge: Duplicate detection engine (worded, fielded, tags, contents, audio)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

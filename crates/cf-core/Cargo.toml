@@ -1,0 +1,15 @@
+[package]
+name = "cf-core"
+description = "CrateForge: Domain types (Track, Cue, Playlist, …) and the API error contract. No IO."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+specta.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

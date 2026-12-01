@@ -1,0 +1,26 @@
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import en from '../locales/en.json';
+import ptBR from '../locales/pt-BR.json';
+
+export const LANGUAGES = [
+  { code: 'en', label: 'English' },
+  { code: 'pt-BR', label: 'Português (Brasil)' },
+] as const;
+
+const preferred = navigator.languages.find((l) => l.toLowerCase().startsWith('pt')) ? 'pt-BR' : 'en';
+
+void i18n.use(initReactI18next).init({
+  resources: { en: { translation: en }, 'pt-BR': { translation: ptBR } },
+  lng: preferred,
+  fallbackLng: 'en',
+  interpolation: { escapeValue: false }, // React already escapes
+  returnNull: false,
+});
+
+i18n.on('languageChanged', (lng) => {
+  document.documentElement.lang = lng;
+});
+document.documentElement.lang = preferred;
+
+export default i18n;
