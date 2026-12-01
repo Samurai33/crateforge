@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fixes-ignore"
+description = "Enables the fixes_ignore command without any pre-configured scope."
+commands.allow = ["fixes_ignore"]
+
+[[permission]]
+identifier = "deny-fixes-ignore"
+description = "Denies the fixes_ignore command without any pre-configured scope."
+commands.deny = ["fixes_ignore"]

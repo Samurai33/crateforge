@@ -635,8 +635,13 @@ dependencies = [
  "cf-core",
  "image",
  "lofty",
+ "rayon",
+ "regex",
+ "serde",
  "sha2",
+ "specta",
  "thiserror 2.0.21",
+ "unicode-normalization",
 ]
 
 [[package]]

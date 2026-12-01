@@ -157,6 +157,44 @@ export const commands = {
 	 *  smartlist being edited, so a reference back to it is reported as a cycle.
 	 */
 	smartCount: (list: number | null, rules: SmartRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("smart_count", { list, rules }, options),
+	/**  Starts a scan of the whole library; the counts land in [`fixes_counts`]. Returns the job id. */
+	fixesScan: (options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_scan", undefined, options),
+	/**  The last scan's counts (empty until a scan ran). */
+	fixesCounts: (options?: InvokeOptions) => __TAURI_INVOKE<FixScan_Serialize>("fixes_counts", undefined, options),
+	/**  What one fix would change: the total and the first rows, ignored tracks left out. */
+	fixesPreview: (fix: FixId, options?: InvokeOptions) => __TAURI_INVOKE<FixPreview_Serialize>("fixes_preview", { fix }, options),
+	/**
+	 *  Applies `fix` to the given tracks (suggestions recomputed from the current tags) as one
+	 *  undoable write job (backup first). `all` = every track the fix finds, ignoring `track_ids`.
+	 */
+	fixesApply: (fix: FixId, trackIds: (number | null)[], all: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_apply", { fix, trackIds, all }, options),
+	/**  Ignores (or stops ignoring) a fix for the given tracks. Returns how many changed. */
+	fixesIgnore: (fix: FixId, trackIds: (number | null)[], ignored: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_ignore", { fix, trackIds, ignored }, options),
+	/**  Forgets every "ignore" of a fix. */
+	fixesResetIgnores: (fix: FixId, options?: InvokeOptions) => __TAURI_INVOKE<number>("fixes_reset_ignores", { fix }, options),
+	healthGet: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryHealth_Serialize>("health_get", undefined, options),
+	/**  Snoozes an item for a week (`dismiss = false`) or hides it until reset (`dismiss = true`). */
+	healthHide: (item: HealthItem, dismiss: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("health_hide", { item, dismiss }, options),
+	/**  Shows every snoozed or dismissed item again. */
+	healthReset: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_reset", undefined, options),
+	/**  Takes a library backup now (the same snapshot every write job takes first). */
+	healthBackupNow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_backup_now", undefined, options),
+	/**  Moves every empty playlist to "Recently deleted" as one undoable action. Returns the count. */
+	healthDeleteEmptyPlaylists: (options?: InvokeOptions) => __TAURI_INVOKE<number>("health_delete_empty_playlists", undefined, options),
+	cleanupValues: (field: EditField, options?: InvokeOptions) => __TAURI_INVOKE<CleanupData>("cleanup_values", { field }, options),
+	/**
+	 *  Renames / merges `from` into `to` (`None` or blank = clear the field) in `field` and the
+	 *  `also` fields, as one undoable action (backed up first when many tracks change). Returns how
+	 *  many track fields changed.
+	 */
+	cleanupRename: (field: EditField, also: EditField[], from: string[], to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_rename", { field, also, from, to }, options),
+	cleanupLock: (field: EditField, values: string[], locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("cleanup_lock", { field, values, locked }, options),
+	/**  Copies values into custom tags of `category` (created if needed). Returns tracks tagged. */
+	cleanupToTags: (field: EditField, values: string[], category: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_to_tags", { field, values, category }, options),
+	/**  What the recipe would change, exactly (computed in a transaction that is rolled back). */
+	recipePreview: (trackIds: (number | null)[], steps: RecipeStep_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<RecipePreview_Serialize>("recipe_preview", { trackIds, steps }, options),
+	/**  Applies the recipe as one undoable action, in a write job (backup first). Returns the job id. */
+	recipeApply: (trackIds: (number | null)[], steps: RecipeStep_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<number>("recipe_apply", { trackIds, steps }, options),
 };
 
 /** Events */
@@ -268,6 +306,15 @@ export type BulkPreview_Serialize = {
 	sample: BulkChange_Serialize[],
 };
 
+export type CaseMode = "upper" | "lower" | "title" | "sentence";
+
+export type CleanupData = {
+	/**  Every distinct value, most tracks first. */
+	values: FieldValue[],
+	/**  Values that look like spellings of the same thing. */
+	groups: MergeGroup[],
+};
+
 /**  Grid columns: order, hidden ids and widths (px). Ids are the grid's own column ids. */
 export type ColumnLayout = {
 	order: string[],
@@ -367,6 +414,23 @@ export type ErrorCode =
 /**  Unexpected failure; see `detail`. */
 "internal";
 
+/**  A suggested value for one field (`None` clears it). */
+export type FieldChange = FieldChange_Serialize | FieldChange_Deserialize;
+
+/**  A suggested value for one field (`None` clears it). */
+export type FieldChange_Deserialize = {
+	field: FixField,
+	old?: string | null,
+	new?: string | null,
+};
+
+/**  A suggested value for one field (`None` clears it). */
+export type FieldChange_Serialize = {
+	field: FixField,
+	old: string | null,
+	new: string | null,
+};
+
 /**  What kind of value a field holds; decides its operators. */
 export type FieldKind = "text" | "number" | "date" | "key" | "color" | "tag" | "list" | "flag" | 
 /**  A search query (one text value). */
@@ -390,6 +454,73 @@ export type FieldSummary_Serialize = {
 	value: string | null,
 	mixed: boolean,
 };
+
+export type FieldValue = {
+	value: string,
+	tracks: number,
+	locked: boolean,
+};
+
+export type FixCount = {
+	fix: FixId,
+	count: number,
+};
+
+/**  Text fields a fix may read or change. */
+export type FixField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "bpm";
+
+/**  Every built-in fix, in the order the Quick Fixes list shows them. */
+export type FixId = "trim_whitespace" | "remove_original_mix" | "extract_feat_from_title" | "normalize_feat" | "extract_remixer" | "artist_title_from_filename" | "split_artist_in_title" | "remove_track_number_prefix" | "remove_key_bpm_prefix" | "remove_catalog_number" | "remove_urls_junk" | "fix_encoding" | "replace_underscores" | "trim_symbols" | "fix_casing" | "remove_empty_brackets" | "unify_brackets" | "genre_normalize" | "bpm_halve_double" | "year_invalid" | "fill_album_artist" | "comment_cleanup" | "remove_dup_artists";
+
+export type FixPreview = FixPreview_Serialize | FixPreview_Deserialize;
+
+export type FixPreviewRow = FixPreviewRow_Serialize | FixPreviewRow_Deserialize;
+
+export type FixPreviewRow_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	artist?: string | null,
+	changes: FieldChange_Deserialize[],
+};
+
+export type FixPreviewRow_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	artist: string | null,
+	changes: FieldChange_Serialize[],
+};
+
+export type FixPreview_Deserialize = {
+	/**  Tracks the fix would change (ignored ones left out). */
+	total: number,
+	/**  The first [`PREVIEW_ROWS`] of them. */
+	rows: FixPreviewRow_Deserialize[],
+};
+
+export type FixPreview_Serialize = {
+	/**  Tracks the fix would change (ignored ones left out). */
+	total: number,
+	/**  The first [`PREVIEW_ROWS`] of them. */
+	rows: FixPreviewRow_Serialize[],
+};
+
+/**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
+export type FixScan = FixScan_Serialize | FixScan_Deserialize;
+
+/**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
+export type FixScan_Deserialize = {
+	scannedAt?: number | null,
+	counts: FixCount[],
+};
+
+/**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
+export type FixScan_Serialize = {
+	scannedAt: number | null,
+	counts: FixCount[],
+};
+
+/**  Items the page can show. Closed set: it is also the key stored for snooze/dismiss. */
+export type HealthItem = "missingFiles" | "backupOverdue" | "unanalyzed" | "noCues" | "quickFixes" | "emptyPlaylists" | "tooManyGenres";
 
 /**  Snapshot of a job, sent to the UI. */
 export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;
@@ -439,6 +570,36 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
 
+export type LibraryHealth = LibraryHealth_Serialize | LibraryHealth_Deserialize;
+
+export type LibraryHealth_Deserialize = {
+	tracks: number,
+	addedWeek: number,
+	missing: number,
+	unanalyzed: number,
+	noCues: number,
+	emptyPlaylists: number,
+	genres: number,
+	/**  Newest library backup (epoch ms), `None` = none yet. */
+	lastBackup?: number | null,
+	/**  Items snoozed or dismissed right now. */
+	hidden: HealthItem[],
+};
+
+export type LibraryHealth_Serialize = {
+	tracks: number,
+	addedWeek: number,
+	missing: number,
+	unanalyzed: number,
+	noCues: number,
+	emptyPlaylists: number,
+	genres: number,
+	/**  Newest library backup (epoch ms), `None` = none yet. */
+	lastBackup: number | null,
+	/**  Items snoozed or dismissed right now. */
+	hidden: HealthItem[],
+};
+
 export type ListKind = "folder" | "playlist" | "smart";
 
 /**  One list in the sidebar tree (flat, in tree order: parent before children, siblings by order). */
@@ -483,6 +644,15 @@ export type ListSource = { kind: "library" } |
 /**  How the rules of a list or group combine. */
 export type Match = "all" | "any";
 
+/**  A merge suggestion: `members` (each with its track count) all become `target`. */
+export type MergeGroup = {
+	target: string,
+	/**  Every value in the group except `target`, most tracks first. */
+	members: string[],
+	/**  Tracks across the whole group (target included). */
+	tracks: number,
+};
+
 /**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
 export type Overview = {
 	columns: number,
@@ -526,6 +696,69 @@ export type PlayerStatus_Serialize = {
 	/**  i18n key when `state == error`. */
 	error: string | null,
 };
+
+/**  One line of the preview. */
+export type RecipeChange = RecipeChange_Serialize | RecipeChange_Deserialize;
+
+/**  One line of the preview. */
+export type RecipeChange_Deserialize = 
+/**  `field` is the column (`title`, `incoming`, `date_added`…). */
+{ kind: "field"; trackId: number | null; title?: string | null; field: string; old?: string | null; new?: string | null } | { kind: "tag"; trackId: number | null; title?: string | null; 
+/**  `Category: Tag`. */
+tag: string; added: boolean } | { kind: "playlist"; name: string; removed: number };
+
+/**  One line of the preview. */
+export type RecipeChange_Serialize = 
+/**  `field` is the column (`title`, `incoming`, `date_added`…). */
+{ kind: "field"; trackId: number | null; title: string | null; field: string; old: string | null; new: string | null } | { kind: "tag"; trackId: number | null; title: string | null; 
+/**  `Category: Tag`. */
+tag: string; added: boolean } | { kind: "playlist"; name: string; removed: number };
+
+/**  Fields a recipe can read. Text fields can also be written; number fields only take `Number`. */
+export type RecipeField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | "rating" | "energy";
+
+export type RecipePreview = RecipePreview_Serialize | RecipePreview_Deserialize;
+
+export type RecipePreview_Deserialize = {
+	changes: number,
+	tracks: number,
+	sample: RecipeChange_Deserialize[],
+};
+
+export type RecipePreview_Serialize = {
+	changes: number,
+	tracks: number,
+	sample: RecipeChange_Serialize[],
+};
+
+/**  One step. Ids are custom-tag / category ids (JS numbers). */
+export type RecipeStep = RecipeStep_Serialize | RecipeStep_Deserialize;
+
+/**  One step. Ids are custom-tag / category ids (JS numbers). */
+export type RecipeStep_Deserialize = { op: "copy"; from: RecipeField; to: RecipeField } | { op: "move"; from: RecipeField; to: RecipeField } | 
+/**  `to` becomes `to + separator + from` (just `from` when `to` is empty). */
+{ op: "merge"; from: RecipeField; to: RecipeField; separator: string } | { op: "swap"; a: RecipeField; b: RecipeField } | 
+/**  `field` keeps the text before the first `separator`; `into` gets the rest. */
+{ op: "split"; field: RecipeField; separator: string; into: RecipeField } | { op: "prefix"; field: RecipeField; text: string } | { op: "suffix"; field: RecipeField; text: string } | { op: "case"; field: RecipeField; mode: CaseMode } | { op: "text"; field: RecipeField; preset: TextPreset } | 
+/**  Adds `delta` to a number field, kept inside its valid range; empty values stay empty. */
+{ op: "number"; field: RecipeField; delta: number | null } | 
+/**  `#words` in `field` become custom tags in the category named `category`. */
+{ op: "hashtagTags"; field: RecipeField; category: string } | { op: "replaceTag"; from: number | null; to: number | null } | 
+/**  Removes every custom tag (of one category when given). */
+{ op: "clearTags"; category?: number | null } | { op: "markIncoming"; on: boolean } | { op: "removeFromPlaylists" } | { op: "dateAddedFromFile" };
+
+/**  One step. Ids are custom-tag / category ids (JS numbers). */
+export type RecipeStep_Serialize = { op: "copy"; from: RecipeField; to: RecipeField } | { op: "move"; from: RecipeField; to: RecipeField } | 
+/**  `to` becomes `to + separator + from` (just `from` when `to` is empty). */
+{ op: "merge"; from: RecipeField; to: RecipeField; separator: string } | { op: "swap"; a: RecipeField; b: RecipeField } | 
+/**  `field` keeps the text before the first `separator`; `into` gets the rest. */
+{ op: "split"; field: RecipeField; separator: string; into: RecipeField } | { op: "prefix"; field: RecipeField; text: string } | { op: "suffix"; field: RecipeField; text: string } | { op: "case"; field: RecipeField; mode: CaseMode } | { op: "text"; field: RecipeField; preset: TextPreset } | 
+/**  Adds `delta` to a number field, kept inside its valid range; empty values stay empty. */
+{ op: "number"; field: RecipeField; delta: number | null } | 
+/**  `#words` in `field` become custom tags in the category named `category`. */
+{ op: "hashtagTags"; field: RecipeField; category: string } | { op: "replaceTag"; from: number | null; to: number | null } | 
+/**  Removes every custom tag (of one category when given). */
+{ op: "clearTags"; category: number | null } | { op: "markIncoming"; on: boolean } | { op: "removeFromPlaylists" } | { op: "dateAddedFromFile" };
 
 /**  One proposed relocation, for the review dialog. */
 export type RelocateItem = RelocateItem_Serialize | RelocateItem_Deserialize;
@@ -733,6 +966,14 @@ export type TagInfo = {
 	/**  Tracks carrying this tag. */
 	count: number,
 };
+
+export type TextPreset = 
+/**  Removes `(…)`, `[…]` and `{…}` with what's inside. */
+"removeBrackets" | "removeEmoji" | 
+/**  Keeps letters, digits, spaces and common punctuation. */
+"removeSpecialChars" | 
+/**  Drops a trailing audio file extension (`.mp3`, `.flac`…). */
+"removeExtension";
 
 export type TrackActivity = TrackActivity_Serialize | TrackActivity_Deserialize;
 

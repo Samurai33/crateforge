@@ -6,8 +6,11 @@
 
 pub mod activity;
 pub mod bulk;
+pub mod cleanup;
 pub mod edit;
 pub mod files;
+pub mod fixes;
+pub mod health;
 pub mod history;
 pub mod import;
 pub mod library;
@@ -15,6 +18,7 @@ mod migrate;
 pub mod playlists;
 mod pool;
 pub mod query;
+pub mod recipe;
 pub mod smart;
 pub mod tags;
 pub mod views;
@@ -103,6 +107,16 @@ impl Db {
         let out = f(&tx)?;
         tx.commit()?;
         Ok(out)
+    }
+
+    /// Runs `f` inside a write transaction that is always rolled back: a dry run that shows
+    /// exactly what an action would change (SAFE-04). Holds the writer for its duration.
+    pub fn dry_run<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let mut conn = self.lock_writer();
+        let tx = conn.transaction()?;
+        let out = f(&tx);
+        tx.rollback()?;
+        out
     }
 
     /// Consistent snapshot of the whole database into `dest` (must not exist). Used by backups

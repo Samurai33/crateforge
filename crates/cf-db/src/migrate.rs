@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_path_lc_trigger.sql"),
     include_str!("../migrations/0003_strip_verbatim_paths.sql"),
+    include_str!("../migrations/0004_fix_ignore.sql"),
 ];
 
 /// Migrates to the latest version. An existing library is snapshotted first

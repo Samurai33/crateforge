@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-health-delete-empty-playlists"
+description = "Enables the health_delete_empty_playlists command without any pre-configured scope."
+commands.allow = ["health_delete_empty_playlists"]
+
+[[permission]]
+identifier = "deny-health-delete-empty-playlists"
+description = "Denies the health_delete_empty_playlists command without any pre-configured scope."
+commands.deny = ["health_delete_empty_playlists"]

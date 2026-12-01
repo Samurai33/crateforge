@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fixes-scan"
+description = "Enables the fixes_scan command without any pre-configured scope."
+commands.allow = ["fixes_scan"]
+
+[[permission]]
+identifier = "deny-fixes-scan"
+description = "Denies the fixes_scan command without any pre-configured scope."
+commands.deny = ["fixes_scan"]

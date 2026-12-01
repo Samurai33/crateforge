@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-health-backup-now"
+description = "Enables the health_backup_now command without any pre-configured scope."
+commands.allow = ["health_backup_now"]
+
+[[permission]]
+identifier = "deny-health-backup-now"
+description = "Denies the health_backup_now command without any pre-configured scope."
+commands.deny = ["health_backup_now"]

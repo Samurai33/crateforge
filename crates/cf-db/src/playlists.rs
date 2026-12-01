@@ -481,6 +481,30 @@ impl Db {
         })
     }
 
+    /// Moves every empty playlist (not folders or smartlists) to "Recently deleted" as one
+    /// undoable action (LIB-15). Returns how many were moved.
+    pub fn delete_empty_playlists(&self, now_ms: i64) -> Result<usize> {
+        self.write(|tx| {
+            let ids = {
+                let mut stmt = tx.prepare_cached(
+                    "SELECT p.id FROM playlist p
+                     WHERE p.kind = 'playlist' AND p.deleted_at IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM playlist_track pt WHERE pt.playlist_id = p.id)",
+                )?;
+                stmt.query_map([], |r| r.get::<_, i64>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+            };
+            if ids.is_empty() {
+                return Ok(0);
+            }
+            let batch = Batch::begin(tx, PLAYLIST_LABEL, now_ms)?;
+            for id in &ids {
+                batch.set_list(tx, *id, Aspect::Deleted, &Json::from(now_ms))?;
+            }
+            Ok(ids.len())
+        })
+    }
+
     /// Brings a list back from "Recently deleted" (to the top level if its folder is gone).
     pub fn restore_list(&self, id: i64, now_ms: i64) -> Result<()> {
         self.write(|tx| {

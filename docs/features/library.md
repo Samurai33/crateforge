@@ -25,6 +25,21 @@ Rust-side playback (`cpal` + symphonia) to avoid webview audio limits on formats
 Tabs: Tags (editable), Cues/Grid (mini editor), File (path, format, bitrate, hashes), Playlists (membership), History, Sync (per-app link status).
 > NOTE (E06): tabs Tags · File · Cues · Playlists · History · Sync. Cues and Playlists are read-only lists until E14/E07 bring their editors; Sync lists `app_link` rows until E10 adds status; File has no hashes until E09 computes them. History shows the track's own change log (`edit_log`, newest 200), including undone entries.
 
+## LIB-15 Library health (Home)
+- Sidebar **Home** (and palette "Go to Home") opens a page with counts — tracks, added this week, distinct
+  genres, last backup age (overdue = icon + "Overdue" text, not color alone) — and two groups of items:
+  - **Fix now**: tracks whose file is missing (Show tracks · Relocate), backup older than 7 days or never (Back up now).
+  - **Suggestions**: Quick Fix suggestions (open Quick Fixes), tracks with no BPM or key (`no:analyzed`),
+    tracks with no cues (`no:cues`), empty playlists (move all to Recently deleted, one undo), more than 40
+    genres (open genre cleanup, FIX-05).
+- Each item: **Snooze** (hidden for 7 days) or **Dismiss** (hidden until "Show n hidden items" at the bottom).
+  Stored in `setting.health_hidden` as `{item: until_ms}`.
+> NOTE: "analyzed" = analyzed by us *or* BPM + key present from tags/an import, so a freshly imported
+> Rekordbox library isn't flagged before B2 analysis exists. Search flag `is:analyzed` uses the same rule.
+> NOTE: "Back up now" takes the same snapshot as the automatic pre-write backup (in `backups/auto/`, pruned
+> with them) until E11 adds the full backup policy. "Last sync" is added with E10. Home is not the start
+> screen yet; the start-screen choice is SYS-11 (E11).
+
 ## LIB-08/14 Missing files & portable library
 - Check job: stat every path (parallel), set `missing`. Smartlist rule `file_missing`.
 - Relocate: user chooses root folders → index filenames → match by (filename, size) → (filename) → (partial hash). Preview → apply.
@@ -71,3 +86,15 @@ Rolling: before every mutating job + daily; keep last 20 + 1/week for 3 months. 
 
 ## SYS-03 Local API (P1)
 `axum` on `127.0.0.1:<port>`, bearer token shown in settings. REST: `/tracks?q=`, `/tracks/:id`, `/playlists`, `/playlists/:id/tracks`, `PATCH /tracks/:id`, `/player/{play,pause,load}`. OpenAPI generated (`utoipa`).
+
+## TAG-10 Edit recipes
+- **Edit recipe…** (palette; inspector when several tracks are selected) on the selected tracks: an ordered
+  list of up to 32 steps — copy / move / merge / swap / split fields, prefix / suffix, case (Title, Sentence,
+  UPPER, lower), clean text (brackets, emoji, special characters, file extension), number +/− (clamped to the
+  field's range), `#hashtags` → custom tags (category created if needed), replace tag, clear tags (all or one
+  category), mark / unmark Incoming, remove from all playlists, date added from the file's modified time.
+- Steps run in order per track (a later step sees earlier results). **Preview** is the real write in a
+  rolled-back transaction, so it lists exactly what apply will change. **Apply** is a write job (backup first)
+  and one undo step, playlist removals included.
+> NOTE: saving and sharing recipes is FIX-03 (B2); here a recipe lives only in the dialog. Cue and grid
+> recipe steps are TAG-11 (B2). Copy/move/merge can read number fields but only write text fields.

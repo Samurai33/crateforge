@@ -104,7 +104,7 @@ impl Field {
 }
 
 /// `is:` / `has:` / `no:` values.
-pub const FLAG_NAMES: &[&str] = &["missing", "incoming", "art", "cues", "color"];
+pub const FLAG_NAMES: &[&str] = &["missing", "incoming", "art", "cues", "color", "analyzed"];
 
 /// The WHERE part of a track query.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -250,6 +250,7 @@ fn flag(value: &str, present: bool) -> Option<String> {
         "art" => "coalesce(t.art_sha, '') != ''",
         "cues" => "EXISTS (SELECT 1 FROM cue c WHERE c.track_id = t.id)",
         "color" => "t.color IS NOT NULL",
+        "analyzed" => crate::health::ANALYZED_SQL,
         _ => return None,
     };
     Some(if present {

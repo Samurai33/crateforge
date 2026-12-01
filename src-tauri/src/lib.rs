@@ -3,10 +3,14 @@
 
 mod art_protocol;
 mod cache;
+mod cleanup;
 mod commands;
 mod events;
+mod fixes;
+mod health;
 mod missing;
 mod playlists;
+mod recipe;
 mod state;
 mod tags;
 
@@ -139,6 +143,23 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             playlists::list_rules,
             playlists::list_set_rules,
             playlists::smart_count,
+            fixes::fixes_scan,
+            fixes::fixes_counts,
+            fixes::fixes_preview,
+            fixes::fixes_apply,
+            fixes::fixes_ignore,
+            fixes::fixes_reset_ignores,
+            health::health_get,
+            health::health_hide,
+            health::health_reset,
+            health::health_backup_now,
+            health::health_delete_empty_playlists,
+            cleanup::cleanup_values,
+            cleanup::cleanup_rename,
+            cleanup::cleanup_lock,
+            cleanup::cleanup_to_tags,
+            recipe::recipe_preview,
+            recipe::recipe_apply,
         ])
         .events(collect_events![
             events::JobUpdated,

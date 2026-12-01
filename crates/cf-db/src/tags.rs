@@ -56,6 +56,60 @@ fn clean_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+/// The category named `name` (case-insensitive), created at the end if missing.
+pub(crate) fn ensure_category(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<i64> {
+    let name = clean_name(name)?;
+    if let Some(id) = tx
+        .query_row(
+            "SELECT id FROM tag_category WHERE name = ?1 COLLATE NOCASE",
+            [&name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    {
+        return Ok(id);
+    }
+    let n: i64 = tx.query_row("SELECT count(*) FROM tag_category", [], |r| r.get(0))?;
+    if n >= MAX_CATEGORIES {
+        return Err(DbError::Invalid("too many categories"));
+    }
+    tx.execute(
+        "INSERT INTO tag_category (name, sort_index)
+         VALUES (?1, (SELECT coalesce(max(sort_index), 0) + 1 FROM tag_category))",
+        [&name],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// The tag `name` in `category_id` (case-insensitive), created at the end if missing.
+pub(crate) fn ensure_tag(
+    tx: &rusqlite::Transaction<'_>,
+    category_id: i64,
+    name: &str,
+) -> Result<i64> {
+    let name = clean_name(name)?;
+    if let Some(id) = tx
+        .query_row(
+            "SELECT id FROM tag WHERE category_id = ?1 AND name = ?2 COLLATE NOCASE",
+            params![category_id, name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    {
+        return Ok(id);
+    }
+    let n: i64 = tx.query_row("SELECT count(*) FROM tag", [], |r| r.get(0))?;
+    if n >= MAX_TAGS {
+        return Err(DbError::Invalid("too many tags"));
+    }
+    tx.execute(
+        "INSERT INTO tag (category_id, name, sort_index)
+         VALUES (?1, ?2, (SELECT coalesce(max(sort_index), 0) + 1 FROM tag WHERE category_id = ?1))",
+        params![category_id, name],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
 /// SQL that reads a track's chips as a JSON array (`t` = the track alias).
 pub(crate) const CHIPS_SQL: &str = "(SELECT json_group_array(json_object('id', g.id, 'name', g.name, \
      'category', c.name, 'color', c.color)) FROM track_tag tt JOIN tag g ON g.id = tt.tag_id \

@@ -13,9 +13,13 @@ import {
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
 import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
 import { useQuickTags } from '../features/edit/quickTags';
+import { RecipeDialog } from '../features/edit/RecipeDialog';
 import { useFileActions, useRelocateEvents } from '../features/files/api';
 import { RelocateDialog } from '../features/files/components/RelocateDialog';
 import { RemapDialog } from '../features/files/components/RemapDialog';
+import { CleanupView } from '../features/fixes/CleanupView';
+import { QuickFixesView } from '../features/fixes/QuickFixesView';
+import { HealthView } from '../features/health/HealthView';
 import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
@@ -59,6 +63,8 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.relocate': 'relocate.done',
   'jobs.checkMissing': 'missing.checkDone',
   'jobs.bulkEdit': 'edit.bulkDone',
+  'jobs.fixApply': 'fixes.applied',
+  'jobs.recipe': 'recipe.done',
 };
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform']);
@@ -104,6 +110,14 @@ export function App() {
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
           void queryClient.invalidateQueries({ queryKey: ['track'] });
+          void queryClient.invalidateQueries({ queryKey: ['health'] });
+          if (job.label === 'jobs.fixScan' || job.label === 'jobs.fixApply') {
+            void queryClient.invalidateQueries({ queryKey: ['fixes'] });
+          }
+          if (job.label === 'jobs.fixApply') {
+            // Counts are stale after a fix: rescan in the background.
+            void commands.fixesScan();
+          }
           const done = DONE_MESSAGE[job.label];
           if (done) {
             setStatus(t(done));
@@ -185,6 +199,15 @@ export function App() {
 
   const actions = useMemo<PaletteAction[]>(
     () => [
+      { id: 'home', label: t('palette.actions.home'), run: () => useUi.getState().setView('home') },
+      {
+        id: 'quick-fixes',
+        label: t('palette.actions.quickFixes'),
+        run: () => useUi.getState().setView('quickFixes'),
+      },
+      { id: 'fixes-rescan', label: t('palette.actions.fixesRescan'), run: () => void commands.fixesScan() },
+      { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
+      { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
       { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
@@ -206,6 +229,7 @@ export function App() {
         run: () => setDialog('bulkEdit'),
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
+      { id: 'recipe', label: t('palette.actions.recipe'), run: () => setDialog('recipe') },
       {
         id: 'list-new-playlist',
         label: t('palette.actions.newPlaylist'),
@@ -379,6 +403,12 @@ export function App() {
         <div className="min-h-0 flex-1">
           {view === 'library' ? (
             <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
+          ) : view === 'quickFixes' ? (
+            <QuickFixesView />
+          ) : view === 'home' ? (
+            <HealthView />
+          ) : view === 'genres' || view === 'artists' ? (
+            <CleanupView key={view} kind={view} />
           ) : (
             <ComingSoon />
           )}
@@ -392,6 +422,7 @@ export function App() {
       <RelocateDialog />
       <BulkEditDialog />
       <FindReplaceDialog />
+      <RecipeDialog />
       <ManageTagsDialog onEdited={onEdited} />
       <SaveViewDialog />
       <ListDialogs />
