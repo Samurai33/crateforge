@@ -45,6 +45,9 @@ pub enum DbError {
     /// The action moved or deleted files; undoing it is not supported yet (FILE-04).
     #[error("this action can't be undone")]
     NotUndoable,
+    /// The caller asked to stop (a cancelled job); the transaction was rolled back.
+    #[error("cancelled")]
+    Cancelled,
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;

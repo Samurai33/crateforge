@@ -118,6 +118,11 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>):
         if (typing && (id === 'mod+z' || id === 'mod+shift+z' || id.startsWith('alt+'))) {
           return;
         }
+        // Rating/color, undo and F2 act on the library behind an open dialog: not from inside one.
+        const inDialog = target?.closest('[role="dialog"], [role="alertdialog"]') != null;
+        if (inDialog && (id === 'mod+z' || id === 'mod+shift+z' || id === 'f2' || id.startsWith('alt+'))) {
+          return;
+        }
         const owner = id === 'space' ? OWNS_SPACE : OWNS_PLAIN_KEYS;
         if (PLAIN.has(id) && target?.closest(owner) != null) {
           return;

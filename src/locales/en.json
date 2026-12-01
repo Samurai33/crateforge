@@ -1,7 +1,8 @@
 {
   "common": {
     "cancel": "Cancel",
-    "close": "Close"
+    "close": "Close",
+    "dismiss": "Dismiss"
   },
   "app": {
     "name": "CrateForge",
@@ -63,13 +64,17 @@
     "choose": "Columns",
     "moveUp": "Move {{column}} up",
     "moveDown": "Move {{column}} down",
-    "resizeHint": "Resize a column by dragging the edge of its header, or with Ctrl/⌘+← → in the header row.",
+    "resizeHint": "Resize with − and + here, by dragging the edge of a column header, or with Ctrl/⌘+← → in the header row.",
     "reset": "Reset columns",
     "folder": "Folder",
     "extension": "Extension",
     "modified": "Modified",
     "plays": "Plays",
-    "lastPlayed": "Last played"
+    "lastPlayed": "Last played",
+    "narrower": "Make {{column}} narrower",
+    "wider": "Make {{column}} wider",
+    "moved": "{{column}} moved to position {{position}} of {{total}}.",
+    "resized": "{{column}} is {{width}} px wide."
   },
   "rating": {
     "stars_one": "{{count}} star",
@@ -90,10 +95,15 @@
     "missing": "File missing"
   },
   "grid": {
-    "sortedAsc": "Sorted by {{column}}, ascending. {{count}} tracks",
-    "sortedDesc": "Sorted by {{column}}, descending. {{count}} tracks",
-    "thenBy_one": ", then by {{count}} more column",
-    "thenBy_other": ", then by {{count}} more columns"
+    "sorted_one": "Sorted by {{levels}}. {{formatted}} track",
+    "sorted_other": "Sorted by {{levels}}. {{formatted}} tracks",
+    "levelAsc": "{{column}} ascending",
+    "levelDesc": "{{column}} descending",
+    "sortLimit_one": "Up to {{count}} sort level.",
+    "sortLimit_other": "Up to {{count}} sort levels.",
+    "sortLevelAsc": "Sort level {{level}}, ascending",
+    "sortLevelDesc": "Sort level {{level}}, descending",
+    "sorted_zero": "Sorted by {{levels}}. No tracks"
   },
   "inspector": {
     "title": "Track details",
@@ -310,11 +320,13 @@
     "preview": {
       "button": "Preview",
       "none": "Nothing would change.",
-      "summary_one": "{{formatted}} change on {{tracks}} tracks",
-      "summary_other": "{{formatted}} changes on {{tracks}} tracks",
       "row": "{{title}} · {{field}}",
       "change": "{{old}} → {{new}}",
-      "more": "and {{formatted}} more."
+      "more": "and {{formatted}} more.",
+      "summary_one": "{{changes}} on {{formatted}} track",
+      "summary_other": "{{changes}} on {{formatted}} tracks",
+      "changes_one": "{{formatted}} change",
+      "changes_other": "{{formatted}} changes"
     },
     "apply": "Apply",
     "bulkStarted": "Applying your changes…",
@@ -337,7 +349,8 @@
     "rated_other": "{{count}} stars on the selected tracks ({{formatted}}).",
     "unrated": "Rating removed from the selected tracks ({{formatted}}).",
     "colored": "{{color}} on the selected tracks ({{formatted}}).",
-    "uncolored": "Color removed from the selected tracks ({{formatted}})."
+    "uncolored": "Color removed from the selected tracks ({{formatted}}).",
+    "notSaved": "{{field}} not saved: {{error}}"
   },
   "colors": {
     "none": "No color",
@@ -355,8 +368,6 @@
     "manage": "Manage tags",
     "empty": "No tags yet. Create categories and tags with Manage tags.",
     "hint": "Applies to all selected tracks. Number keys 1–9 toggle the first nine.",
-    "added": "{{tag}} added to {{formatted}} tracks.",
-    "removed": "{{tag}} removed from {{formatted}} tracks.",
     "manageTitle": "Manage tags",
     "manageIntro": "Group tags in categories, for example Vibe (dark, uplifting) or Situation (warm-up, peak time).",
     "newCategory": "New category",
@@ -380,7 +391,13 @@
     "confirmDeleteTagBody_other": "It will be removed from {{formatted}} tracks. This can’t be undone.",
     "confirmDeleteCategoryTitle": "Delete category {{name}}?",
     "confirmDeleteCategoryBody_one": "Its {{formatted}} tag will be deleted and removed from every track. This can’t be undone.",
-    "confirmDeleteCategoryBody_other": "Its {{formatted}} tags will be deleted and removed from every track. This can’t be undone."
+    "confirmDeleteCategoryBody_other": "Its {{formatted}} tags will be deleted and removed from every track. This can’t be undone.",
+    "chip": "{{category}}: {{name}}",
+    "chipCategory": "{{category}}:",
+    "added_one": "{{tag}} added to {{formatted}} track.",
+    "added_other": "{{tag}} added to {{formatted}} tracks.",
+    "removed_one": "{{tag}} removed from {{formatted}} track.",
+    "removed_other": "{{tag}} removed from {{formatted}} tracks."
   },
   "cues": {
     "hot": "Hot cue",
@@ -400,6 +417,9 @@
     "applied": "View {{name}} applied.",
     "deleted": "View {{name}} removed.",
     "delete": "Remove view {{name}}",
-    "badName": "Names need 1 to 64 characters."
+    "badName": "Names need 1 to 64 characters.",
+    "restored": "View {{name}} restored.",
+    "undoDelete": "Undo",
+    "undoDeleteLabel": "Undo: restore view {{name}}"
   }
 }

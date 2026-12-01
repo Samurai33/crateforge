@@ -25,7 +25,10 @@ const SWATCH: Record<TrackColor, string> = {
   purple: 'bg-label-purple',
 };
 
-/** A color dot with the color's name next to it: color is never the only signal (WCAG 1.4.1). */
+/**
+ * A color dot with the color's name next to it: color is never the only signal (WCAG 1.4.1).
+ * `showName={false}`: a decorative dot only — the caller's adjacent text says what it means.
+ */
 export function ColorLabel({ color, showName = true }: { color: TrackColor; showName?: boolean }) {
   const { t } = useTranslation();
   const name = t(`colors.${color}`);
@@ -35,7 +38,7 @@ export function ColorLabel({ color, showName = true }: { color: TrackColor; show
         aria-hidden="true"
         className={`h-2.5 w-2.5 shrink-0 rounded-full border border-border-strong ${SWATCH[color]}`}
       />
-      {showName ? <span className="truncate">{name}</span> : <span className="sr-only">{name}</span>}
+      {showName && <span className="truncate">{name}</span>}
     </span>
   );
 }

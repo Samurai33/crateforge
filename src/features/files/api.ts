@@ -21,7 +21,7 @@ export function useFileActions(): FileActions {
   const setStatus = useUi((s) => s.setStatus);
   const setDialog = useUi((s) => s.setDialog);
   return useMemo(() => {
-    const report = (e: unknown) => setStatus(t(`errors.${toApiError(e).code}`));
+    const report = (e: unknown) => useUi.getState().setError(t(`errors.${toApiError(e).code}`));
     return {
       checkMissing: () => {
         commands.libraryCheckMissing().then(() => setStatus(t('missing.checkStarted')), report);

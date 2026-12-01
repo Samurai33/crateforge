@@ -26,7 +26,7 @@ import {
 } from '../../bindings';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
-import { FIELD_LABEL, PreviewList, TEXT_FIELDS, targetIds } from './shared';
+import { FIELD_LABEL, PreviewList, PreviewStatus, TEXT_FIELDS, targetIds } from './shared';
 
 type Mode = 'keep' | 'set' | 'clear' | 'prepend' | 'append';
 const TEXT_MODES: Mode[] = ['keep', 'set', 'clear', 'prepend', 'append'];
@@ -189,6 +189,7 @@ export function BulkEditDialog() {
                   {error}
                 </p>
               )}
+              <PreviewStatus preview={preview} />
               {preview && <PreviewList preview={preview} />}
             </>
           )}

@@ -69,6 +69,17 @@ export function SearchBox({ inputRef }: { inputRef: React.RefObject<HTMLInputEle
       >
         <Input
           ref={inputRef}
+          // Escape with the suggestions closed clears the query (as the plain search field did);
+          // with them open, the ComboBox closes them first.
+          onKeyDown={(e) => {
+            if (
+              e.key === 'Escape' &&
+              e.currentTarget.getAttribute('aria-expanded') !== 'true' &&
+              text !== ''
+            ) {
+              setText('');
+            }
+          }}
           placeholder={t('search.placeholder')}
           className="w-full min-w-0 bg-transparent outline-none"
         />
@@ -93,7 +104,7 @@ export function SearchBox({ inputRef }: { inputRef: React.RefObject<HTMLInputEle
             setText('');
             inputRef.current?.focus();
           }}
-          className="shrink-0 rounded p-0.5 text-fg-muted outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+          className="flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
         >
           <X aria-hidden="true" size={14} />
         </Button>

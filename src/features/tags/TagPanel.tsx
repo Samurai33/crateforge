@@ -46,9 +46,9 @@ export function TagPanel({
       void queryClient.invalidateQueries({ queryKey: ['tags'] });
       onEdited();
       const formatted = formatCount(ids.length, locale);
-      setStatus(t(on ? 'tags.added' : 'tags.removed', { tag: name, formatted }));
+      setStatus(t(on ? 'tags.added' : 'tags.removed', { tag: name, count: ids.length, formatted }));
     } catch (e) {
-      setStatus(t(`errors.${toApiError(e).code}`));
+      useUi.getState().setError(t(`errors.${toApiError(e).code}`));
     }
   };
 

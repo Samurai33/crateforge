@@ -18,8 +18,12 @@ interface UiState {
   inspectorOpen: boolean;
   paletteOpen: boolean;
   theme: ThemePref;
-  /** Message + nonce for the global polite live region, so repeating a message re-announces it. */
-  status: { text: string; nonce: number };
+  /** Message + nonce for the global polite live region, so repeating a message re-announces it.
+   *  `error`: also shown in the visible error bar (errors without a field to sit next to). */
+  status: { text: string; nonce: number; error: boolean };
+  /** F2 / "Edit track" asked for this track's title field; the field takes focus when it mounts.
+   *  Tied to a track id so it can never fire later for another track. */
+  titleFocusFor: number | null;
   dialog: AppDialog;
   /** Matches from the last Relocate scan waiting for review (0 = none). */
   relocateReady: number;
@@ -37,6 +41,10 @@ interface UiState {
   setPaletteOpen: (open: boolean) => void;
   setTheme: (theme: ThemePref) => void;
   setStatus: (status: string) => void;
+  /** Like `setStatus`, and visible until dismissed or replaced. */
+  setError: (error: string) => void;
+  clearError: () => void;
+  requestTitleFocus: (trackId: number | null) => void;
   setDialog: (dialog: AppDialog) => void;
   setRelocateReady: (count: number) => void;
   setSelection: (selection: number[], listTotal: number) => void;
@@ -102,7 +110,8 @@ export const useUi = create<UiState>()((set) => ({
   inspectorOpen: true,
   paletteOpen: false,
   theme: storedTheme(),
-  status: { text: '', nonce: 0 },
+  status: { text: '', nonce: 0, error: false },
+  titleFocusFor: null,
   dialog: null,
   relocateReady: 0,
   selection: [],
@@ -130,7 +139,10 @@ export const useUi = create<UiState>()((set) => ({
     applyTheme(theme);
     set({ theme });
   },
-  setStatus: (text) => set((s) => ({ status: { text, nonce: s.status.nonce + 1 } })),
+  setStatus: (text) => set((s) => ({ status: { text, nonce: s.status.nonce + 1, error: false } })),
+  setError: (text) => set((s) => ({ status: { text, nonce: s.status.nonce + 1, error: true } })),
+  clearError: () => set((s) => ({ status: { ...s.status, error: false } })),
+  requestTitleFocus: (titleFocusFor) => set({ titleFocusFor }),
   setDialog: (dialog) => set({ dialog }),
   setRelocateReady: (relocateReady) => set({ relocateReady }),
   setSelection: (selection, listTotal) => set({ selection, listTotal }),
