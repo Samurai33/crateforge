@@ -10,7 +10,11 @@ publish = false
 cf-core.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.25.5"
+rayon = "1.12.0"
+regex = "1.13.2"
+serde.workspace = true
 sha2 = "0.11.3"
+specta.workspace = true
 thiserror.workspace = true
 
 [lints]
