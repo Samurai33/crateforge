@@ -428,21 +428,41 @@ impl Db {
         q: &crate::library::TrackQuery,
         ranges: &[(u32, u32)],
     ) -> Result<Vec<i64>> {
-        let filter = q
-            .search
-            .as_deref()
-            .map(crate::query::parse)
-            .unwrap_or_default();
-        let order = crate::library::order_by(&q.sort);
-        let sql = format!(
-            "SELECT t.id FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
-            filter.where_clause()
-        );
+        self.ids_at(q, ranges, "t.id")
+    }
+
+    /// Playlist positions (entries) at the given grid positions of a playlist query.
+    pub fn entries_at(
+        &self,
+        q: &crate::library::TrackQuery,
+        ranges: &[(u32, u32)],
+    ) -> Result<Vec<i64>> {
+        self.ids_at(q, ranges, "pt.position")
+    }
+
+    /// `what` (a fixed column expression) of the rows at grid positions.
+    fn ids_at(
+        &self,
+        q: &crate::library::TrackQuery,
+        ranges: &[(u32, u32)],
+        what: &'static str,
+    ) -> Result<Vec<i64>> {
         let ranges = merge_ranges(ranges);
         if ranges.len() > MAX_RANGES {
             return Err(DbError::Invalid("selection has too many separate ranges"));
         }
         self.read(|conn| {
+            let scope = crate::library::scope(conn, q)?;
+            if what == "pt.position" && !scope.playlist {
+                return Err(DbError::Invalid("not a playlist"));
+            }
+            let filter = &scope.filter;
+            let sql = format!(
+                "SELECT {what} FROM {} {} ORDER BY {} LIMIT ? OFFSET ?",
+                scope.from,
+                filter.where_clause(),
+                scope.order(&q.sort)
+            );
             let mut stmt = conn.prepare_cached(&sql)?;
             let mut out = Vec::new();
             for (start, end) in ranges {

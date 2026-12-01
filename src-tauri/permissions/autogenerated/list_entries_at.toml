@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-entries-at"
+description = "Enables the list_entries_at command without any pre-configured scope."
+commands.allow = ["list_entries_at"]
+
+[[permission]]
+identifier = "deny-list-entries-at"
+description = "Denies the list_entries_at command without any pre-configured scope."
+commands.deny = ["list_entries_at"]

@@ -6,6 +6,7 @@ mod cache;
 mod commands;
 mod events;
 mod missing;
+mod playlists;
 mod state;
 mod tags;
 
@@ -116,6 +117,24 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             tags::tag_rename,
             tags::tag_delete,
             tags::tracks_set_tag,
+            playlists::lists_tree,
+            playlists::list_create,
+            playlists::list_rename,
+            playlists::list_move,
+            playlists::list_delete,
+            playlists::list_restore,
+            playlists::lists_deleted,
+            playlists::lists_purge,
+            playlists::list_duplicate,
+            playlists::list_add_tracks,
+            playlists::list_remove_entries,
+            playlists::list_move_entries,
+            playlists::list_dedupe,
+            playlists::list_entries_at,
+            playlists::smart_fields,
+            playlists::list_rules,
+            playlists::list_set_rules,
+            playlists::smart_count,
         ])
         .events(collect_events![
             events::JobUpdated,

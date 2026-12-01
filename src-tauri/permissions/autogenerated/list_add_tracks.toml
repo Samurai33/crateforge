@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-add-tracks"
+description = "Enables the list_add_tracks command without any pre-configured scope."
+commands.allow = ["list_add_tracks"]
+
+[[permission]]
+identifier = "deny-list-add-tracks"
+description = "Denies the list_add_tracks command without any pre-configured scope."
+commands.deny = ["list_add_tracks"]

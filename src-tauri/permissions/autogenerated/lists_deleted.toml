@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lists-deleted"
+description = "Enables the lists_deleted command without any pre-configured scope."
+commands.allow = ["lists_deleted"]
+
+[[permission]]
+identifier = "deny-lists-deleted"
+description = "Denies the lists_deleted command without any pre-configured scope."
+commands.deny = ["lists_deleted"]

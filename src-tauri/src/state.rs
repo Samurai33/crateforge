@@ -47,6 +47,12 @@ impl AppState {
         std::fs::create_dir_all(&backups).context("creating data dirs")?;
 
         let db = Arc::new(Db::open(&data.join("library.db")).context("opening library database")?);
+        // "Recently deleted" keeps lists for 30 days (PL-01); older ones go now.
+        if let Err(e) = db.purge_deleted(Some(
+            cf_core::time::now_ms() - cf_db::playlists::KEEP_DELETED_MS,
+        )) {
+            tracing::warn!(error = %e, "failed to purge old deleted lists");
+        }
         let mut policy = PathPolicy::new();
         policy
             .add_root(&backups)

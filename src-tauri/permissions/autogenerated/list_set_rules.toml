@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-set-rules"
+description = "Enables the list_set_rules command without any pre-configured scope."
+commands.allow = ["list_set_rules"]
+
+[[permission]]
+identifier = "deny-list-set-rules"
+description = "Denies the list_set_rules command without any pre-configured scope."
+commands.deny = ["list_set_rules"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-move-entries"
+description = "Enables the list_move_entries command without any pre-configured scope."
+commands.allow = ["list_move_entries"]
+
+[[permission]]
+identifier = "deny-list-move-entries"
+description = "Denies the list_move_entries command without any pre-configured scope."
+commands.deny = ["list_move_entries"]

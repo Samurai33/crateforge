@@ -12,8 +12,10 @@ pub mod history;
 pub mod import;
 pub mod library;
 mod migrate;
+pub mod playlists;
 mod pool;
 pub mod query;
+pub mod smart;
 pub mod tags;
 pub mod views;
 

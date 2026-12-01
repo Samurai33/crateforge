@@ -3,11 +3,11 @@
 //! Sorting uses a closed [`TrackColumn`] enum and search goes through [`crate::query`] (closed
 //! field set, bound values, sanitized FTS5 terms), so no user input is ever interpolated into SQL.
 
-use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
+use rusqlite::{Connection, OptionalExtension, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Db, Result, query::Filter};
+use crate::{Db, DbError, Result, query::Filter};
 
 /// Largest window the UI may request at once.
 pub const MAX_PAGE: u32 = 500;
@@ -97,6 +97,95 @@ pub struct TrackQuery {
     pub sort: Vec<SortSpec>,
     /// Free text; matched as prefix terms against title, artist, remixer, album, label, genre, comment.
     pub search: Option<String>,
+    /// Which tracks: the whole library (default) or one list.
+    #[serde(default)]
+    pub source: ListSource,
+}
+
+/// What the grid shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ListSource {
+    #[default]
+    Library,
+    /// A playlist (one row per entry, manual order by default), folder (tracks of the playlists in
+    /// it) or smartlist (tracks matching its rules).
+    List { id: f64 },
+}
+
+/// FROM clause, conditions and row identity for a [`ListSource`].
+pub(crate) struct Scope {
+    pub from: &'static str,
+    /// Merged with the search filter: source conditions first.
+    pub filter: Filter,
+    /// Expression for [`TrackRow::entry`] (playlist position) or `NULL`.
+    pub entry: &'static str,
+    pub playlist: bool,
+}
+
+impl Scope {
+    /// `ORDER BY` for the grid: a playlist with no sort keeps its manual order.
+    pub(crate) fn order(&self, sort: &[SortSpec]) -> String {
+        match (self.playlist, sort.is_empty()) {
+            (true, true) => "pt.position".to_owned(),
+            (true, false) => format!("{}, pt.position", order_by(sort)),
+            (false, _) => order_by(sort),
+        }
+    }
+}
+
+/// The query for a source + search.
+pub(crate) fn scope(conn: &Connection, q: &TrackQuery) -> Result<Scope> {
+    let search = q
+        .search
+        .as_deref()
+        .map(crate::query::parse)
+        .unwrap_or_default();
+    let mut scope = Scope {
+        from: "track t",
+        filter: Filter::default(),
+        entry: "NULL",
+        playlist: false,
+    };
+    if let ListSource::List { id } = q.source {
+        if !(id.is_finite() && (1.0..=9_007_199_254_740_991.0).contains(&id) && id.fract() == 0.0) {
+            return Err(DbError::Invalid("list not found"));
+        }
+        #[allow(clippy::cast_possible_truncation)] // checked: integral and within i64
+        let id = id as i64;
+        let kind: Option<String> = conn
+            .prepare_cached("SELECT kind FROM playlist WHERE id = ?1 AND deleted_at IS NULL")?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        match kind.as_deref() {
+            Some("playlist") => {
+                scope.from = "playlist_track pt JOIN track t ON t.id = pt.track_id";
+                scope.entry = "pt.position";
+                scope.playlist = true;
+                scope
+                    .filter
+                    .conditions
+                    .push("pt.playlist_id = ?".to_owned());
+                scope.filter.params.push(SqlValue::Integer(id));
+            }
+            Some("folder") => {
+                scope.filter.conditions.push(format!(
+                    "t.id IN (SELECT track_id FROM playlist_track WHERE playlist_id IN ({}))",
+                    crate::playlists::SUBTREE_PLAYLISTS
+                ));
+                scope.filter.params.push(SqlValue::Integer(id));
+            }
+            Some("smart") => {
+                let (sql, params) = crate::smart::compile_list(conn, id, &mut Vec::new())?;
+                scope.filter.conditions.push(sql);
+                scope.filter.params.extend(params);
+            }
+            _ => return Err(DbError::Invalid("list not found")),
+        }
+    }
+    scope.filter.conditions.extend(search.conditions);
+    scope.filter.params.extend(search.params);
+    Ok(scope)
 }
 
 /// One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers.
@@ -137,6 +226,8 @@ pub struct TrackRow {
     pub date_modified: f64,
     pub play_count: u32,
     pub last_played: Option<f64>,
+    /// Position in the playlist being shown (0-based), when the grid shows a playlist.
+    pub entry: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -282,14 +373,10 @@ impl Db {
     }
 
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
-        let filter = q
-            .search
-            .as_deref()
-            .map(crate::query::parse)
-            .unwrap_or_default();
         self.read(|conn| {
-            let total = count(conn, &filter)?;
-            let rows = rows(conn, q, &filter)?;
+            let scope = scope(conn, q)?;
+            let total = count(conn, &scope)?;
+            let rows = rows(conn, q, &scope)?;
             let missing: i64 = conn
                 .prepare_cached("SELECT count(*) FROM track WHERE missing = 1")?
                 .query_row([], |r| r.get(0))?;
@@ -326,25 +413,32 @@ pub(crate) fn order_by(sort: &[SortSpec]) -> String {
     parts.join(", ")
 }
 
-fn count(conn: &Connection, filter: &Filter) -> Result<u32> {
-    let sql = format!("SELECT count(*) FROM track t {}", filter.where_clause());
+fn count(conn: &Connection, scope: &Scope) -> Result<u32> {
+    let sql = format!(
+        "SELECT count(*) FROM {} {}",
+        scope.from,
+        scope.filter.where_clause()
+    );
     let n: i64 = conn
         .prepare_cached(&sql)?
-        .query_row(params_from_iter(filter.params.iter()), |r| r.get(0))?;
+        .query_row(params_from_iter(scope.filter.params.iter()), |r| r.get(0))?;
     Ok(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackRow>> {
-    let order = order_by(&q.sort);
+fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow>> {
+    let order = scope.order(&q.sort);
+    let filter = &scope.filter;
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
                 nullif(t.art_sha, ''), t.color, {chips}, t.remixer, t.album_artist, t.composer,
                 t.grouping, t.comment, t.track_no, t.energy, t.sample_rate, t.file_size, t.path,
-                t.date_modified, t.play_count, t.last_played
-         FROM track t {} ORDER BY {order} LIMIT ? OFFSET ?",
+                t.date_modified, t.play_count, t.last_played, {entry}
+         FROM {from} {} ORDER BY {order} LIMIT ? OFFSET ?",
         filter.where_clause(),
-        chips = crate::tags::CHIPS_SQL
+        chips = crate::tags::CHIPS_SQL,
+        entry = scope.entry,
+        from = scope.from,
     );
     let mut params: Vec<SqlValue> = filter.params.clone();
     params.push(SqlValue::Integer(i64::from(q.limit.min(MAX_PAGE))));
@@ -389,6 +483,7 @@ fn rows(conn: &Connection, q: &TrackQuery, filter: &Filter) -> Result<Vec<TrackR
             date_modified: as_f64(r.get(28)?),
             play_count: opt_u32(29)?.unwrap_or(0),
             last_played: r.get::<_, Option<i64>>(30)?.map(as_f64),
+            entry: opt_u32(31)?,
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

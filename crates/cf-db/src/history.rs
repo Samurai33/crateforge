@@ -13,7 +13,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use specta::Type;
 
-use crate::{Db, DbError, Result};
+use crate::{
+    Db, DbError, Result,
+    playlists::{Aspect, read_aspect, write_aspect},
+};
 
 /// Track columns that edits, fixes and merges may change. `Path` and `Missing` exist for the
 /// undo log of Relocate only: an IPC command that takes a `TrackField` from the webview must refuse
@@ -243,6 +246,82 @@ impl Batch {
     }
 }
 
+/// `edit_log.entity` of a list change (`entity_id` = list, `field` = [`Aspect`] key, values = the
+/// aspect's JSON snapshot before/after).
+const PLAYLIST: &str = "playlist";
+
+impl Batch {
+    /// Sets one aspect of a list and records it. Returns whether anything changed.
+    pub(crate) fn set_list(
+        self,
+        tx: &Transaction<'_>,
+        list_id: i64,
+        aspect: Aspect,
+        new: &Json,
+    ) -> Result<bool> {
+        let old = read_aspect(tx, list_id, aspect)?;
+        if &old == new {
+            return Ok(false);
+        }
+        write_aspect(tx, list_id, aspect, new)?;
+        self.log_list(tx, list_id, aspect, &old, new)?;
+        Ok(true)
+    }
+
+    /// Records a list change made by the caller (e.g. creation: "deleted" → live).
+    pub(crate) fn log_list(
+        self,
+        tx: &Transaction<'_>,
+        list_id: i64,
+        aspect: Aspect,
+        old: &Json,
+        new: &Json,
+    ) -> Result<()> {
+        tx.execute(
+            "INSERT INTO edit_log (batch_id, entity, entity_id, field, old, new)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                self.id,
+                PLAYLIST,
+                list_id,
+                aspect.key(),
+                old.to_string(),
+                new.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+/// Drops history entries of `entity` rows that were deleted for good (`ids_json` = JSON array of
+/// ids), and batches left empty: rowids can be reused, so an old entry could hit a new row.
+pub(crate) fn forget_entities(
+    tx: &Transaction<'_>,
+    entity: &'static str,
+    ids_json: &str,
+) -> Result<()> {
+    let affected: Vec<i64> = tx
+        .prepare(
+            "SELECT DISTINCT batch_id FROM edit_log
+             WHERE entity = ?1 AND entity_id IN (SELECT value FROM json_each(?2))",
+        )?
+        .query_map(params![entity, ids_json], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    tx.execute(
+        "DELETE FROM edit_log WHERE entity = ?1 AND entity_id IN (SELECT value FROM json_each(?2))",
+        params![entity, ids_json],
+    )?;
+    let mut empty = tx.prepare_cached(
+        "DELETE FROM edit_batch WHERE id = ?1
+         AND NOT EXISTS (SELECT 1 FROM edit_log WHERE batch_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM file_ops_log WHERE batch_id = ?1)",
+    )?;
+    for batch in affected {
+        empty.execute([batch])?;
+    }
+    Ok(())
+}
+
 impl Db {
     /// Reverts the latest active batch. Returns it, or `None` if there is nothing to undo.
     pub fn undo(&self, now_ms: i64) -> Result<Option<BatchSummary>> {
@@ -321,6 +400,19 @@ fn replay(tx: &Transaction<'_>, batch_id: i64, dir: Direction, now_ms: i64) -> R
     })?;
     for row in rows {
         let (entity, track_id, column, old, new) = row?;
+        if entity == PLAYLIST {
+            let aspect =
+                Aspect::from_key(&column).ok_or(DbError::Invalid("unknown list change"))?;
+            let (expected, value): (Json, Json) = match dir {
+                Direction::Undo => (serde_json::from_str(&new)?, serde_json::from_str(&old)?),
+                Direction::Redo => (serde_json::from_str(&old)?, serde_json::from_str(&new)?),
+            };
+            if read_aspect(tx, track_id, aspect)? != expected {
+                return Err(DbError::Conflict("a list was changed after this action"));
+            }
+            write_aspect(tx, track_id, aspect, &value)?;
+            continue;
+        }
         if entity == TRACK_TAG {
             let tag_id: i64 = column
                 .parse()

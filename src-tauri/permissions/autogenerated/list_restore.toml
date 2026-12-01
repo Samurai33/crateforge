@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-restore"
+description = "Enables the list_restore command without any pre-configured scope."
+commands.allow = ["list_restore"]
+
+[[permission]]
+identifier = "deny-list-restore"
+description = "Denies the list_restore command without any pre-configured scope."
+commands.deny = ["list_restore"]
