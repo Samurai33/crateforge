@@ -102,7 +102,8 @@
     "sortLimit_one": "Up to {{count}} sort level.",
     "sortLimit_other": "Up to {{count}} sort levels.",
     "sortLevelAsc": "Sort level {{level}}, ascending",
-    "sortLevelDesc": "Sort level {{level}}, descending"
+    "sortLevelDesc": "Sort level {{level}}, descending",
+    "sorted_zero": "Sorted by {{levels}}. No tracks"
   },
   "inspector": {
     "title": "Track details",
@@ -348,7 +349,8 @@
     "rated_other": "{{count}} stars on the selected tracks ({{formatted}}).",
     "unrated": "Rating removed from the selected tracks ({{formatted}}).",
     "colored": "{{color}} on the selected tracks ({{formatted}}).",
-    "uncolored": "Color removed from the selected tracks ({{formatted}})."
+    "uncolored": "Color removed from the selected tracks ({{formatted}}).",
+    "notSaved": "{{field}} not saved: {{error}}"
   },
   "colors": {
     "none": "No color",
@@ -417,6 +419,7 @@
     "delete": "Remove view {{name}}",
     "badName": "Names need 1 to 64 characters.",
     "restored": "View {{name}} restored.",
-    "undoDelete": "Undo"
+    "undoDelete": "Undo",
+    "undoDeleteLabel": "Undo: restore view {{name}}"
   }
 }

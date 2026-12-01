@@ -122,6 +122,7 @@ export function ColumnsMenu({ catalog }: { catalog: LibraryColumn[] }) {
                   </Button>
                   <Button
                     aria-label={t('columns.narrower', { column: c.header })}
+                    isDisabled={(widths.get(id) ?? c.width) <= MIN_WIDTH}
                     onPress={() => resize(id, -WIDTH_STEP)}
                     className={iconBtn}
                   >
@@ -129,6 +130,7 @@ export function ColumnsMenu({ catalog }: { catalog: LibraryColumn[] }) {
                   </Button>
                   <Button
                     aria-label={t('columns.wider', { column: c.header })}
+                    isDisabled={(widths.get(id) ?? c.width) >= MAX_WIDTH}
                     onPress={() => resize(id, WIDTH_STEP)}
                     className={iconBtn}
                   >

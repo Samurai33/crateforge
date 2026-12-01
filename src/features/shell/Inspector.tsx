@@ -130,7 +130,7 @@ export function Inspector({
                     />
                   ))}
                 </form>
-                <QuickFields d={d} onEdited={onEdited} />
+                <QuickFields key={d.id} d={d} onEdited={onEdited} />
                 <TagPanel trackId={d.id} trackTags={d.tags} onEdited={onEdited} />
               </TabPanel>
               <TabPanel id="file" className="outline-none">
@@ -177,13 +177,13 @@ function EditableField({
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
-  const focusRequested = useUi((s) => s.titleFocusRequested && field === 'title');
+  const focusRequested = useUi((s) => field === 'title' && trackId !== null && s.titleFocusFor === trackId);
 
   // F2 / "Edit track" with the inspector closed or still loading: focus once this field exists.
   useEffect(() => {
     if (focusRequested && inputRef.current) {
       inputRef.current.focus();
-      useUi.getState().requestTitleFocus(false);
+      useUi.getState().requestTitleFocus(null);
     }
   }, [focusRequested]);
 
@@ -207,11 +207,13 @@ function EditableField({
       (e) => {
         const err = toApiError(e);
         // Shown under the field; the draft stays so the save can be retried (Escape reverts).
-        setError(
+        const message =
           err.code === 'invalid_input'
             ? t(`edit.invalid.${field}`, { defaultValue: t('edit.invalid.generic') })
-            : t(`errors.${err.code}`),
-        );
+            : t(`errors.${err.code}`);
+        setError(message);
+        // FieldError isn't live, and a blur save leaves the user in another field.
+        setStatus(t('edit.notSaved', { field: label, error: message }));
       },
     );
   };

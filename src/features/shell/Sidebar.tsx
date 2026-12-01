@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, Copy, Inbox, Library, ListMusic, RefreshCw, Wand2, X } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi, type View } from '../../app/store';
@@ -74,7 +74,15 @@ function SavedViews({ header }: { header: string }) {
   const setError = useUi((s) => s.setError);
   const views = useQuery({ queryKey: ['views'], queryFn: () => commands.viewsList() });
   const [removed, setRemoved] = useState<{ view: SavedView; index: number } | null>(null);
+  const [focusView, setFocusView] = useState<string | null>(null);
   const list = views.data ?? [];
+  // After Undo the focused button is gone: focus the restored view once it's listed again.
+  useEffect(() => {
+    if (focusView !== null && list.some((v) => v.name === focusView)) {
+      document.querySelector<HTMLElement>(`[data-view="${CSS.escape(focusView)}"]`)?.focus();
+      setFocusView(null);
+    }
+  }, [focusView, list]);
   if (list.length === 0 && removed === null) {
     return null;
   }
@@ -83,6 +91,7 @@ function SavedViews({ header }: { header: string }) {
       (next) => {
         queryClient.setQueryData(['views'], next);
         setRemoved(null);
+        setFocusView(view.name);
         setStatus(t('views.restored', { name: view.name }));
       },
       (e) => setError(t(`errors.${toApiError(e).code}`)),
@@ -107,6 +116,7 @@ function SavedViews({ header }: { header: string }) {
               </span>
               <Button
                 autoFocus
+                aria-label={t('views.undoDeleteLabel', { name: v.name })}
                 onPress={() => void restore(v)}
                 className="min-h-6 shrink-0 rounded px-1.5 font-semibold outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
               >
@@ -116,6 +126,7 @@ function SavedViews({ header }: { header: string }) {
           ) : (
             <li key={v.name} className="group flex items-center">
               <Button
+                data-view={v.name}
                 onPress={() => {
                   applyView(v);
                   setStatus(t('views.applied', { name: v.name }));

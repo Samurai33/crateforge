@@ -102,7 +102,8 @@
     "sortLimit_one": "No máximo {{count}} nível de ordenação.",
     "sortLimit_other": "No máximo {{count}} níveis de ordenação.",
     "sortLevelAsc": "Nível de ordenação {{level}}, crescente",
-    "sortLevelDesc": "Nível de ordenação {{level}}, decrescente"
+    "sortLevelDesc": "Nível de ordenação {{level}}, decrescente",
+    "sorted_zero": "Ordenado por {{levels}}. Nenhuma faixa"
   },
   "inspector": {
     "title": "Detalhes da faixa",
@@ -348,7 +349,8 @@
     "rated_other": "{{count}} estrelas nas faixas selecionadas ({{formatted}}).",
     "unrated": "Nota removida das faixas selecionadas ({{formatted}}).",
     "colored": "{{color}} nas faixas selecionadas ({{formatted}}).",
-    "uncolored": "Cor removida das faixas selecionadas ({{formatted}})."
+    "uncolored": "Cor removida das faixas selecionadas ({{formatted}}).",
+    "notSaved": "{{field}} não foi salvo: {{error}}"
   },
   "colors": {
     "none": "Sem cor",
@@ -417,6 +419,7 @@
     "delete": "Remover a visão {{name}}",
     "badName": "Os nomes precisam ter de 1 a 64 caracteres.",
     "restored": "Visão {{name}} restaurada.",
-    "undoDelete": "Desfazer"
+    "undoDelete": "Desfazer",
+    "undoDeleteLabel": "Desfazer: restaurar a visão {{name}}"
   }
 }

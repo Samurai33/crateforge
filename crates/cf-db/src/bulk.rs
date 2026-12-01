@@ -358,10 +358,16 @@ impl Db {
             let mut total = 0usize;
             plan_each(tx, &ids, &compiled, |_| {
                 total += 1;
+                if total.is_multiple_of(CANCEL_EVERY) && cancelled() {
+                    return Err(DbError::Cancelled);
+                }
                 Ok(())
             })?;
             if total == 0 {
                 return Ok(0);
+            }
+            if cancelled() {
+                return Err(DbError::Cancelled);
             }
             let fixed: HashMap<EditField, &Vec<(crate::history::TrackField, Json)>> = compiled
                 .iter()

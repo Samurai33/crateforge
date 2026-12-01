@@ -90,7 +90,10 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     },
     [catalog, data.total, locale, setSort, setStatus, t],
   );
-  const onSortLimit = useCallback(() => setStatus(t('grid.sortLimit', { count: 3 })), [setStatus, t]);
+  const onSortLimit = useCallback(
+    (max: number) => setStatus(t('grid.sortLimit', { count: max })),
+    [setStatus, t],
+  );
   const sortLevelLabel = useCallback(
     (level: number, descending: boolean) =>
       t(descending ? 'grid.sortLevelDesc' : 'grid.sortLevelAsc', { level }),

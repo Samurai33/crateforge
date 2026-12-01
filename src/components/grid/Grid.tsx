@@ -49,7 +49,7 @@ export interface GridProps<R> {
   /** Most sort levels Shift+click can build. */
   maxSorts?: number;
   /** Shift+click tried to add a level beyond `maxSorts` (announce it). */
-  onSortLimit?: () => void;
+  onSortLimit?: (maxSorts: number) => void;
   /** Description of a header that holds a sort level when several are active (aria-sort only
    *  covers the primary one), e.g. "Sort level 2, descending". `level` starts at 1. */
   sortLevelLabel?: (level: number, descending: boolean) => string;
@@ -251,7 +251,7 @@ export function Grid<R>({
       } else if (at >= 0) {
         onSortChange(sort.map((s, i) => (i === at ? { ...s, descending: !s.descending } : s)));
       } else if (sort.length >= maxSorts) {
-        onSortLimit?.();
+        onSortLimit?.(maxSorts);
       } else {
         onSortChange([...sort, { columnId: column.id, descending: false }]);
       }
