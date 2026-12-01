@@ -2,12 +2,70 @@
 #![forbid(unsafe_code)]
 
 mod art_protocol;
+mod cache;
 mod commands;
 mod events;
+mod missing;
 mod state;
 
 use tauri::Manager as _;
 use tauri_specta::{Builder, collect_commands, collect_events};
+
+/// The app's data folder, resolved like Tauri's `app_data_dir()` (for dev CLIs without an app).
+#[cfg(feature = "dev-tools")]
+pub fn dev_data_dir() -> anyhow::Result<std::path::PathBuf> {
+    use anyhow::Context as _;
+    use std::path::PathBuf;
+    let home = || {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("HOME not set")
+    };
+    let base = if cfg!(target_os = "macos") {
+        home()?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .context("APPDATA not set")?
+    } else {
+        match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
+            Some(p) if p.is_absolute() => p,
+            _ => home()?.join(".local/share"),
+        }
+    };
+    Ok(base.join("dev.crateforge.desktop"))
+}
+
+/// The app's cache folder, resolved like Tauri's `app_cache_dir()` (for dev CLIs without an app).
+#[cfg(feature = "dev-tools")]
+pub fn dev_cache_dir() -> anyhow::Result<std::path::PathBuf> {
+    use anyhow::Context as _;
+    use std::path::PathBuf;
+    let home = || {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("HOME not set")
+    };
+    let base = if cfg!(target_os = "macos") {
+        home()?.join("Library/Caches")
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .context("LOCALAPPDATA not set")?
+    } else {
+        match std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from) {
+            Some(p) if p.is_absolute() => p,
+            _ => home()?.join(".cache"),
+        }
+    };
+    Ok(base.join("dev.crateforge.desktop"))
+}
+
+/// The art cache the app uses, for dev CLIs (`pnpm import:dev`).
+#[cfg(feature = "dev-tools")]
+pub fn dev_art_store() -> anyhow::Result<impl cf_scan::import::ArtStore> {
+    cache::Cache::new(dev_cache_dir()?)
+}
 
 /// Path of the generated TypeScript bindings, relative to `src-tauri/`.
 pub const BINDINGS_PATH: &str = "../src/bindings.ts";
@@ -18,13 +76,33 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::app_info,
             commands::library_page,
+            commands::library_import_folder,
             commands::jobs_list,
             commands::job_cancel,
             commands::history_list,
             commands::history_undo,
             commands::history_redo,
+            commands::player_load,
+            commands::player_toggle,
+            commands::player_seek,
+            commands::player_stop,
+            commands::player_set_volume,
+            commands::waveform_overview,
+            missing::library_check_missing,
+            missing::library_relocate_scan,
+            missing::library_relocate_plan,
+            missing::library_relocate_apply,
+            missing::library_remaps,
+            missing::library_remap_add,
+            missing::library_remap_remove,
+            missing::library_missing_prefix,
         ])
-        .events(collect_events![events::JobUpdated])
+        .events(collect_events![
+            events::JobUpdated,
+            events::PlayerChanged,
+            events::RelocatePlanReady,
+            events::WaveformReady
+        ])
         // The error contract every fallible command uses (ARCHITECTURE.md §3).
         .typ::<cf_core::ApiError>()
 }
@@ -37,8 +115,11 @@ pub fn run() -> anyhow::Result<()> {
         )
         .init();
 
+    cf_tags::init_limits();
     let builder = specta_builder();
     tauri::Builder::default()
+        // Rust-side only: no dialog permission is granted to the webview (SECURITY.md §2).
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(
             art_protocol::SCHEME,
             |ctx, request, responder| {

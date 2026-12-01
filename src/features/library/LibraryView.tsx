@@ -1,10 +1,14 @@
-import { Library } from 'lucide-react';
+import { AlertTriangle, FolderInput, Library } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import type { TrackColumn, TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridColumn, type GridSort } from '../../components/grid/Grid';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { useFileActions } from '../files/api';
+import { usePlayerActions } from '../player/api';
+import { useImportFolder } from './useImport';
 import { useTrackWindow } from './useTrackWindow';
 
 interface Props {
@@ -23,7 +27,8 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
   const data = useTrackWindow(search, sort);
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
-  const { refresh } = data;
+  const { refresh, getRow } = data;
+  const player = usePlayerActions();
 
   useEffect(() => {
     if (refreshToken > 0) {
@@ -46,7 +51,26 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
 
   const columns = useMemo<GridColumn<TrackRow>[]>(
     () => [
-      { id: 'title', header: t('columns.title'), width: 280, sortable: true, cell: (r) => r.title },
+      {
+        id: 'title',
+        header: t('columns.title'),
+        width: 280,
+        sortable: true,
+        cell: (r) =>
+          r.missing ? (
+            <span className="flex items-center gap-1">
+              <AlertTriangle
+                role="img"
+                aria-label={t('library.missing')}
+                size={12}
+                className="shrink-0 text-danger"
+              />
+              {r.title}
+            </span>
+          ) : (
+            r.title
+          ),
+      },
       { id: 'artist', header: t('columns.artist'), width: 200, sortable: true, cell: (r) => r.artist },
       {
         id: 'bpm',
@@ -111,6 +135,17 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     setActiveIndex(index);
   }, []);
 
+  // Enter / double-click plays the row (UX.md §2: Enter opens/plays).
+  const onActivate = useCallback(
+    (index: number) => {
+      const row = getRow(index);
+      if (row) {
+        player.play(row);
+      }
+    },
+    [getRow, player],
+  );
+
   const total = data.total ?? 0;
   const gridSort = sort ? { columnId: sort.column, descending: sort.descending } : undefined;
 
@@ -132,6 +167,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           </p>
         )}
       </header>
+      {data.missing > 0 && <MissingBanner count={data.missing} />}
       {data.error && (
         <p role="alert" className="mx-3 mb-2 rounded-md border border-danger px-3 py-2 text-danger">
           {t(`errors.${data.error}`)}
@@ -149,6 +185,7 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           selection={selection}
           onSelectionChange={onSelectionChange}
           onActiveChange={setActiveIndex}
+          onActivate={onActivate}
           loadingLabel={t('app.loading')}
           resetKey={`${search}\u0000${sort?.column ?? ''}\u0000${String(sort?.descending ?? '')}`}
           empty={
@@ -166,11 +203,51 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
 
 function EmptyLibrary({ searching }: { searching: boolean }) {
   const { t } = useTranslation();
+  const importFolder = useImportFolder();
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
       <Library aria-hidden="true" size={32} className="text-fg-muted" />
       <p className="font-semibold">{t(searching ? 'library.noResults' : 'library.emptyTitle')}</p>
       <p className="max-w-md text-fg-muted">{t(searching ? 'library.noResultsHint' : 'library.emptyHint')}</p>
+      {!searching && (
+        <Button
+          onPress={() => void importFolder()}
+          className="mt-2 flex min-h-8 items-center gap-2 rounded-md bg-accent px-4 font-semibold text-accent-contrast outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[focus-visible]:outline-offset-2"
+        >
+          <FolderInput aria-hidden="true" size={16} />
+          {t('import.button')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** LIB-08: some files can't be found. Offers the two ways to fix it; not live (it isn't news). */
+function MissingBanner({ count }: { count: number }) {
+  const { t, i18n } = useTranslation();
+  const files = useFileActions();
+  const ready = useUi((s) => s.relocateReady);
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const btn =
+    'min-h-7 rounded-md border border-border-strong bg-surface px-2.5 outline-none data-[hovered]:bg-surface-raised data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus';
+  return (
+    <div className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-danger px-3 py-1.5">
+      <AlertTriangle aria-hidden="true" size={14} className="shrink-0 text-danger" />
+      <p className="flex-1">{t('missing.banner', { count, formatted: formatCount(count, locale) })}</p>
+      {ready > 0 && (
+        <Button className={btn} onPress={files.reviewRelocate}>
+          {t('relocate.review', { count: ready, formatted: formatCount(ready, locale) })}
+        </Button>
+      )}
+      <Button className={btn} onPress={files.relocate}>
+        {t('missing.relocate')}
+      </Button>
+      <Button className={btn} onPress={files.openRemap}>
+        {t('missing.remap')}
+      </Button>
+      <Button className={btn} onPress={files.checkMissing}>
+        {t('missing.check')}
+      </Button>
     </div>
   );
 }

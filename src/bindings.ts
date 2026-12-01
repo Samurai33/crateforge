@@ -12,6 +12,11 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/**  One window of the track grid (never the whole library; ARCHITECTURE.md §3). */
 	libraryPage: (query: TrackQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TrackPage_Serialize>("library_page", { query }, options),
+	/**
+	 *  Asks the user for a music folder (native dialog, opened from Rust — the webview has no dialog
+	 *  permission), approves it as a library root and starts the import job. `None` = dialog cancelled.
+	 */
+	libraryImportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_import_folder", undefined, options),
 	/**  Current and recently finished background jobs, newest first. */
 	jobsList: (options?: InvokeOptions) => __TAURI_INVOKE<JobInfo_Serialize[]>("jobs_list", undefined, options),
 	/**  Asks a job to stop at its next checkpoint. Returns `false` if the job is unknown. */
@@ -22,11 +27,54 @@ export const commands = {
 	historyUndo: (options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary | null>("history_undo", undefined, options),
 	/**  Re-applies the most recently undone action. `None` when there is nothing to redo. */
 	historyRedo: (options?: InvokeOptions) => __TAURI_INVOKE<BatchSummary | null>("history_redo", undefined, options),
+	/**
+	 *  Loads a track into the preview player (LIB-05) and optionally starts it. State changes arrive
+	 *  as `playerChanged` events.
+	 */
+	playerLoad: (track: number | null, autoplay: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_load", { track, autoplay }, options),
+	/**  Play ↔ pause (restarts a track that ended). */
+	playerToggle: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_toggle", undefined, options),
+	/**  Jumps to `position_ms` (clamped to the track). */
+	playerSeek: (positionMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_seek", { positionMs }, options),
+	/**  Unloads the current track. */
+	playerStop: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_stop", undefined, options),
+	/**  Output volume, 0.0 ..= 1.0. */
+	playerSetVolume: (volume: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("player_set_volume", { volume }, options),
+	/**
+	 *  The track's overview waveform (ANA-01 overview). Returns the cached one, or `None` while a
+	 *  background job computes it; `waveformReady` fires when it is ready.
+	 */
+	waveformOverview: (track: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Overview | null>("waveform_overview", { track }, options),
+	/**  Checks every track's file and updates the missing flags (LIB-08). Returns the job id. */
+	libraryCheckMissing: (options?: InvokeOptions) => __TAURI_INVOKE<number>("library_check_missing", undefined, options),
+	/**
+	 *  Asks for a folder, then looks there for the missing tracks (job). `relocatePlanReady` fires
+	 *  with the number of matches; fetch them with `libraryRelocatePlan`. `None` = dialog cancelled.
+	 */
+	libraryRelocateScan: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_relocate_scan", undefined, options),
+	/**  The proposals of the last Relocate scan, for review. */
+	libraryRelocatePlan: (options?: InvokeOptions) => __TAURI_INVOKE<RelocateItem_Serialize[]>("library_relocate_plan", undefined, options),
+	/**  Applies the chosen proposals (by track id) as one undoable action. Returns the job id. */
+	libraryRelocateApply: (trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<number>("library_relocate_apply", { trackIds }, options),
+	/**  Current drive remap rules. */
+	libraryRemaps: (options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remaps", undefined, options),
+	/**
+	 *  Adds (or replaces) a rule: files stored under `from` are opened under a folder the user picks
+	 *  now. Then re-checks missing files. `None` = dialog cancelled.
+	 */
+	libraryRemapAdd: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[] | null>("library_remap_add", { from }, options),
+	/**  Removes the rule for `from`, then re-checks missing files. */
+	libraryRemapRemove: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remap_remove", { from }, options),
+	/**  The folder all missing tracks share (to prefill "old location"), if any. */
+	libraryMissingPrefix: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("library_missing_prefix", undefined, options),
 };
 
 /** Events */
 export const events = {
 	jobUpdated: makeEvent<JobUpdated_Serialize, JobUpdated_Deserialize>("job-updated"),
+	playerChanged: makeEvent<PlayerChanged_Serialize, PlayerChanged_Deserialize>("player-changed"),
+	relocatePlanReady: makeEvent<RelocatePlanReady, RelocatePlanReady>("relocate-plan-ready"),
+	waveformReady: makeEvent<WaveformReady, WaveformReady>("waveform-ready"),
 };
 
 /* Types */
@@ -136,6 +184,86 @@ export type JobUpdated_Deserialize = JobInfo_Deserialize;
 /**  A job was queued, made progress or finished (`job://` in the architecture doc). */
 export type JobUpdated_Serialize = JobInfo_Serialize;
 
+/**  The overview sent to the UI. `data[c * 6 .. c * 6 + 6]` is column `c`. */
+export type Overview = {
+	columns: number,
+	data: number[],
+};
+
+export type PlaybackState = "idle" | "playing" | "paused" | "ended" | "error";
+
+/**  Player state changed, or a 30 Hz position update while playing (LIB-05). */
+export type PlayerChanged = PlayerChanged_Serialize | PlayerChanged_Deserialize;
+
+/**  Player state changed, or a 30 Hz position update while playing (LIB-05). */
+export type PlayerChanged_Deserialize = PlayerStatus_Deserialize;
+
+/**  Player state changed, or a 30 Hz position update while playing (LIB-05). */
+export type PlayerChanged_Serialize = PlayerStatus_Serialize;
+
+/**  What the UI shows. Sent on every change and at 30 Hz while playing. */
+export type PlayerStatus = PlayerStatus_Serialize | PlayerStatus_Deserialize;
+
+/**  What the UI shows. Sent on every change and at 30 Hz while playing. */
+export type PlayerStatus_Deserialize = {
+	trackId?: number | null,
+	state: PlaybackState,
+	positionMs: number | null,
+	durationMs: number | null,
+	/**  0.0 ..= 1.0 */
+	volume: number | null,
+	/**  i18n key when `state == error`. */
+	error?: string | null,
+};
+
+/**  What the UI shows. Sent on every change and at 30 Hz while playing. */
+export type PlayerStatus_Serialize = {
+	trackId: number | null,
+	state: PlaybackState,
+	positionMs: number | null,
+	durationMs: number | null,
+	/**  0.0 ..= 1.0 */
+	volume: number | null,
+	/**  i18n key when `state == error`. */
+	error: string | null,
+};
+
+/**  One proposed relocation, for the review dialog. */
+export type RelocateItem = RelocateItem_Serialize | RelocateItem_Deserialize;
+
+/**  One proposed relocation, for the review dialog. */
+export type RelocateItem_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	artist?: string | null,
+	oldPath: string,
+	newPath: string,
+	/**  Name and size matched (otherwise the name alone, as the only candidate). */
+	exact: boolean,
+};
+
+/**  One proposed relocation, for the review dialog. */
+export type RelocateItem_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	artist: string | null,
+	oldPath: string,
+	newPath: string,
+	/**  Name and size matched (otherwise the name alone, as the only candidate). */
+	exact: boolean,
+};
+
+/**  A Relocate scan finished with `count` matches; fetch them with `libraryRelocatePlan`. */
+export type RelocatePlanReady = {
+	count: number,
+};
+
+/**  One drive remap rule as the UI shows it. */
+export type RemapRuleInfo = {
+	from: string,
+	to: string,
+};
+
 export type SortSpec = {
 	column: TrackColumn,
 	descending: boolean,
@@ -151,6 +279,8 @@ export type TrackPage_Deserialize = {
 	total: number,
 	offset: number,
 	rows: TrackRow_Deserialize[],
+	/**  Tracks in the whole library whose file is missing (LIB-08 banner). */
+	missing: number,
 };
 
 export type TrackPage_Serialize = {
@@ -158,6 +288,8 @@ export type TrackPage_Serialize = {
 	total: number,
 	offset: number,
 	rows: TrackRow_Serialize[],
+	/**  Tracks in the whole library whose file is missing (LIB-08 banner). */
+	missing: number,
 };
 
 export type TrackQuery = TrackQuery_Serialize | TrackQuery_Deserialize;
@@ -198,6 +330,8 @@ export type TrackRow_Deserialize = {
 	format?: string | null,
 	dateAdded: number | null,
 	missing: boolean,
+	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
+	art?: string | null,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -217,6 +351,13 @@ export type TrackRow_Serialize = {
 	format: string | null,
 	dateAdded: number | null,
 	missing: boolean,
+	/**  SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one. */
+	art: string | null,
+};
+
+/**  A track's overview waveform was computed and cached; fetch it with `waveformOverview`. */
+export type WaveformReady = {
+	trackId: number | null,
 };
 
 /* Tauri Specta runtime */

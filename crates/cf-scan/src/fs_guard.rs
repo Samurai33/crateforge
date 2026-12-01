@@ -107,6 +107,10 @@ struct Root {
     given: PathBuf,
     /// Symlinks resolved — for the final containment test.
     canonical: PathBuf,
+    /// `canonical` without Windows' verbatim prefix — the form stored paths use (`walk::path_key`),
+    /// e.g. a mapped drive `Z:\Music` resolves to `\\?\UNC\srv\share\Music` → `\\srv\share\Music`.
+    /// Lexical test only; the canonical test below still decides.
+    plain: PathBuf,
 }
 
 /// The folders the user approved (music folders, DJ app library folders, backup folder).
@@ -134,14 +138,29 @@ impl PathPolicy {
         if canonical.parent().is_none() {
             return Err(PathError::RootTooBroad);
         }
+        let plain = canonical.to_str().map_or_else(
+            || canonical.clone(),
+            |s| PathBuf::from(crate::walk::strip_verbatim(s).as_ref()),
+        );
         let root = Root {
             given: given.to_path_buf(),
             canonical,
+            plain,
         };
         if !self.roots.contains(&root) {
             self.roots.push(root);
         }
         Ok(())
+    }
+
+    /// Adds roots another policy already validated (no filesystem access, so it's safe to call
+    /// while holding a lock).
+    pub fn merge(&mut self, other: &Self) {
+        for root in &other.roots {
+            if !self.roots.contains(root) {
+                self.roots.push(root.clone());
+            }
+        }
     }
 
     /// Canonical approved roots.
@@ -182,10 +201,11 @@ impl PathPolicy {
     /// Steps 1 and 2: everything that can be decided without touching the filesystem.
     fn pre_check(&self, path: &Path) -> Result<(), PathError> {
         lexical_check(path)?;
-        let inside = self
-            .roots
-            .iter()
-            .any(|r| path.starts_with(&r.given) || path.starts_with(&r.canonical));
+        let inside = self.roots.iter().any(|r| {
+            path.starts_with(&r.given)
+                || path.starts_with(&r.canonical)
+                || path.starts_with(&r.plain)
+        });
         if inside {
             Ok(())
         } else {
@@ -289,7 +309,9 @@ mod tests {
             "track.",
             "CONOUT$",
             "LPT¹.wav",
-            "a:stream",
+            // Not "a:stream": Windows parses a one-letter "a:" as a drive, so join() would replace
+            // the whole path instead of testing an alternate data stream name.
+            "track.mp3:stream",
             "x?.mp3",
             "t\u{1}.mp3",
         ] {
@@ -308,7 +330,17 @@ mod tests {
         let mut policy = PathPolicy::new();
         policy.add_root(dir.join("music")).unwrap();
         // Does not exist, and would hang/leak if opened: must fail lexically, as OutsideRoots.
-        for hostile in ["/net/attacker/share/x.mp3", "/nonexistent/x.mp3"] {
+        // Windows: a UNC path would send NTLM credentials to the host if it were ever opened.
+        let hostile: &[&str] = if cfg!(windows) {
+            &[
+                r"\\attacker\share\x.mp3",
+                r"\\?\UNC\attacker\share\x.mp3",
+                r"Z:\nonexistent\x.mp3",
+            ]
+        } else {
+            &["/net/attacker/share/x.mp3", "/nonexistent/x.mp3"]
+        };
+        for &hostile in hostile {
             assert_eq!(
                 policy.check(hostile),
                 Err(PathError::OutsideRoots),
@@ -330,7 +362,8 @@ mod tests {
     fn roots_and_targets() {
         let dir = tmp("roots");
         let mut policy = PathPolicy::new();
-        assert_eq!(policy.add_root("/"), Err(PathError::RootTooBroad));
+        let fs_root = if cfg!(windows) { r"C:\" } else { "/" };
+        assert_eq!(policy.add_root(fs_root), Err(PathError::RootTooBroad));
         policy.add_root(dir.join("music")).unwrap();
         let file = policy.check(dir.join("music/sub/a.mp3")).unwrap();
         assert!(!file.is_root());

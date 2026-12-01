@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod key;
 pub mod time;
 
 pub use error::{ApiError, ErrorCode};

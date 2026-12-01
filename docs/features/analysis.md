@@ -14,6 +14,7 @@ symphonia decode (gapless) → downmix mono f32 → rubato resample 22050 Hz →
 ## ANA-01 Waveform
 - Overview: 1000 columns; detailed: 150 px/s. Per column: peak + RMS for 3 bands (low <200 Hz, mid, high >2.5 kHz) via 2nd-order biquads (no FFT). u8 quantized, zstd file in `cache/waveforms/`.
 - UI renders with Canvas 2D (WebGL later if needed).
+> NOTE (E05, overview only): mid = mono − low − high (the residual of the two biquads), so the three bands always add back to the signal. Cache file = `cache/waveforms/<track_id>.bin`, zstd of a 22-byte header (magic, columns, file size, file mtime) + 6000 bytes; a size/mtime mismatch recomputes it. Computed by an `analyze` read job the first time a track is loaded in the player; E13 moves it into the shared analysis pipeline.
 
 ## ANA-02 BPM & beatgrid
 - Onset strength: spectral flux on 1024-FFT/hop 256 (realfft), log magnitude, half-wave rectified.

@@ -16,7 +16,10 @@
     "internal": "Algo deu errado.",
     "backup_failed": "O backup automático falhou, então nada foi alterado.",
     "busy": "Uma tarefa em segundo plano está alterando sua biblioteca. Tente de novo quando ela terminar.",
-    "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança."
+    "conflict": "Algo mudou desde então, por isso não dá para desfazer com segurança.",
+    "import_failed": "A importação parou por causa de um erro. Nada foi perdido; tente de novo.",
+    "waveform_failed": "Não foi possível desenhar a forma de onda: o arquivo está danificado ou não é suportado.",
+    "relocate_failed": "A relocalização parou por causa de um erro. Nada foi alterado."
   },
   "nav": {
     "label": "Navegação",
@@ -62,9 +65,10 @@
     "selected_one": "{{formatted}} selecionada",
     "selected_other": "{{formatted}} selecionadas",
     "emptyTitle": "Sua biblioteca está vazia",
-    "emptyHint": "Importe do Rekordbox, Serato, Traktor ou de uma pasta de músicas (na próxima atualização). Para testar agora, rode “pnpm seed:demo 100000”.",
+    "emptyHint": "Importe uma pasta com suas músicas. A importação do Rekordbox, Serato e Traktor chega nas próximas atualizações.",
     "noResults": "Nenhuma faixa corresponde à busca",
-    "noResultsHint": "Tente menos palavras ou palavras mais curtas."
+    "noResultsHint": "Tente menos palavras ou palavras mais curtas.",
+    "missing": "Arquivo ausente"
   },
   "grid": {
     "sortedAsc": "Ordenado por {{column}}, crescente. {{count}} faixas",
@@ -79,7 +83,22 @@
   "player": {
     "label": "Player",
     "play": "Tocar",
-    "idle": "Nada tocando. A reprodução chega junto com a importação."
+    "pause": "Pausar",
+    "idle": "Nada tocando. Pressione Enter numa faixa para tocá-la.",
+    "position": "Posição da reprodução",
+    "volume": "Volume",
+    "mute": "Silenciar",
+    "unmute": "Reativar som",
+    "errors": {
+      "missing": "O arquivo desta faixa não foi encontrado. Localize-o com Relocalizar.",
+      "unsupported": "Este arquivo não pode ser tocado: o formato não é suportado ou o arquivo está danificado.",
+      "decode": "A reprodução parou: parte do arquivo está danificada.",
+      "device": "A saída de áudio parou de funcionar. Toque a faixa de novo para reconectar.",
+      "noDevice": "Nenhuma saída de áudio encontrada. Verifique os alto-falantes ou fones."
+    },
+    "positionValue": "{{position}} de {{duration}}",
+    "nowPlaying": "Tocando {{title}}, de {{artist}}",
+    "nowPlayingTitle": "Tocando {{title}}"
   },
   "jobs": {
     "title": "Tarefas em segundo plano",
@@ -92,7 +111,17 @@
       "done": "Concluída",
       "failed": "Falhou",
       "cancelled": "Cancelada"
-    }
+    },
+    "import": "Importando músicas",
+    "waveform": "Desenhando forma de onda",
+    "phase": {
+      "scanning": "Procurando arquivos de áudio…",
+      "reading": "Lendo tags…",
+      "checking": "Verificando arquivos…"
+    },
+    "checkMissing": "Verificando arquivos ausentes",
+    "relocateScan": "Procurando arquivos ausentes",
+    "relocate": "Relocalizando arquivos"
   },
   "palette": {
     "open": "Comandos",
@@ -110,17 +139,78 @@
       "themeLight": "Tema: claro",
       "language": "Idioma: {{language}}",
       "sortBy": "Ordenar por {{column}}",
-      "reverseSort": "Inverter a ordem"
+      "reverseSort": "Inverter a ordem",
+      "import": "Importar uma pasta de músicas",
+      "playPause": "Tocar ou pausar",
+      "seekBack": "Voltar 10 segundos",
+      "seekForward": "Avançar 10 segundos",
+      "checkMissing": "Verificar arquivos ausentes",
+      "relocate": "Relocalizar arquivos ausentes…",
+      "remap": "Remapear unidade…",
+      "mute": "Silenciar ou reativar som",
+      "relocateReview": "Revisar as correspondências encontradas"
     }
   },
   "history": {
     "undoDone": "Desfeito: {{action}}",
     "redoDone": "Refeito: {{action}}",
     "nothingToUndo": "Nada para desfazer.",
-    "nothingToRedo": "Nada para refazer."
+    "nothingToRedo": "Nada para refazer.",
+    "relocate": "Relocalizar arquivos ausentes"
   },
   "comingSoon": {
     "title": "Em breve",
     "hint": "Esta área chega no Beta 1. A Biblioteca já pode ser explorada."
+  },
+  "import": {
+    "button": "Importar pasta",
+    "started": "Importação iniciada. Você pode continuar usando o app enquanto ela roda.",
+    "done": "Importação concluída."
+  },
+  "missing": {
+    "banner_one": "O arquivo de {{formatted}} faixa está ausente.",
+    "banner_other": "Os arquivos de {{formatted}} faixas estão ausentes.",
+    "relocate": "Relocalizar…",
+    "remap": "Remapear unidade…",
+    "check": "Verificar de novo",
+    "checkStarted": "Verificando seus arquivos…",
+    "checkDone": "Verificação de arquivos concluída."
+  },
+  "relocate": {
+    "title": "Relocalizar arquivos ausentes",
+    "intro": "Estes arquivos foram encontrados na pasta que você escolheu. As correspondências por nome e tamanho já vêm marcadas; confira as outras antes de relocalizar.",
+    "listLabel": "Arquivos encontrados",
+    "nameOnly": "Só pelo nome",
+    "cancel": "Cancelar",
+    "apply_one": "Relocalizar {{formatted}} faixa",
+    "apply_other": "Relocalizar {{formatted}} faixas",
+    "applying_one": "Relocalizando {{formatted}} faixa…",
+    "applying_other": "Relocalizando {{formatted}} faixas…",
+    "scanning": "Procurando seus arquivos ausentes…",
+    "found_one": "{{formatted}} arquivo ausente encontrado.",
+    "found_other": "{{formatted}} arquivos ausentes encontrados.",
+    "noMatches": "Nenhum dos arquivos ausentes foi encontrado nessa pasta.",
+    "titleArtist": "{{title}} — {{artist}}",
+    "fromPath": "Antes: {{path}}",
+    "toPath": "Agora: {{path}}",
+    "applyNone": "Relocalizar",
+    "done": "Arquivos ausentes relocalizados. Dá para desfazer.",
+    "review_one": "Revisar {{formatted}} correspondência",
+    "review_other": "Revisar {{formatted}} correspondências"
+  },
+  "remap": {
+    "title": "Remapear unidade",
+    "intro": "Quando uma unidade muda de letra ou de ponto de montagem, diga ao CrateForge onde está agora o local antigo. A biblioteca mantém os caminhos; os arquivos são abertos do novo lugar.",
+    "rules": "Regras atuais",
+    "none": "Nenhuma regra ainda.",
+    "arrow": "agora está em",
+    "remove": "Remover a regra de {{from}}",
+    "from": "Local antigo",
+    "fromHint": "Por exemplo, E:\\Music ou /Volumes/DJ_SSD/Music",
+    "choose": "Escolher o novo local…",
+    "close": "Fechar",
+    "added": "Regra adicionada. Verificando seus arquivos de novo…",
+    "removed": "Regra removida. Verificando seus arquivos de novo…",
+    "invalidFrom": "Digite o local antigo como um caminho completo, por exemplo, E:\\Music."
   }
 }

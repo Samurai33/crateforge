@@ -16,7 +16,10 @@
     "internal": "Something went wrong.",
     "backup_failed": "The automatic backup failed, so nothing was changed.",
     "busy": "A background task is changing your library. Try again when it finishes.",
-    "conflict": "Something changed since then, so this can't be undone safely."
+    "conflict": "Something changed since then, so this can't be undone safely.",
+    "import_failed": "The import stopped because of an error. Nothing was lost; try again.",
+    "waveform_failed": "The waveform could not be drawn: the file is damaged or not supported.",
+    "relocate_failed": "Relocating stopped because of an error. Nothing was changed."
   },
   "nav": {
     "label": "Navigation",
@@ -62,9 +65,10 @@
     "selected_one": "{{formatted}} selected",
     "selected_other": "{{formatted}} selected",
     "emptyTitle": "Your library is empty",
-    "emptyHint": "Import from Rekordbox, Serato, Traktor or a music folder (coming in the next update). To try the app now, run “pnpm seed:demo 100000”.",
+    "emptyHint": "Import a folder with your music. Rekordbox, Serato and Traktor import arrive in the next updates.",
     "noResults": "No tracks match your search",
-    "noResultsHint": "Try fewer or shorter words."
+    "noResultsHint": "Try fewer or shorter words.",
+    "missing": "File missing"
   },
   "grid": {
     "sortedAsc": "Sorted by {{column}}, ascending. {{count}} tracks",
@@ -79,7 +83,22 @@
   "player": {
     "label": "Player",
     "play": "Play",
-    "idle": "Nothing playing. Playback arrives with library import."
+    "pause": "Pause",
+    "idle": "Nothing playing. Press Enter on a track to play it.",
+    "position": "Playback position",
+    "volume": "Volume",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "errors": {
+      "missing": "This track's file is missing. Find it with Relocate.",
+      "unsupported": "This file can't be played: the format is not supported or the file is damaged.",
+      "decode": "Playback stopped: part of the file is damaged.",
+      "device": "The audio output stopped working. Play the track again to reconnect.",
+      "noDevice": "No audio output found. Check your speakers or headphones."
+    },
+    "positionValue": "{{position}} of {{duration}}",
+    "nowPlaying": "Playing {{title}} by {{artist}}",
+    "nowPlayingTitle": "Playing {{title}}"
   },
   "jobs": {
     "title": "Background tasks",
@@ -92,7 +111,17 @@
       "done": "Done",
       "failed": "Failed",
       "cancelled": "Cancelled"
-    }
+    },
+    "import": "Importing music",
+    "waveform": "Drawing waveform",
+    "phase": {
+      "scanning": "Finding audio files…",
+      "reading": "Reading tags…",
+      "checking": "Checking files…"
+    },
+    "checkMissing": "Checking for missing files",
+    "relocateScan": "Looking for missing files",
+    "relocate": "Relocating files"
   },
   "palette": {
     "open": "Commands",
@@ -110,17 +139,78 @@
       "themeLight": "Theme: light",
       "language": "Language: {{language}}",
       "sortBy": "Sort by {{column}}",
-      "reverseSort": "Reverse sort order"
+      "reverseSort": "Reverse sort order",
+      "import": "Import a music folder",
+      "playPause": "Play or pause",
+      "seekBack": "Skip back 10 seconds",
+      "seekForward": "Skip forward 10 seconds",
+      "checkMissing": "Check for missing files",
+      "relocate": "Relocate missing files…",
+      "remap": "Remap a drive…",
+      "mute": "Mute or unmute",
+      "relocateReview": "Review relocate matches"
     }
   },
   "history": {
     "undoDone": "Undid: {{action}}",
     "redoDone": "Redid: {{action}}",
     "nothingToUndo": "Nothing to undo.",
-    "nothingToRedo": "Nothing to redo."
+    "nothingToRedo": "Nothing to redo.",
+    "relocate": "Relocate missing files"
   },
   "comingSoon": {
     "title": "Coming soon",
     "hint": "This area arrives in Beta 1. The Library is ready to explore."
+  },
+  "import": {
+    "button": "Import folder",
+    "started": "Import started. You can keep working while it runs.",
+    "done": "Import finished."
+  },
+  "missing": {
+    "banner_one": "The file for {{formatted}} track is missing.",
+    "banner_other": "Files for {{formatted}} tracks are missing.",
+    "relocate": "Relocate…",
+    "remap": "Remap a drive…",
+    "check": "Check again",
+    "checkStarted": "Checking your files…",
+    "checkDone": "Finished checking your files."
+  },
+  "relocate": {
+    "title": "Relocate missing files",
+    "intro": "These files were found in the folder you chose. Matches by name and size are selected; check the others before you relocate them.",
+    "listLabel": "Files found",
+    "nameOnly": "Name match only",
+    "cancel": "Cancel",
+    "apply_one": "Relocate {{formatted}} track",
+    "apply_other": "Relocate {{formatted}} tracks",
+    "applying_one": "Relocating {{formatted}} track…",
+    "applying_other": "Relocating {{formatted}} tracks…",
+    "scanning": "Looking for your missing files…",
+    "found_one": "Found {{formatted}} missing file.",
+    "found_other": "Found {{formatted}} missing files.",
+    "noMatches": "None of the missing files were found in that folder.",
+    "titleArtist": "{{title}} — {{artist}}",
+    "fromPath": "Was: {{path}}",
+    "toPath": "Now: {{path}}",
+    "applyNone": "Relocate",
+    "done": "Missing files relocated. You can undo this.",
+    "review_one": "Review {{formatted}} match",
+    "review_other": "Review {{formatted}} matches"
+  },
+  "remap": {
+    "title": "Drive remap",
+    "intro": "When a drive gets a new letter or mount point, tell CrateForge where its old location is now. Your library keeps its paths; files are opened from the new place.",
+    "rules": "Current rules",
+    "none": "No rules yet.",
+    "arrow": "is now at",
+    "remove": "Remove the rule for {{from}}",
+    "from": "Old location",
+    "fromHint": "For example, E:\\Music or /Volumes/DJ_SSD/Music",
+    "choose": "Choose new location…",
+    "close": "Close",
+    "added": "Rule added. Checking your files again…",
+    "removed": "Rule removed. Checking your files again…",
+    "invalidFrom": "Enter the old location as a full path, for example, E:\\Music."
   }
 }

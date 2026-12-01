@@ -5,11 +5,26 @@
 const COMMANDS: &[&str] = &[
     "app_info",
     "library_page",
+    "library_import_folder",
     "jobs_list",
     "job_cancel",
     "history_list",
     "history_undo",
     "history_redo",
+    "player_load",
+    "player_toggle",
+    "player_seek",
+    "player_stop",
+    "player_set_volume",
+    "waveform_overview",
+    "library_check_missing",
+    "library_relocate_scan",
+    "library_relocate_plan",
+    "library_relocate_apply",
+    "library_remaps",
+    "library_remap_add",
+    "library_remap_remove",
+    "library_missing_prefix",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

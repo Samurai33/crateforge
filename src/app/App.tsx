@@ -9,10 +9,15 @@ import {
   type TrackColumn,
   type TrackRow_Serialize as TrackRow,
 } from '../bindings';
+import { useFileActions, useRelocateEvents } from '../features/files/api';
+import { RelocateDialog } from '../features/files/components/RelocateDialog';
+import { RemapDialog } from '../features/files/components/RemapDialog';
 import { LibraryView } from '../features/library/LibraryView';
+import { useImportFolder } from '../features/library/useImport';
+import { usePlayerActions, usePlayerEvents } from '../features/player/api';
+import { PlayerBar } from '../features/player/components/PlayerBar';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
-import { PlayerBar } from '../features/shell/PlayerBar';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
 import { toApiError } from '../lib/api';
@@ -38,6 +43,15 @@ const COLUMN_LABEL: Record<(typeof SORTABLE)[number], string> = {
   date_added: 'added',
 };
 
+/** Live-region message when a job the user started finishes (job label → i18n key). */
+const DONE_MESSAGE: Record<string, string> = {
+  'jobs.import': 'import.done',
+  'jobs.relocate': 'relocate.done',
+  'jobs.checkMissing': 'missing.checkDone',
+};
+/** Background jobs the user didn't ask for: their failures show in the tray only. */
+const QUIET_JOBS = new Set(['jobs.waveform']);
+
 /** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
 export function App() {
   const { t, i18n } = useTranslation();
@@ -49,6 +63,7 @@ export function App() {
   const sort = useUi((s) => s.sort);
   const setSort = useUi((s) => s.setSort);
   const status = useUi((s) => s.status);
+  const relocateReady = useUi((s) => s.relocateReady);
   const setStatus = useUi((s) => s.setStatus);
   const searchRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<{ track: TrackRow | undefined; count: number }>({
@@ -58,8 +73,13 @@ export function App() {
   const [jobs, setJobs] = useState<JobInfo[]>([]);
   const [refreshToken, setRefreshToken] = useState(0);
   const queryClient = useQueryClient();
+  const importFolder = useImportFolder();
+  const player = usePlayerActions();
+  const files = useFileActions();
+  usePlayerEvents();
+  useRelocateEvents();
 
-  // Job tray: initial list + live updates.
+  // Job tray: initial list + live updates. Outcomes of jobs the user started are announced too.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void commands.jobsList().then(setJobs, () => setJobs([]));
@@ -69,13 +89,19 @@ export function App() {
         setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 50));
         if (job.state === 'done') {
           setRefreshToken((n) => n + 1);
+          const done = DONE_MESSAGE[job.label];
+          if (done) {
+            setStatus(t(done));
+          }
+        } else if (job.state === 'failed' && !QUIET_JOBS.has(job.label)) {
+          setStatus(t(job.error ?? 'errors.internal'));
         }
       })
       .then((fn) => {
         unlisten = fn;
       });
     return () => unlisten?.();
-  }, []);
+  }, [setStatus, t]);
 
   const runHistory = useCallback(
     async (kind: 'undo' | 'redo') => {
@@ -104,13 +130,25 @@ export function App() {
       'mod+i': toggleInspector,
       'mod+z': () => void runHistory('undo'),
       'mod+shift+z': () => void runHistory('redo'),
+      space: player.toggle,
+      arrowleft: () => player.seekBars(-1),
+      arrowright: () => player.seekBars(1),
+      'shift+arrowleft': () => player.seekBig(-1),
+      'shift+arrowright': () => player.seekBig(1),
     }),
-    [runHistory, setPaletteOpen, toggleInspector],
+    [player, runHistory, setPaletteOpen, toggleInspector],
   );
   useShortcuts(shortcuts);
 
   const actions = useMemo<PaletteAction[]>(
     () => [
+      { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
+      { id: 'check-missing', label: t('palette.actions.checkMissing'), run: files.checkMissing },
+      { id: 'relocate', label: t('palette.actions.relocate'), run: files.relocate },
+      { id: 'remap', label: t('palette.actions.remap'), run: files.openRemap },
+      ...(relocateReady > 0
+        ? [{ id: 'relocate-review', label: t('palette.actions.relocateReview'), run: files.reviewRelocate }]
+        : []),
       {
         id: 'search',
         label: t('palette.actions.search'),
@@ -124,6 +162,20 @@ export function App() {
         label: t('palette.actions.redo'),
         shortcut: 'mod+shift+z',
         run: () => void runHistory('redo'),
+      },
+      { id: 'play-pause', label: t('palette.actions.playPause'), shortcut: 'space', run: player.toggle },
+      {
+        id: 'seek-back',
+        label: t('palette.actions.seekBack'),
+        shortcut: 'shift+arrowleft',
+        run: () => player.seekBig(-1),
+      },
+      { id: 'mute', label: t('palette.actions.mute'), run: player.toggleMute },
+      {
+        id: 'seek-forward',
+        label: t('palette.actions.seekForward'),
+        shortcut: 'shift+arrowright',
+        run: () => player.seekBig(1),
       },
       { id: 'theme-system', label: t('palette.actions.themeSystem'), run: () => setTheme('system') },
       { id: 'theme-dark', label: t('palette.actions.themeDark'), run: () => setTheme('dark') },
@@ -148,7 +200,19 @@ export function App() {
         run: () => void i18n.changeLanguage(l.code),
       })),
     ],
-    [i18n, runHistory, setSort, setTheme, sort, t, toggleInspector],
+    [
+      files,
+      i18n,
+      importFolder,
+      player,
+      relocateReady,
+      runHistory,
+      setSort,
+      setTheme,
+      sort,
+      t,
+      toggleInspector,
+    ],
   );
 
   const onSelectTrack = useCallback(
@@ -160,7 +224,7 @@ export function App() {
     <div
       className="grid h-full bg-bg text-fg"
       style={{
-        gridTemplateRows: '44px minmax(0, 1fr) 48px',
+        gridTemplateRows: '44px minmax(0, 1fr) auto',
         gridTemplateColumns: inspectorOpen ? '220px minmax(0, 1fr) 300px' : '220px minmax(0, 1fr)',
       }}
     >
@@ -180,6 +244,8 @@ export function App() {
         <PlayerBar />
       </div>
       <CommandPalette actions={actions} />
+      <RelocateDialog />
+      <RemapDialog />
       <p aria-live="polite" className="sr-only">
         {/* alternating zero-width space: repeating the same message still changes the region */}
         {status.text}

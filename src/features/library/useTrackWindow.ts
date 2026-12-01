@@ -8,6 +8,8 @@ const MAX_PAGES = 12;
 
 export interface TrackWindow {
   total: number | undefined;
+  /** Tracks in the whole library whose file is missing (LIB-08). */
+  missing: number;
   getRow: (index: number) => TrackRow | undefined;
   onRangeChange: (start: number, end: number) => void;
   error: string | undefined;
@@ -24,6 +26,7 @@ export function useTrackWindow(search: string, sort: SortSpec | null): TrackWind
   const inflight = useRef(new Set<number>());
   const generation = useRef(0);
   const [total, setTotal] = useState<number | undefined>(undefined);
+  const [missing, setMissing] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
   const [, setVersion] = useState(0);
   const [epoch, setEpoch] = useState(0);
@@ -54,6 +57,7 @@ export function useTrackWindow(search: string, sort: SortSpec | null): TrackWind
           pages.current.delete(oldest);
         }
         setTotal(result.total);
+        setMissing(result.missing);
         setError(undefined);
         setVersion((v) => v + 1);
       } catch (e) {
@@ -99,5 +103,5 @@ export function useTrackWindow(search: string, sort: SortSpec | null): TrackWind
 
   const refresh = useCallback(() => setEpoch((e) => e + 1), []);
 
-  return { total, getRow, onRangeChange, error, refresh };
+  return { total, missing, getRow, onRangeChange, error, refresh };
 }

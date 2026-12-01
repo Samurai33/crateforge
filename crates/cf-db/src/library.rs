@@ -88,6 +88,8 @@ pub struct TrackRow {
     pub format: Option<String>,
     pub date_added: f64,
     pub missing: bool,
+    /// SHA-256 of the cover thumbnail in the art cache (`cfart://`), if the file has one.
+    pub art: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -97,18 +99,54 @@ pub struct TrackPage {
     pub total: u32,
     pub offset: u32,
     pub rows: Vec<TrackRow>,
+    /// Tracks in the whole library whose file is missing (LIB-08 banner).
+    pub missing: u32,
+}
+
+/// What opening a track's file needs (player, waveform, art).
+#[derive(Debug, Clone)]
+pub struct TrackFile {
+    /// Stored library path (NFC, forward slashes).
+    pub path: String,
+    pub format: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub file_size: Option<i64>,
+    pub file_mtime: Option<i64>,
 }
 
 impl Db {
+    /// `None` when the track doesn't exist.
+    pub fn track_file(&self, id: i64) -> Result<Option<TrackFile>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT path, format, duration_ms, file_size, file_mtime FROM track WHERE id = ?1",
+            )?;
+            let mut rows = stmt.query_map([id], |r| {
+                Ok(TrackFile {
+                    path: r.get(0)?,
+                    format: r.get(1)?,
+                    duration_ms: r.get(2)?,
+                    file_size: r.get(3)?,
+                    file_mtime: r.get(4)?,
+                })
+            })?;
+            Ok(rows.next().transpose()?)
+        })
+    }
+
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
         let fts = q.search.as_deref().and_then(fts_query);
         self.read(|conn| {
             let total = count(conn, fts.as_deref())?;
             let rows = rows(conn, q, fts.as_deref())?;
+            let missing: i64 = conn
+                .prepare_cached("SELECT count(*) FROM track WHERE missing = 1")?
+                .query_row([], |r| r.get(0))?;
             Ok(TrackPage {
                 total,
                 offset: q.offset,
                 rows,
+                missing: u32::try_from(missing).unwrap_or(u32::MAX),
             })
         })
     }
@@ -166,7 +204,8 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
     };
     let sql = format!(
         "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
-                t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing
+                t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
+                nullif(t.art_sha, '')
          FROM track t {filter} ORDER BY {order} LIMIT {limit_p} OFFSET {offset_p}"
     );
     let mut params: Vec<SqlValue> = Vec::with_capacity(3);
@@ -199,6 +238,7 @@ fn rows(conn: &Connection, q: &TrackQuery, fts: Option<&str>) -> Result<Vec<Trac
             format: r.get(12)?,
             date_added: as_f64(r.get(13)?),
             missing: r.get::<_, i64>(14)? != 0,
+            art: r.get(15)?,
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

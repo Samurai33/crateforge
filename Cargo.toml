@@ -40,3 +40,30 @@ print_stdout = "deny" # use tracing
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# Debug builds decode audio ~10x slower than real time, which trips the 30 s analysis budget
+# (SECURITY.md §3) in `pnpm tauri dev`. Optimize only the audio path; release is unaffected.
+[profile.dev.package.cf-audio]
+opt-level = 3
+[profile.dev.package.symphonia-core]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 3
+[profile.dev.package.symphonia-codec-alac]
+opt-level = 3
+[profile.dev.package.symphonia-codec-pcm]
+opt-level = 3
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.dev.package.symphonia-format-isomp4]
+opt-level = 3
+[profile.dev.package.symphonia-format-riff]
+opt-level = 3
+[profile.dev.package.symphonia-format-ogg]
+opt-level = 3
+[profile.dev.package.rubato]
+opt-level = 3

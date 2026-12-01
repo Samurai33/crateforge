@@ -23,6 +23,10 @@
   --cf-selection: oklch(0.38 0.09 250);
   --cf-selection-fg: oklch(0.98 0.005 260);
   --cf-scrim: oklch(0 0 0 / 0.5);
+  /* Waveform bands (ANA-01); decorative — position is also given as text and by the slider. */
+  --cf-wave-low: oklch(0.62 0.16 255);
+  --cf-wave-mid: oklch(0.78 0.14 70);
+  --cf-wave-high: oklch(0.95 0.01 260);
 }
 
 /* Light: when the OS asks for it (unless the user forced dark), or when the user forced light */
@@ -43,6 +47,9 @@
     --cf-selection: oklch(0.88 0.05 250);
     --cf-selection-fg: oklch(0.2 0.03 260);
     --cf-scrim: oklch(0 0 0 / 0.35);
+    --cf-wave-low: oklch(0.5 0.17 255);
+    --cf-wave-mid: oklch(0.65 0.15 60);
+    --cf-wave-high: oklch(0.3 0.02 260);
   }
 }
 :root[data-theme="light"] {
@@ -61,6 +68,9 @@
   --cf-selection: oklch(0.88 0.05 250);
   --cf-selection-fg: oklch(0.2 0.03 260);
   --cf-scrim: oklch(0 0 0 / 0.35);
+  --cf-wave-low: oklch(0.5 0.17 255);
+  --cf-wave-mid: oklch(0.65 0.15 60);
+  --cf-wave-high: oklch(0.3 0.02 260);
 }
 
 /* High contrast: same specificity as the theme rules and declared after them, so it wins in

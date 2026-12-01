@@ -6,12 +6,9 @@
 //! first, and (3) marks every row with `extra = {"demo":true}` so demo data can be deleted later.
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
-
 use anyhow::{Context as _, bail};
 use cf_db::{Db, rusqlite::params};
 
-const IDENTIFIER: &str = "dev.crateforge.desktop";
 const WORDS: &[&str] = &[
     "deep", "night", "drive", "acid", "groove", "shadow", "sun", "echo", "pulse", "velvet", "neon",
     "storm", "silk", "rush", "orbit", "tribe", "mirage", "cobalt", "ember", "vortex", "saudade",
@@ -39,7 +36,7 @@ fn main() -> anyhow::Result<()> {
     if count == 0 || count > 1_000_000 {
         bail!("count must be between 1 and 1000000");
     }
-    let dir = data_dir()?.join(IDENTIFIER);
+    let dir = crateforge_lib::dev_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let db_path = dir.join("library.db");
     let db = Db::open(&db_path)?;
@@ -115,26 +112,4 @@ fn cap(word: &str) -> String {
     let mut c = word.chars();
     c.next()
         .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-}
-
-/// Same location Tauri's `app_data_dir()` resolves to.
-fn data_dir() -> anyhow::Result<PathBuf> {
-    let home = || {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .context("HOME not set")
-    };
-    if cfg!(target_os = "macos") {
-        Ok(home()?.join("Library/Application Support"))
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .context("APPDATA not set")
-    } else {
-        // Like Tauri, ignore a relative XDG_DATA_HOME.
-        match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
-            Some(p) if p.is_absolute() => Ok(p),
-            _ => Ok(home()?.join(".local/share")),
-        }
-    }
 }

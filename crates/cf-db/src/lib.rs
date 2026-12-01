@@ -4,7 +4,9 @@
 //! pool of read-only connections. WAL mode lets readers run while a write is in progress.
 #![forbid(unsafe_code)]
 
+pub mod files;
 pub mod history;
+pub mod import;
 pub mod library;
 mod migrate;
 mod pool;
