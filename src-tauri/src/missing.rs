@@ -302,6 +302,61 @@ pub(crate) async fn library_missing_prefix(
     .await
 }
 
+/// Tracks whose file is in a folder that isn't an approved library root (typically after
+/// importing another app's library): they can't be played or checked until a folder is approved.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OutsideRoots {
+    pub(crate) count: u32,
+    /// The folder they all share, to name in the hint (`None` when they share none).
+    pub(crate) folder: Option<String>,
+}
+
+type Roots = Arc<std::sync::Mutex<cf_scan::PathPolicy>>;
+
+fn outside_roots(db: &cf_db::Db, roots: &Roots) -> cf_db::Result<OutsideRoots> {
+    let paths = db.track_paths(false)?;
+    let policy = roots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let outside: Vec<&str> = paths
+        .iter()
+        .map(|t| t.path.as_str())
+        .filter(|p| !p.starts_with("stream:") && !policy.contains_lexically(p))
+        .collect();
+    Ok(OutsideRoots {
+        count: u32::try_from(outside.len()).unwrap_or(u32::MAX),
+        folder: common_folder(outside.iter().copied()),
+    })
+}
+
+/// How many tracks live outside the approved folders, and the folder they share.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_outside_roots(
+    state: State<'_, AppState>,
+) -> Result<OutsideRoots, ApiError> {
+    let (db, roots) = (Arc::clone(&state.db), Arc::clone(&state.roots));
+    blocking(move || outside_roots(&db, &roots)).await
+}
+
+/// Asks the user for a music folder (native dialog) and approves it as a library root without
+/// importing it, so already-imported tracks there can play. `None` = dialog cancelled.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_approve_folder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<OutsideRoots>, ApiError> {
+    let Some(folder) = pick_folder(app).await? else {
+        return Ok(None);
+    };
+    approve(&state, &folder)?;
+    let (db, roots) = (Arc::clone(&state.db), Arc::clone(&state.roots));
+    blocking(move || outside_roots(&db, &roots)).await.map(Some)
+}
+
 fn approve(state: &AppState, folder: &std::path::Path) -> Result<cf_scan::GuardedPath, ApiError> {
     state.approve_root(folder).map_err(|e| {
         tracing::warn!(error = %e, "folder not approved");

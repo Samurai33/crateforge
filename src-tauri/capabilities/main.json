@@ -37,6 +37,8 @@
     "allow-library-remap-add",
     "allow-library-remap-remove",
     "allow-library-missing-prefix",
+    "allow-library-outside-roots",
+    "allow-library-approve-folder",
     "allow-tags-list",
     "allow-tag-category-create",
     "allow-tag-category-update",

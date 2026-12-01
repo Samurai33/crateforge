@@ -117,6 +117,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             missing::library_remap_add,
             missing::library_remap_remove,
             missing::library_missing_prefix,
+            missing::library_outside_roots,
+            missing::library_approve_folder,
             tags::tags_list,
             tags::tag_category_create,
             tags::tag_category_update,

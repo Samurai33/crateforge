@@ -540,7 +540,7 @@ mod tests {
             w,
             "WHERE t.artist LIKE ? ESCAPE '\\' AND t.bpm BETWEEN ? AND ? AND (t.key_camelot = ? OR \
              t.key_camelot = ?) AND t.rating >= ? AND NOT (t.genre LIKE ? ESCAPE '\\') AND \
-             t.missing = 1 AND NOT (coalesce(t.art_sha, '') != '')"
+             t.missing = 1 AND NOT (coalesce(t.art_sha, '') != '') AND t.date_archived IS NULL"
         );
         assert_eq!(
             p,
@@ -561,7 +561,7 @@ mod tests {
         let (w, p) = sql("deep \"tech house\" a%b");
         assert_eq!(
             w,
-            "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?)"
+            "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?) AND t.date_archived IS NULL"
         );
         assert_eq!(
             p,
@@ -580,8 +580,8 @@ mod tests {
         );
         assert_eq!(
             sql("bpm>=abc").0,
-            "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?)"
+            "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?) AND t.date_archived IS NULL"
         );
-        assert_eq!(sql("  ").0, "");
+        assert_eq!(sql("  ").0, "WHERE t.date_archived IS NULL");
     }
 }

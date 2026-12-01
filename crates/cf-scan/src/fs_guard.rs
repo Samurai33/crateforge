@@ -168,6 +168,13 @@ impl PathPolicy {
         self.roots.iter().map(|r| r.canonical.as_path())
     }
 
+    /// Whether `path` passes the lexical rules and sits under an approved root, without touching
+    /// the filesystem (steps 1–2 of [`Self::check`]). A hint for the UI ("these tracks are in
+    /// folders you haven't approved"), never a substitute for `check` before opening a file.
+    pub fn contains_lexically(&self, path: impl AsRef<Path>) -> bool {
+        self.pre_check(path.as_ref()).is_ok()
+    }
+
     /// Validates an existing file or folder.
     pub fn check(&self, path: impl AsRef<Path>) -> Result<GuardedPath, PathError> {
         let path = path.as_ref();

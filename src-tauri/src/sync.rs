@@ -8,7 +8,7 @@
 // Tauri's command macro injects `State<'_, T>` by value; taking a reference is not supported.
 #![allow(clippy::needless_pass_by_value)]
 
-use std::io::{BufReader, Write as _};
+use std::io::{BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -112,16 +112,33 @@ fn app_name(app: DjApp) -> &'static str {
     }
 }
 
-/// Process names per app (docs/formats/dj-formats.md), lowercase, matched as prefixes.
+/// Exact process names per app (docs/formats/dj-formats.md), lowercase. Exact, not prefixes:
+/// "music" would match unrelated tools such as `MusicBrainz` Picard.
 fn process_names(app: DjApp) -> &'static [&'static str] {
     match app {
-        DjApp::Rekordbox => &["rekordbox"],
-        DjApp::Traktor => &["traktor"],
-        DjApp::AppleMusic => &["music", "itunes"],
-        DjApp::Serato => &["serato dj"],
-        DjApp::Engine => &["engine dj"],
-        DjApp::VirtualDj => &["virtualdj"],
-        DjApp::Mixxx => &["mixxx"],
+        DjApp::Rekordbox => &[
+            "rekordbox",
+            "rekordbox.exe",
+            "rekordboxagent",
+            "rekordboxagent.exe",
+        ],
+        DjApp::Traktor => &[
+            "traktor",
+            "traktor.exe",
+            "traktor pro 4",
+            "traktor pro 4.exe",
+        ],
+        DjApp::AppleMusic if cfg!(target_os = "macos") => &["music", "itunes"],
+        DjApp::AppleMusic => &["itunes.exe", "itunes"],
+        DjApp::Serato => &[
+            "serato dj pro",
+            "serato dj pro.exe",
+            "serato dj lite",
+            "serato dj lite.exe",
+        ],
+        DjApp::Engine => &["engine dj", "engine dj.exe"],
+        DjApp::VirtualDj => &["virtualdj", "virtualdj.exe"],
+        DjApp::Mixxx => &["mixxx", "mixxx.exe"],
     }
 }
 
@@ -135,7 +152,7 @@ fn is_running(app: DjApp) -> bool {
     let names = process_names(app);
     sys.processes().values().any(|p| {
         let n = p.name().to_string_lossy().to_lowercase();
-        names.iter().any(|w| n.starts_with(w))
+        names.contains(&n.as_str())
     })
 }
 
@@ -178,22 +195,47 @@ fn names(path: &Path) -> (String, String) {
     (file, folder)
 }
 
+/// Opens `path` for reading at job time: still a regular file (not swapped for a symlink or
+/// device since the dialog) and under the size cap.
+fn open_checked(path: &Path) -> std::io::Result<std::fs::File> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || meta.len() > limits::MAX_FILE_BYTES {
+        return Err(std::io::Error::other("not a regular file or too large"));
+    }
+    std::fs::File::open(path)
+}
+
+/// The whole file, never more than `MAX_FILE_BYTES` (a file that grows after the check fails).
+fn read_capped(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_checked(path)?
+        .take(limits::MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).map_or(true, |n| n > limits::MAX_FILE_BYTES) {
+        return Err(std::io::Error::other("file too large"));
+    }
+    Ok(bytes)
+}
+
 fn parse(
     app: Option<DjApp>,
     kind: SourceKind,
     path: &Path,
 ) -> Result<Snapshot, cf_formats::FormatError> {
-    let file = std::fs::File::open(path)?;
+    let file = open_checked(path)?;
+    // The parsers also cap what they read; this bounds the reader itself.
+    let capped = || BufReader::new((&file).take(limits::MAX_FILE_BYTES + 1));
     if kind == SourceKind::M3u {
         let base = path
             .parent()
             .map(|p| p.to_string_lossy().replace('\\', "/"));
-        return cf_formats::m3u::read(BufReader::new(file), base.as_deref());
+        return cf_formats::m3u::read(capped(), base.as_deref());
     }
     match app {
-        Some(DjApp::Rekordbox) => cf_formats::rekordbox::read(BufReader::new(file)),
-        Some(DjApp::Traktor) => cf_formats::traktor::read(BufReader::new(file)),
-        Some(DjApp::AppleMusic) => cf_formats::apple::read(BufReader::new(file)),
+        Some(DjApp::Rekordbox) => cf_formats::rekordbox::read(capped()),
+        Some(DjApp::Traktor) => cf_formats::traktor::read(capped()),
+        // The plist reader needs `Seek` and checks the length and the cap itself.
+        Some(DjApp::AppleMusic) => cf_formats::apple::read(BufReader::new(&file)),
         _ => Err(cf_formats::FormatError::Invalid("supported")),
     }
 }
@@ -469,8 +511,13 @@ fn target_path(state: &AppState, app: DjApp) -> Result<PathBuf, ApiError> {
 }
 
 /// Our snapshot for `app` before conversion: custom tags folded into comment/grouping (TAG-04).
-fn ours(db: &cf_db::Db, lists: Option<&[i64]>, opts: &SyncOptions) -> cf_db::Result<Snapshot> {
-    let mut snap = db.library_snapshot(lists)?;
+fn ours(
+    db: &cf_db::Db,
+    app: DjApp,
+    lists: Option<&[i64]>,
+    opts: &SyncOptions,
+) -> cf_db::Result<Snapshot> {
+    let mut snap = db.library_snapshot(lists, Some(app))?;
     if opts.tags_to != cf_formats::sync::TagTarget::None {
         let tags = db.tag_pairs()?;
         for t in &mut snap.tracks {
@@ -498,9 +545,7 @@ fn ours(db: &cf_db::Db, lists: Option<&[i64]>, opts: &SyncOptions) -> cf_db::Res
 }
 
 fn theirs(app: DjApp, path: &Path) -> Option<Snapshot> {
-    std::fs::symlink_metadata(path)
-        .ok()
-        .filter(|m| m.file_type().is_file())?;
+    // `parse` re-checks "regular file under the cap" when it opens the file.
     parse(Some(app), SourceKind::Library, path).ok()
 }
 
@@ -516,7 +561,7 @@ pub(crate) async fn sync_export_preview(
     let opts = sync_options_get(state.clone(), app);
     let db = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
-        let ours = ours(&db, lists.as_deref(), &opts).map_err(crate::commands::db_error)?;
+        let ours = ours(&db, app, lists.as_deref(), &opts).map_err(crate::commands::db_error)?;
         let theirs = theirs(app, &path);
         let (converted, plan) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
         Ok(ExportPreview {
@@ -529,7 +574,38 @@ pub(crate) async fn sync_export_preview(
     .map_err(join_error)?
 }
 
-/// Writes `snap` for `app` to a temp file next to `path`, then renames it into place.
+/// Replaces `path` atomically: `emit` writes a uniquely named temp file in the same folder
+/// (`create_new`, so nothing existing is touched), which is synced and renamed into place.
+/// The temp file is removed on any error.
+fn replace_file(
+    path: &Path,
+    emit: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let (name, _) = names(path);
+    let tmp = path.with_file_name(format!(
+        ".{name}.cf-{}-{}.tmp",
+        now_ms(),
+        std::process::id()
+    ));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let mut w = std::io::BufWriter::new(file);
+    let done = emit(&mut w)
+        .and_then(|()| w.flush())
+        .and_then(|()| w.get_ref().sync_all())
+        .and_then(|()| {
+            drop(w);
+            std::fs::rename(&tmp, path)
+        });
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
+/// Writes `snap` for `app` over `path` (temp file + rename).
 fn write_target(
     app: DjApp,
     snap: &Snapshot,
@@ -537,27 +613,14 @@ fn write_target(
     mirror: bool,
     path: &Path,
 ) -> std::io::Result<()> {
-    let tmp = path.with_extension("cf-tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)?;
-    let mut w = std::io::BufWriter::new(file);
-    let written = match app {
-        DjApp::Rekordbox => cf_formats::rekordbox::write(snap, &mut w),
-        DjApp::Traktor => cf_formats::traktor::write(snap, original, mirror, &mut w),
-        _ => Err(cf_formats::FormatError::Invalid("supported")),
-    };
-    let flushed = written
+    replace_file(path, |w| {
+        match app {
+            DjApp::Rekordbox => cf_formats::rekordbox::write(snap, w),
+            DjApp::Traktor => cf_formats::traktor::write(snap, original, mirror, w),
+            _ => Err(cf_formats::FormatError::Invalid("supported")),
+        }
         .map_err(std::io::Error::other)
-        .and_then(|()| w.flush());
-    if let Err(e) = flushed {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    drop(w);
-    std::fs::rename(&tmp, path)
+    })
 }
 
 /// Exports to the chosen target: running check → target backup → write (temp + rename) →
@@ -595,15 +658,25 @@ pub(crate) fn sync_export(
                         app_name(app),
                     ));
                 }
-                let ours =
-                    ours(&db, lists.as_deref(), &opts).map_err(|e| fail("errors.internal")(&e))?;
+                let ours = ours(&db, app, lists.as_deref(), &opts)
+                    .map_err(|e| fail("errors.internal")(&e))?;
                 let original = std::fs::symlink_metadata(&path)
                     .ok()
                     .filter(|m| m.file_type().is_file())
-                    .map(|_| std::fs::read(&path))
+                    .map(|_| read_capped(&path))
                     .transpose()
                     .map_err(|e| fail("errors.sync_read_failed")(&e))?;
                 let theirs = theirs(app, &path);
+                // SAFE-06: an unknown target version is read-only, never rewritten blindly.
+                if let Some(t) = &theirs
+                    && cf_formats::sync::version_support(app, t.version.as_deref())
+                        == Support::Unknown
+                {
+                    return Err(cf_jobs::JobError::failed(
+                        "errors.sync_blocked",
+                        "unknown target version",
+                    ));
+                }
                 let (converted, _) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
                 if !cf_formats::sync::sanity(&converted).is_empty() {
                     return Err(cf_jobs::JobError::failed(
@@ -627,6 +700,8 @@ pub(crate) fn sync_export(
                     f.write_all(bytes)
                         .map_err(|e| fail("errors.backup_failed")(&e))?;
                 }
+                // Last chance for a UI Cancel to stop before the target is touched.
+                ctx.checkpoint()?;
                 write_target(app, &converted, original.as_deref(), opts.mirror, &path)
                     .map_err(|e| fail("errors.sync_write_failed")(&e))?;
                 // Verify by reading back (SAFE-02); restore the backup on a mismatch.
@@ -640,7 +715,7 @@ pub(crate) fn sync_export(
                 let mut rolled_back = false;
                 if !verify.ok {
                     rolled_back = match &original {
-                        Some(bytes) => std::fs::write(&path, bytes).is_ok(),
+                        Some(bytes) => replace_file(&path, |w| w.write_all(bytes)).is_ok(),
                         None => std::fs::remove_file(&path).is_ok(),
                     };
                 }

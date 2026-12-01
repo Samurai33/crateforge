@@ -14,6 +14,7 @@ use quick_xml::events::Event;
 
 use crate::error::{FormatError, Result};
 use crate::rekordbox::location_to_path;
+use cf_core::snapshot::limits::MAX_LISTS;
 
 const NAME: &str = "Apple Music";
 
@@ -229,6 +230,9 @@ pub fn read(mut r: impl Read + Seek) -> Result<Snapshot> {
     let mut items: Vec<Item> = Vec::new();
     let mut entry_count = 0_usize;
     if let Some(lists) = root.get("Playlists").and_then(Value::as_array) {
+        if lists.len() > MAX_LISTS {
+            return Err(FormatError::TooMany);
+        }
         for v in lists {
             let Some(d) = v.as_dictionary() else { continue };
             // The library itself and Apple's built-in lists (Music, Podcasts, ...) are not user data.

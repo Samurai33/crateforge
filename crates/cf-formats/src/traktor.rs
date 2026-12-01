@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
+use std::rc::Rc;
 
 use cf_core::key::parse_key;
 use cf_core::snapshot::limits::{
@@ -18,6 +19,8 @@ use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 use quick_xml::{Reader, Writer, XmlVersion};
 
 use crate::error::{FormatError, Result};
+use crate::rekordbox::Limited;
+use cf_core::snapshot::limits::MAX_LISTS;
 
 const FMT: &str = "Traktor";
 /// Most attributes accepted on one element.
@@ -68,15 +71,19 @@ fn bad<E>(_: E) -> FormatError {
 // ---------------------------------------------------------------------------------------------
 
 struct Source<R: BufRead> {
-    reader: Reader<R>,
+    reader: Reader<Limited<R>>,
+    /// Set by the byte-limited reader when the file exceeded `MAX_FILE_BYTES`.
+    hit: Rc<Cell<bool>>,
     buf: Vec<u8>,
     depth: usize,
 }
 
 impl<R: BufRead> Source<R> {
     fn new(r: R) -> Self {
+        let hit = Rc::new(Cell::new(false));
         Self {
-            reader: Reader::from_reader(r),
+            reader: Reader::from_reader(Limited::new(r, MAX_FILE_BYTES, Rc::clone(&hit))),
+            hit,
             buf: Vec::new(),
             depth: 0,
         }
@@ -84,7 +91,11 @@ impl<R: BufRead> Source<R> {
 
     fn next(&mut self) -> Result<Event<'static>> {
         self.buf.clear();
-        let ev = self.reader.read_event_into(&mut self.buf).map_err(bad)?;
+        let ev = match self.reader.read_event_into(&mut self.buf) {
+            Ok(ev) => ev,
+            Err(_) if self.hit.get() => return Err(FormatError::TooLarge),
+            Err(e) => return Err(bad(e)),
+        };
         if self.reader.buffer_position() > MAX_FILE_BYTES {
             return Err(FormatError::TooLarge);
         }
@@ -364,6 +375,7 @@ struct Reading {
     cur: Option<TrackBuild>,
     frames: Vec<Frame>,
     pl_entries: usize,
+    node_count: usize,
 }
 
 impl Reading {
@@ -395,6 +407,10 @@ impl Reading {
                 }
             }
             (Some("PLAYLISTS" | "SUBNODES"), "NODE") => {
+                self.node_count += 1;
+                if self.node_count > MAX_LISTS {
+                    return Err(FormatError::TooMany);
+                }
                 let a = attrs(e)?;
                 let name = get(&a, "NAME").unwrap_or("").to_owned();
                 let kind = match get(&a, "TYPE") {
@@ -652,7 +668,10 @@ struct TrackPatches {
 /// Drops characters XML 1.0 cannot carry.
 fn clean(s: &str) -> String {
     s.chars()
-        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .filter(|c| {
+            (!c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+                && !matches!(c, '\u{FFFE}' | '\u{FFFF}')
+        })
         .collect()
 }
 
@@ -846,6 +865,41 @@ fn child_patch<'p>(n: &str, p: &'p TrackPatches) -> Option<(&'static str, &'p Pa
     }
 }
 
+/// `LOCATION` with DIR/FILE/VOLUME replaced by `new` = `(VOLUME, DIR, FILE)`; `VOLUMEID` is
+/// dropped when the volume changed, every other attribute is kept.
+fn relocated_location(
+    orig: &BytesStart<'_>,
+    new: &(String, String, String),
+) -> Result<BytesStart<'static>> {
+    let same_volume = loc_attrs(&attrs(orig)?).0 == new.0;
+    let fields: [(&'static str, &String); 3] =
+        [("DIR", &new.1), ("FILE", &new.2), ("VOLUME", &new.0)];
+    let mut out = BytesStart::new("LOCATION");
+    let mut seen = [false; 3];
+    for a in orig.attributes() {
+        let a = a.map_err(bad)?;
+        let key = a.key.as_ref();
+        if key == "VOLUMEID" && !same_volume {
+            continue;
+        }
+        match fields.iter().position(|(k, _)| *k == key) {
+            Some(i) => {
+                if let (Some(slot), Some((k, v))) = (seen.get_mut(i), fields.get(i)) {
+                    *slot = true;
+                    out.push_attribute((*k, clean(v).as_str()));
+                }
+            }
+            None => out.push_attribute(a),
+        }
+    }
+    for (i, (k, v)) in fields.iter().enumerate() {
+        if !seen.get(i).copied().unwrap_or(true) {
+            out.push_attribute((*k, clean(v).as_str()));
+        }
+    }
+    Ok(out)
+}
+
 #[allow(clippy::many_single_char_names)] // short conventional names (w, t, p, e) read best here
 /// Re-emits a buffered original `ENTRY`: known attributes patched, unknown children kept,
 /// `CUE_V2` children replaced by ours.
@@ -853,6 +907,7 @@ fn write_patched_entry<W: Write>(
     w: &mut Writer<W>,
     events: Vec<Event<'static>>,
     t: &SnapTrack,
+    reloc: Option<&(String, String, String)>,
 ) -> Result<()> {
     let p = patches(t);
     let mut depth = 0usize;
@@ -878,6 +933,14 @@ fn write_patched_entry<W: Write>(
                     skip = 1;
                     continue;
                 }
+                if depth == 1
+                    && n == "LOCATION"
+                    && let Some(r) = reloc
+                {
+                    put(w, Event::Start(relocated_location(&e, r)?))?;
+                    depth += 1;
+                    continue;
+                }
                 match child_patch(&n, &p).filter(|_| depth == 1) {
                     Some((k, patch)) => {
                         seen.push(k);
@@ -890,6 +953,13 @@ fn write_patched_entry<W: Write>(
             Event::Empty(e) => {
                 let n = elem_name(&e);
                 if depth == 1 && n == "CUE_V2" {
+                    continue;
+                }
+                if depth == 1
+                    && n == "LOCATION"
+                    && let Some(r) = reloc
+                {
+                    put(w, Event::Empty(relocated_location(&e, r)?))?;
                     continue;
                 }
                 match child_patch(&n, &p).filter(|_| depth == 1) {
@@ -1048,6 +1118,8 @@ fn emit_playlists<W: Write>(
 // ---------------------------------------------------------------------------------------------
 
 struct Plan<'a> {
+    /// Original location key -> the new key of an entry whose file moved (SAFE-12).
+    moved: HashMap<String, String>,
     by_key: HashMap<String, &'a SnapTrack>,
     order: Vec<(String, &'a SnapTrack)>,
     ext_to_key: HashMap<&'a str, String>,
@@ -1055,12 +1127,31 @@ struct Plan<'a> {
 
 fn plan<'a>(snap: &'a Snapshot, orig_keys: &HashSet<String>) -> Plan<'a> {
     let mut p = Plan {
+        moved: HashMap::new(),
         by_key: HashMap::new(),
         order: Vec::new(),
         ext_to_key: HashMap::new(),
     };
+    let mut taken: HashSet<String> = HashSet::new();
     for t in &snap.tracks {
+        // `key` finds the original entry; `list_key` is what playlists reference.
+        let mut list_key = None;
         let key = if orig_keys.contains(&t.external_id) {
+            // A relocated track keeps the target's entry but points at its new file.
+            let moved = t
+                .path
+                .as_deref()
+                .map(|path| {
+                    let (v, d, f) = location_from_path(path);
+                    location_key(&v, &d, &f)
+                })
+                .filter(|nk| *nk != t.external_id && !orig_keys.contains(nk));
+            if let Some(nk) = moved
+                && taken.insert(nk.clone())
+            {
+                p.moved.insert(t.external_id.clone(), nk.clone());
+                list_key = Some(nk);
+            }
             t.external_id.clone()
         } else if let Some(path) = t.path.as_deref() {
             let (v, d, f) = location_from_path(path);
@@ -1070,7 +1161,7 @@ fn plan<'a>(snap: &'a Snapshot, orig_keys: &HashSet<String>) -> Plan<'a> {
         };
         p.ext_to_key
             .entry(t.external_id.as_str())
-            .or_insert_with(|| key.clone());
+            .or_insert_with(|| list_key.unwrap_or_else(|| key.clone()));
         if let std::collections::hash_map::Entry::Vacant(v) = p.by_key.entry(key.clone()) {
             v.insert(t);
             p.order.push((key, t));
@@ -1343,7 +1434,14 @@ fn emit_entry<W: Write>(
     }
     match key {
         Some(k) => match plan.by_key.get(&k) {
-            Some(t) => write_patched_entry(w, events, t),
+            Some(t) => {
+                let reloc = plan
+                    .moved
+                    .contains_key(&k)
+                    .then(|| t.path.as_deref().map(location_from_path))
+                    .flatten();
+                write_patched_entry(w, events, t, reloc.as_ref())
+            }
             None if drop_missing => Ok(()),
             None => events.into_iter().try_for_each(|ev| put(w, ev)),
         },
@@ -1466,6 +1564,22 @@ mod tests {
         let mut out = Vec::new();
         write(&a, Some(FIXTURE.as_bytes()), true, &mut out).unwrap();
         assert_eq!(read(out.as_slice()).unwrap().tracks.len(), 1);
+    }
+
+    #[test]
+    fn relocated_track_moves_entry_and_playlist_key() {
+        let mut a = read_str(FIXTURE).unwrap();
+        a.tracks[0].path = Some("C:/New/a.mp3".to_owned());
+        let mut out = Vec::new();
+        write(&a, Some(FIXTURE.as_bytes()), false, &mut out).unwrap();
+        let b = read(out.as_slice()).unwrap();
+        assert_eq!(b.tracks.len(), 2);
+        assert_eq!(b.tracks[0].path.as_deref(), Some("C:/New/a.mp3"));
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains("Users/:me"));
+        assert!(text.contains("KEY=\"C:/:New/:a.mp3\""));
+        assert!(text.contains("VOLUMEID=\"C:\""));
+        assert!(!text.contains("KEY=\"C:/:Users"));
     }
 
     #[test]

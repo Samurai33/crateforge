@@ -1,7 +1,8 @@
 //! M3U / M3U8 playlists (SYNC-21): read into a one-playlist snapshot, write ours.
 //!
 //! Hostile input: whole file capped, lines capped, entries capped; entries whose path has a
-//! `..` segment or a NUL, or that are relative without a base folder, are skipped.
+//! `..` segment, a NUL or a UNC (`//host`) prefix, or that are relative without a base folder,
+//! are skipped.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
@@ -28,7 +29,8 @@ fn resolve(path: &str, base: Option<&str>) -> Option<String> {
         return None;
     }
     let norm = path.replace('\\', "/");
-    if norm.split('/').any(|seg| seg == "..") {
+    // `//host/share` (UNC) is never opened: it would send credentials to a hostile host.
+    if norm.starts_with("//") || norm.split('/').any(|seg| seg == "..") {
         return None;
     }
     let kept: Vec<&str> = norm.split('/').filter(|s| *s != ".").collect();
@@ -36,11 +38,13 @@ fn resolve(path: &str, base: Option<&str>) -> Option<String> {
     if norm.starts_with('/') && !joined.starts_with('/') {
         joined.insert(0, '/');
     }
-    if is_absolute(&joined) {
-        return Some(joined);
-    }
-    let base = base?.replace('\\', "/");
-    Some(format!("{}/{}", base.trim_end_matches('/'), joined))
+    let resolved = if is_absolute(&joined) {
+        joined
+    } else {
+        let base = base?.replace('\\', "/");
+        format!("{}/{}", base.trim_end_matches('/'), joined)
+    };
+    (!resolved.starts_with("//")).then_some(resolved)
 }
 
 /// Reads one line (without the length cap leaking memory). `Ok(false)` at end of input; an

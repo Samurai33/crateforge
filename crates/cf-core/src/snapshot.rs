@@ -72,6 +72,11 @@ pub struct GridMarker {
 pub struct SnapTrack {
     /// The app's own id (Rekordbox `TrackID`, Traktor location key, Apple `Track ID`).
     pub external_id: String,
+    /// On our side of an export: the target app's id for this track from a previous sync
+    /// (`app_link`), so a relocated file stays the same track in the app (SAFE-12). Adapters
+    /// leave it `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_id: Option<String>,
     /// Absolute local path, forward slashes, as decoded from the app's format. `None` for
     /// streaming references (LIB-26), which keep `stream_uri` instead.
     pub path: Option<String>,
@@ -104,6 +109,10 @@ pub struct SnapTrack {
     pub sample_rate: Option<i32>,
     pub file_size: Option<i64>,
     pub kind: Option<String>,
+    /// On our side: the MP3 encoder tag (`LAME3.100`, `Lavf`, …) our scanner found, used for the
+    /// per-app cue offset (SYNC-17, [`crate::offsets`]). Adapters leave it `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoder: Option<String>,
     pub cues: Vec<SnapCue>,
     pub grid: Vec<GridMarker>,
 }
@@ -138,5 +147,7 @@ pub mod limits {
     pub const MAX_CUES_PER_TRACK: usize = 256;
     pub const MAX_GRID_MARKERS: usize = 10_000;
     pub const MAX_PLAYLIST_ENTRIES: usize = 2_000_000;
+    /// Playlists + folders in one file (the library caps lists at the same number).
+    pub const MAX_LISTS: usize = 10_000;
     pub const MAX_TEXT: usize = 8 * 1024;
 }

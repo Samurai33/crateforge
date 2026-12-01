@@ -9,7 +9,9 @@ use cf_core::{
     key::{Key, parse_key},
     snapshot::{CueKind, DjApp, GridMarker, SnapCue, SnapNode, SnapTrack, Snapshot, limits},
 };
-use rusqlite::{Connection, Transaction, params, params_from_iter, types::Value};
+use rusqlite::{
+    Connection, OptionalExtension, Transaction, params, params_from_iter, types::Value,
+};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -76,9 +78,14 @@ impl Db {
 
     /// Our library (or the given lists with their tracks, folders recursively) for export:
     /// `external_id` = our track id, archived tracks left out, smartlists left out (they have no
-    /// stored entries; SYNC-14 compiles them separately).
-    pub fn library_snapshot(&self, lists: Option<&[i64]>) -> Result<Snapshot> {
-        self.read(|conn| export(conn, lists))
+    /// stored entries; SYNC-14 compiles them separately). With `target`, each track carries the
+    /// app's id from a previous sync as `link_id` (SAFE-12).
+    pub fn library_snapshot(
+        &self,
+        lists: Option<&[i64]>,
+        target: Option<DjApp>,
+    ) -> Result<Snapshot> {
+        self.read(|conn| export(conn, lists, target))
     }
 
     /// Custom tags per track as `(category, tag)`, for exporting them into a text field (TAG-04).
@@ -122,9 +129,6 @@ fn invalid<T>(msg: &'static str) -> Result<T> {
 fn validate(snap: &Snapshot, opts: &ImportOptions) -> Result<()> {
     if opts.folder_name.trim().is_empty() {
         return invalid("folder name is empty");
-    }
-    if snap.app.is_none() {
-        return invalid("snapshot has no source app");
     }
     if snap.tracks.len() > limits::MAX_TRACKS {
         return invalid("too many tracks");
@@ -263,7 +267,8 @@ fn file_name(path_lc: &str) -> String {
     path_lc.rsplit('/').next().unwrap_or(path_lc).to_owned()
 }
 
-fn load_index(conn: &Connection, app: DjApp) -> Result<Index> {
+/// `app` = `None` for a source without ids of its own (M3U, folder lists): no app links.
+fn load_index(conn: &Connection, app: Option<DjApp>) -> Result<Index> {
     let mut by_path = HashMap::new();
     let mut by_name_size: HashMap<(String, i64), Vec<i64>> = HashMap::new();
     let mut stmt = conn.prepare("SELECT id, path_lc, file_size FROM track")?;
@@ -281,12 +286,14 @@ fn load_index(conn: &Connection, app: DjApp) -> Result<Index> {
         by_path.insert(path_lc, id);
     }
     let mut by_link = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT external_id, track_id FROM app_link WHERE app = ?1 AND external_id IS NOT NULL",
-    )?;
-    let mut rows = stmt.query([app.key()])?;
-    while let Some(r) = rows.next()? {
-        by_link.insert(r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
+    if let Some(app) = app {
+        let mut stmt = conn.prepare(
+            "SELECT external_id, track_id FROM app_link WHERE app = ?1 AND external_id IS NOT NULL",
+        )?;
+        let mut rows = stmt.query([app.key()])?;
+        while let Some(r) = rows.next()? {
+            by_link.insert(r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
+        }
     }
     Ok(Index {
         by_path,
@@ -318,9 +325,8 @@ fn merge(
     now_ms: i64,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ImportReport> {
-    let app = snap
-        .app
-        .ok_or(DbError::Invalid("snapshot has no source app"))?;
+    // M3U and folder lists have no app of their own: matched by path only, no app link.
+    let app = snap.app;
     let mut idx = load_index(tx, app)?;
     let mut report = ImportReport::default();
     let mut ids: HashMap<&str, i64> = HashMap::with_capacity(snap.tracks.len());
@@ -341,7 +347,7 @@ fn merge(
             report.matched += 1;
             if !opts.playlists_only {
                 let mut changed = update_fields(tx, id, t, opts, now_ms)?;
-                changed |= import_performance(tx, id, t, opts)?;
+                changed |= import_performance(tx, id, t, app, opts)?;
                 report.updated += u32::from(changed);
             }
             id
@@ -357,16 +363,18 @@ fn merge(
             }
             idx.by_path.insert(lc, id);
             if !opts.playlists_only {
-                import_performance(tx, id, t, opts)?;
+                import_performance(tx, id, t, app, opts)?;
             }
             id
         };
-        tx.prepare_cached(
-            "INSERT INTO app_link (track_id, app, external_id) VALUES (?1, ?2, ?3)
-             ON CONFLICT(track_id, app) DO UPDATE SET external_id = excluded.external_id",
-        )?
-        .execute(params![id, app.key(), t.external_id])?;
-        idx.by_link.insert(t.external_id.clone(), id);
+        if let Some(app) = app {
+            tx.prepare_cached(
+                "INSERT INTO app_link (track_id, app, external_id) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(track_id, app) DO UPDATE SET external_id = excluded.external_id",
+            )?
+            .execute(params![id, app.key(), t.external_id])?;
+            idx.by_link.insert(t.external_id.clone(), id);
+        }
         ids.insert(t.external_id.as_str(), id);
     }
 
@@ -494,14 +502,47 @@ fn has_rows(tx: &Connection, sql: &str, id: i64) -> Result<bool> {
     Ok(tx.prepare_cached(sql)?.exists([id])?)
 }
 
+/// SYNC-17: the app's cue times converted to ours, by OUR file's format and encoder. `None` when
+/// the offset is zero (the common case), so nothing is cloned.
+fn to_our_time_base(
+    tx: &Transaction<'_>,
+    id: i64,
+    t: &SnapTrack,
+    app: DjApp,
+) -> Result<Option<SnapTrack>> {
+    if t.cues.is_empty() && t.grid.is_empty() {
+        return Ok(None);
+    }
+    let (kind, encoder): (Option<String>, Option<String>) = tx
+        .prepare_cached("SELECT format, encoder FROM track WHERE id = ?1")?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let Some(codec) = kind.as_deref() else {
+        return Ok(None);
+    };
+    if cf_core::offsets::cue_offset_ms(app, codec, encoder.as_deref()) == 0.0 {
+        return Ok(None);
+    }
+    let mut ours = t.clone();
+    ours.kind = kind;
+    ours.encoder = encoder;
+    cf_core::offsets::shift_track(&mut ours, app, false);
+    Ok(Some(ours))
+}
+
 /// Cues and beatgrid of a matched/new track. Hot and memory cues stay separate (sync.md §5).
 /// True when something was written.
 fn import_performance(
     tx: &Transaction<'_>,
     id: i64,
     t: &SnapTrack,
+    app: Option<DjApp>,
     opts: &ImportOptions,
 ) -> Result<bool> {
+    let shifted = match app {
+        Some(app) => to_our_time_base(tx, id, t, app)?,
+        None => None,
+    };
+    let t = shifted.as_ref().unwrap_or(t);
     let mut wrote = false;
     if opts.import_cues
         && !t.cues.is_empty()
@@ -677,7 +718,7 @@ struct ListRow {
     kind: String,
 }
 
-fn export(conn: &Connection, lists: Option<&[i64]>) -> Result<Snapshot> {
+fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Result<Snapshot> {
     // Live folders and static playlists, children in tree order.
     let mut rows: HashMap<i64, ListRow> = HashMap::new();
     let mut children: HashMap<Option<i64>, Vec<i64>> = HashMap::new();
@@ -765,7 +806,10 @@ fn export(conn: &Connection, lists: Option<&[i64]>) -> Result<Snapshot> {
             .query_map([], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
     }
-    let tracks = load_tracks(conn, &wanted)?;
+    let mut tracks = load_tracks(conn, &wanted)?;
+    if let Some(app) = target {
+        fill_links(conn, &mut tracks, app)?;
+    }
     Ok(Snapshot {
         app: None,
         version: None,
@@ -802,11 +846,28 @@ fn build_node(
     }
 }
 
+/// SAFE-12: the app's id for each track from a previous sync (`external_id` = our track id).
+fn fill_links(conn: &Connection, tracks: &mut [SnapTrack], app: DjApp) -> Result<()> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT external_id FROM app_link WHERE track_id = ?1 AND app = ?2
+         AND external_id IS NOT NULL",
+    )?;
+    for t in tracks {
+        let Ok(id) = t.external_id.parse::<i64>() else {
+            continue;
+        };
+        t.link_id = stmt
+            .query_row(params![id, app.key()], |r| r.get(0))
+            .optional()?;
+    }
+    Ok(())
+}
+
 fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
     let mut track = conn.prepare(
         "SELECT path, title, artist, remixer, album, album_artist, label, genre, composer,
                 grouping, comment, year, track_no, disc_no, bpm, key_camelot, key_musical, rating,
-                color, play_count, date_added, duration_ms, bitrate, sample_rate, file_size, format
+                color, play_count, date_added, duration_ms, bitrate, sample_rate, file_size, format, encoder
          FROM track WHERE id = ?1",
     )?;
     let mut cues = conn.prepare(
@@ -829,6 +890,7 @@ fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
             let color: Option<i64> = r.get(18)?;
             Ok(SnapTrack {
                 external_id: id.to_string(),
+                link_id: None,
                 path,
                 stream_uri,
                 title: r.get(1)?,
@@ -858,6 +920,7 @@ fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
                 sample_rate: r.get(23)?,
                 file_size: r.get(24)?,
                 kind: r.get(25)?,
+                encoder: r.get(26)?,
                 cues: Vec::new(),
                 grid: Vec::new(),
             })

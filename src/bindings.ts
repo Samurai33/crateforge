@@ -95,6 +95,13 @@ export const commands = {
 	libraryRemapRemove: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<RemapRuleInfo[]>("library_remap_remove", { from }, options),
 	/**  The folder all missing tracks share (to prefill "old location"), if any. */
 	libraryMissingPrefix: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("library_missing_prefix", undefined, options),
+	/**  How many tracks live outside the approved folders, and the folder they share. */
+	libraryOutsideRoots: (options?: InvokeOptions) => __TAURI_INVOKE<OutsideRoots_Serialize>("library_outside_roots", undefined, options),
+	/**
+	 *  Asks the user for a music folder (native dialog) and approves it as a library root without
+	 *  importing it, so already-imported tracks there can play. `None` = dialog cancelled.
+	 */
+	libraryApproveFolder: (options?: InvokeOptions) => __TAURI_INVOKE<OutsideRoots_Serialize | null>("library_approve_folder", undefined, options),
 	/**  Every category with its tags and track counts. */
 	tagsList: (options?: InvokeOptions) => __TAURI_INVOKE<TagCategory_Serialize[]>("tags_list", undefined, options),
 	tagCategoryCreate: (name: string, color: TrackColor | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tag_category_create", { name, color }, options),
@@ -949,6 +956,32 @@ export type OpenedSource_Serialize = {
 	tracks: number,
 	playlists: number,
 	streaming: number,
+};
+
+/**
+ *  Tracks whose file is in a folder that isn't an approved library root (typically after
+ *  importing another app's library): they can't be played or checked until a folder is approved.
+ */
+export type OutsideRoots = OutsideRoots_Serialize | OutsideRoots_Deserialize;
+
+/**
+ *  Tracks whose file is in a folder that isn't an approved library root (typically after
+ *  importing another app's library): they can't be played or checked until a folder is approved.
+ */
+export type OutsideRoots_Deserialize = {
+	count: number,
+	/**  The folder they all share, to name in the hint (`None` when they share none). */
+	folder?: string | null,
+};
+
+/**
+ *  Tracks whose file is in a folder that isn't an approved library root (typically after
+ *  importing another app's library): they can't be played or checked until a folder is approved.
+ */
+export type OutsideRoots_Serialize = {
+	count: number,
+	/**  The folder they all share, to name in the hint (`None` when they share none). */
+	folder: string | null,
 };
 
 /**  Hot cues beyond the target's slots, or memory cues on a target without them (SYNC-11). */

@@ -52,6 +52,8 @@ pub struct TrackTags {
     pub sample_rate: Option<i64>,
     pub bit_depth: Option<i64>,
     pub channels: Option<i64>,
+    /// MP3 encoder string from the Xing/LAME header (SYNC-17); `None` for other formats.
+    pub encoder: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -100,6 +102,12 @@ fn read(path: &Path, cover: bool) -> Result<(TrackTags, Option<Vec<u8>>), ReadEr
         channels: props.channels().map(i64::from),
         ..TrackTags::default()
     };
+
+    if out.format == "MP3" {
+        out.encoder = std::fs::File::open(path)
+            .ok()
+            .and_then(|mut f| crate::encoder::read_mp3_encoder(&mut f));
+    }
 
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     if let Some(tag) = tag {

@@ -50,6 +50,18 @@ fn has_file_scheme(loc: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
 }
 
+/// An absolute local path with `/` separators: no NUL, no UNC (`//host`) prefix, no `..`
+/// segment. Anything else (relative, UNC, traversal) is dropped by every reader.
+pub(crate) fn safe_abs_path(p: &str) -> Option<String> {
+    let b = p.as_bytes();
+    let absolute = p.starts_with('/')
+        || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/');
+    if !absolute || p.starts_with("//") || p.contains('\0') || p.split('/').any(|s| s == "..") {
+        return None;
+    }
+    Some(p.to_owned())
+}
+
 /// `file://localhost/C:/x%20y.mp3` -> `C:/x y.mp3`; `file://localhost/Users/a.mp3` ->
 /// `/Users/a.mp3`. `None` for non-file schemes, remote hosts (UNC), bad UTF-8 or NUL.
 pub fn location_to_path(loc: &str) -> Option<String> {
@@ -70,9 +82,9 @@ pub fn location_to_path(loc: &str) -> Option<String> {
     let b = decoded.as_bytes();
     // "/C:/x" -> "C:/x"
     if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
-        return decoded.get(1..).map(str::to_owned);
+        return decoded.get(1..).and_then(safe_abs_path);
     }
-    Some(decoded)
+    safe_abs_path(&decoded)
 }
 
 /// Inverse of [`location_to_path`]: `C:/x y.mp3` -> `file://localhost/C:/x%20y.mp3`.
@@ -168,7 +180,7 @@ fn clip(mut s: String) -> String {
 // ---------------------------------------------------------------------------------------------
 
 /// `BufRead` wrapper that fails once more than `max` bytes were consumed.
-struct Limited<R> {
+pub(crate) struct Limited<R> {
     inner: R,
     read: u64,
     max: u64,
@@ -176,6 +188,17 @@ struct Limited<R> {
 }
 
 impl<R> Limited<R> {
+    /// Wraps `inner`; `hit` is set when the cap was exceeded, so the caller can tell that
+    /// I/O error from a real one.
+    pub(crate) fn new(inner: R, max: u64, hit: Rc<Cell<bool>>) -> Self {
+        Self {
+            inner,
+            read: 0,
+            max,
+            hit,
+        }
+    }
+
     fn over(&self) -> io::Result<()> {
         if self.read > self.max {
             self.hit.set(true);
@@ -248,6 +271,7 @@ struct Parser {
     current: Option<SnapTrack>,
     nodes: Vec<NodeBuilder>,
     entry_count: usize,
+    node_count: usize,
     saw_root: bool,
 }
 
@@ -293,8 +317,8 @@ fn track_from(a: &Attrs) -> SnapTrack {
             t.path = location_to_path(loc);
         } else if has_scheme(loc) {
             t.stream_uri = Some(loc.to_owned());
-        } else if !loc.contains('\0') {
-            t.path = Some(loc.replace('\\', "/"));
+        } else {
+            t.path = safe_abs_path(&loc.replace('\\', "/"));
         }
     }
     t
@@ -402,6 +426,10 @@ impl Parser {
                 }
             }
             "NODE" => {
+                self.node_count += 1;
+                if self.node_count > limits::MAX_LISTS {
+                    return Err(FormatError::TooMany);
+                }
                 let a = Attrs::from(e)?;
                 self.nodes.push(NodeBuilder {
                     name: a.get("Name").unwrap_or_default().to_owned(),
@@ -468,12 +496,7 @@ pub fn read(r: impl BufRead) -> Result<Snapshot> {
 
 fn read_limited(r: impl BufRead, max_bytes: u64) -> Result<Snapshot> {
     let hit = Rc::new(Cell::new(false));
-    let limited = Limited {
-        inner: r,
-        read: 0,
-        max: max_bytes,
-        hit: Rc::clone(&hit),
-    };
+    let limited = Limited::new(r, max_bytes, Rc::clone(&hit));
     let mut reader = Reader::from_reader(limited);
     let mut p = Parser::default();
     let mut buf = Vec::new();

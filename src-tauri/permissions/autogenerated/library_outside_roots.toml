@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-outside-roots"
+description = "Enables the library_outside_roots command without any pre-configured scope."
+commands.allow = ["library_outside_roots"]
+
+[[permission]]
+identifier = "deny-library-outside-roots"
+description = "Denies the library_outside_roots command without any pre-configured scope."
+commands.deny = ["library_outside_roots"]

@@ -36,6 +36,8 @@ const COMMANDS: &[&str] = &[
     "library_remap_add",
     "library_remap_remove",
     "library_missing_prefix",
+    "library_outside_roots",
+    "library_approve_folder",
     "tags_list",
     "tag_category_create",
     "tag_category_update",

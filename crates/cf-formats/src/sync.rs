@@ -236,9 +236,15 @@ fn flatten(nodes: &[SnapNode], prefix: &str, ids: &HashMap<&str, String>, out: &
 }
 
 fn flat(snap: &Snapshot) -> BTreeMap<String, (bool, Vec<String>)> {
-    let ids = keys_by_id(snap);
+    flat_with(snap, &keys_by_id(snap))
+}
+
+fn flat_with(
+    snap: &Snapshot,
+    ids: &HashMap<&str, String>,
+) -> BTreeMap<String, (bool, Vec<String>)> {
     let mut list = Vec::new();
-    flatten(&snap.playlists, "", &ids, &mut list);
+    flatten(&snap.playlists, "", ids, &mut list);
     list.into_iter()
         .map(|(path, folder, keys)| (path, (folder, keys)))
         .collect()
@@ -268,41 +274,19 @@ struct Tally {
 }
 
 impl Tally {
-    fn warnings(&self, caps: Caps) -> Vec<String> {
-        let max = caps.max_hot_cues;
-        let items = [
-            (
-                self.dropped_hot,
-                format!("{} hot cues beyond slot {max} dropped", self.dropped_hot),
-            ),
-            (
-                self.to_memory,
-                format!(
-                    "{} hot cues beyond slot {max} became memory cues",
-                    self.to_memory
-                ),
-            ),
-            (
-                self.to_free_slot,
-                format!("{} cues moved to free hot slots", self.to_free_slot),
-            ),
-            (
-                self.dropped_memory,
-                format!(
-                    "{} memory cues dropped (target has none)",
-                    self.dropped_memory
-                ),
-            ),
-            (
-                self.loops_to_hot,
-                format!("{} loops became hot cues labelled LOOP", self.loops_to_hot),
-            ),
-        ];
-        items
-            .into_iter()
-            .filter(|(n, _)| *n > 0)
-            .map(|(_, text)| text)
-            .collect()
+    /// i18n keys with counts, `sync.cueWarnings.<code>:<n>` (the UI pluralizes them).
+    fn warnings(&self) -> Vec<String> {
+        [
+            ("hotDropped", self.dropped_hot),
+            ("hotToMemory", self.to_memory),
+            ("toFreeSlot", self.to_free_slot),
+            ("memoryDropped", self.dropped_memory),
+            ("loopsToHot", self.loops_to_hot),
+        ]
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(code, n)| format!("sync.cueWarnings.{code}:{n}"))
+        .collect()
     }
 
     fn add(&mut self, other: &Self) {
@@ -512,11 +496,25 @@ fn lost_fields(app: DjApp) -> Vec<String> {
 }
 
 /// Diff of the converted snapshot against the target as read (everything is an add without it).
-fn diff(out: &Snapshot, theirs: Option<&Snapshot>, mirror: bool, summary: &mut PlanSummary) {
+fn diff(
+    out: &Snapshot,
+    theirs: Option<&Snapshot>,
+    linked: &HashSet<String>,
+    mirror: bool,
+    summary: &mut PlanSummary,
+) {
     let their_tracks = tracks_by_key(theirs);
+    let their_keys_by_id = theirs.map(keys_by_id).unwrap_or_default();
+    // Our match key per track id: the target's key for linked tracks (SAFE-12), else ours.
+    let mut our_ids = keys_by_id(out);
+    for id in linked {
+        if let Some(k) = their_keys_by_id.get(id.as_str()) {
+            our_ids.insert(id.as_str(), k.clone());
+        }
+    }
     let mut ours_keys = HashSet::new();
     for track in &out.tracks {
-        let Some(key) = track_key(track) else {
+        let Some(key) = our_ids.get(track.external_id.as_str()).cloned() else {
             continue;
         };
         match their_tracks.get(&key) {
@@ -532,7 +530,7 @@ fn diff(out: &Snapshot, theirs: Option<&Snapshot>, mirror: bool, summary: &mut P
         ours_keys.insert(key);
     }
     let their_lists = theirs.map(flat).unwrap_or_default();
-    let our_lists = flat(out);
+    let our_lists = flat_with(out, &our_ids);
     for (path, (folder, keys)) in &our_lists {
         match their_lists.get(path) {
             None => summary.playlists_added += 1,
@@ -556,6 +554,68 @@ fn diff(out: &Snapshot, theirs: Option<&Snapshot>, mirror: bool, summary: &mut P
     }
 }
 
+/// SAFE-12: a track we synced before keeps the target's identity even when its file moved. Each
+/// track whose `link_id` names a track the target still has takes that id (playlist entries
+/// follow), so adapters update the app's entry instead of adding a new one. Returns the ids
+/// that were adopted; at most one of our tracks claims each target id.
+fn adopt_links(out: &mut Snapshot, theirs: Option<&Snapshot>) -> HashSet<String> {
+    let mut adopted = HashSet::new();
+    let Some(theirs) = theirs else {
+        return adopted;
+    };
+    let their_ids: HashSet<&str> = theirs
+        .tracks
+        .iter()
+        .map(|t| t.external_id.as_str())
+        .collect();
+    // old id -> new id, applied to playlist entries in one pass (no chaining).
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    let mut adopting = Vec::new();
+    for (i, track) in out.tracks.iter_mut().enumerate() {
+        let Some(link) = track.link_id.take() else {
+            continue;
+        };
+        if their_ids.contains(link.as_str()) && adopted.insert(link.clone()) {
+            adopting.push((i, link));
+        }
+    }
+    let adopting_rows: HashSet<usize> = adopting.iter().map(|(i, _)| *i).collect();
+    // One of our unlinked ids equal to an adopted target id would make two tracks share it.
+    for (i, track) in out.tracks.iter_mut().enumerate() {
+        if !adopting_rows.contains(&i) && adopted.contains(&track.external_id) {
+            let new = format!("cf:{}", track.external_id);
+            renamed.insert(std::mem::replace(&mut track.external_id, new.clone()), new);
+        }
+    }
+    for (i, link) in adopting {
+        if let Some(track) = out.tracks.get_mut(i) {
+            let old = std::mem::replace(&mut track.external_id, link.clone());
+            if old != link {
+                renamed.insert(old, link);
+            }
+        }
+    }
+    if !renamed.is_empty() {
+        rename_entries(&mut out.playlists, &renamed);
+    }
+    adopted
+}
+
+fn rename_entries(nodes: &mut [SnapNode], renamed: &HashMap<String, String>) {
+    for node in nodes {
+        match node {
+            SnapNode::Folder { children, .. } => rename_entries(children, renamed),
+            SnapNode::Playlist { entries, .. } => {
+                for e in entries {
+                    if let Some(new) = renamed.get(e.as_str()) {
+                        e.clone_from(new);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Converts our snapshot into what `app` will receive: cue limits/conversion, key notation,
 /// grid protection, excluded playlists. `theirs` (the target as read, if any) drives the cue
 /// policy and grid protection. Custom tags are put into comment/grouping by the caller
@@ -569,20 +629,36 @@ pub fn convert(
     let caps = caps(app);
     let their_tracks = tracks_by_key(theirs);
     let mut out = ours.clone();
+    let linked = adopt_links(&mut out, theirs);
+    let their_by_id: HashMap<&str, &SnapTrack> = theirs
+        .map(|s| {
+            s.tracks
+                .iter()
+                .map(|t| (t.external_id.as_str(), t))
+                .collect()
+        })
+        .unwrap_or_default();
     let mut tally = Tally::default();
     let mut summary = PlanSummary::default();
     let mut written = 0_u32;
     for track in &mut out.tracks {
-        let matched = track_key(track).and_then(|k| their_tracks.get(&k).copied());
+        let matched = if linked.contains(&track.external_id) {
+            their_by_id.get(track.external_id.as_str()).copied()
+        } else {
+            track_key(track).and_then(|k| their_tracks.get(&k).copied())
+        };
+        // Our times into the app's (SYNC-17) before anything of the target's is kept: kept
+        // target cues/grids are already in the app's time base.
+        crate::offsets::shift_track(track, app, true);
         written = written.saturating_add(convert_track(track, matched, caps, opts, &mut tally));
     }
     if !opts.exclude_prefix.is_empty() {
         out.playlists = exclude(std::mem::take(&mut out.playlists), &opts.exclude_prefix);
     }
     summary.cues_written = written;
-    summary.cue_warnings = tally.warnings(caps);
+    summary.cue_warnings = tally.warnings();
     summary.fields_lost = lost_fields(app);
-    diff(&out, theirs, opts.mirror, &mut summary);
+    diff(&out, theirs, &linked, opts.mirror, &mut summary);
     (out, summary)
 }
 
@@ -795,5 +871,46 @@ mod tests {
             Support::Unknown
         );
         assert_eq!(tags_text(&[("Vibe".into(), "Dark".into())]), "#Vibe:Dark");
+    }
+
+    #[test]
+    fn relocated_track_keeps_target_identity() {
+        let mut moved = track("/new/a.mp3", vec![]);
+        moved.external_id = "5".into();
+        moved.link_id = Some("77".into());
+        let mut other = track("/b.mp3", vec![]);
+        other.external_id = "77".into(); // our own id, equal to the target's id of `moved`
+        let ours = Snapshot {
+            tracks: vec![moved, other],
+            playlists: vec![SnapNode::Playlist {
+                name: "P".into(),
+                entries: vec!["5".into(), "77".into()],
+            }],
+            ..Snapshot::default()
+        };
+        let mut old = track("/old/a.mp3", vec![cue(CueKind::Hot, Some(0), 1.0)]);
+        old.external_id = "77".into();
+        let theirs = Snapshot {
+            tracks: vec![old],
+            ..Snapshot::default()
+        };
+        let (out, plan) = convert(
+            &ours,
+            Some(&theirs),
+            DjApp::Rekordbox,
+            &SyncOptions::default(),
+        );
+        let ids: Vec<&str> = out.tracks.iter().map(|t| t.external_id.as_str()).collect();
+        assert_eq!(ids, ["77", "cf:77"]);
+        assert_eq!(
+            out.playlists,
+            [SnapNode::Playlist {
+                name: "P".into(),
+                entries: vec!["77".into(), "cf:77".into()],
+            }]
+        );
+        // Matched by link: target cues kept (IfTargetEmpty), one update, one add.
+        assert_eq!(out.tracks[0].cues.len(), 1);
+        assert_eq!((plan.tracks_added, plan.tracks_updated), (1, 1));
     }
 }
