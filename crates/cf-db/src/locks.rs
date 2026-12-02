@@ -18,7 +18,7 @@ pub const LOCK_LABEL: &str = "history.lockFields";
 /// Undo label of unlocking fields (i18n key).
 pub const UNLOCK_LABEL: &str = "history.unlockFields";
 /// Most fields one lock action may name.
-const MAX_FIELDS: usize = 64;
+const MAX_FIELDS: usize = 32;
 
 /// Provenance of one field of a track.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -70,14 +70,12 @@ impl Db {
         if fields.is_empty() || fields.len() > MAX_FIELDS {
             return Err(DbError::Invalid("field count out of range"));
         }
-        // Key notations share one lock; file location and flags can't be locked.
+        // Key notations share one lock; only user-editable metadata can be locked (not location,
+        // flags, dates, play count or duration, which other features own).
         let mut seen = HashSet::new();
         let mut targets = Vec::new();
         for f in fields {
-            if matches!(
-                f,
-                TrackField::Path | TrackField::Missing | TrackField::Incoming
-            ) {
+            if !f.is_lockable() {
                 return Err(DbError::Invalid("field can't be locked"));
             }
             let f = f.lock_key();

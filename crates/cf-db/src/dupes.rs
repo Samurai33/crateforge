@@ -99,6 +99,8 @@ pub struct MergeReport {
     pub archived: u32,
     /// Playlist entries of duplicates that moved to the keeper or were dropped (keeper already there).
     pub playlist_entries: u32,
+    /// Keeper fields the merge left alone because they are locked (SAFE-08).
+    pub locked_skipped: u32,
 }
 
 fn hash(v: Option<Vec<u8>>) -> Option<Hash> {
@@ -376,7 +378,7 @@ impl Db {
                 if cancelled() {
                     return Err(DbError::Cancelled);
                 }
-                merge_group(tx, batch, *keeper, dupes, *opts, now_ms)?;
+                report.locked_skipped += merge_group(tx, batch, *keeper, dupes, *opts, now_ms)?;
                 report.groups += 1;
                 report.archived += u32::try_from(dupes.len()).unwrap_or(u32::MAX);
             }
@@ -473,7 +475,8 @@ fn merge_group(
     dupes: &[i64],
     opts: MergeOptions,
     now_ms: i64,
-) -> Result<()> {
+) -> Result<u32> {
+    let mut skipped = 0u32;
     // Cues.
     if opts.copy_cues && read_cues(tx, keeper)?.as_array().is_some_and(Vec::is_empty) {
         for &d in dupes {
@@ -510,7 +513,7 @@ fn merge_group(
             for &d in dupes {
                 let v = read_fields(tx, d, &[field])?;
                 if let Some(v) = v.into_iter().next().filter(|v| !is_empty(v)) {
-                    batch.set_track_field(tx, keeper, field, &v, now_ms)?;
+                    skipped += locked(batch.set_track_field(tx, keeper, field, &v, now_ms)?);
                     break;
                 }
             }
@@ -521,7 +524,7 @@ fn merge_group(
                 let keys = read_fields(tx, d, KEY_FIELDS)?;
                 if keys.iter().any(|k| !is_empty(k)) {
                     for (field, v) in KEY_FIELDS.iter().zip(&keys) {
-                        batch.set_track_field(tx, keeper, *field, v, now_ms)?;
+                        skipped += locked(batch.set_track_field(tx, keeper, *field, v, now_ms)?);
                     }
                     break;
                 }
@@ -529,7 +532,32 @@ fn merge_group(
         }
     }
 
-    // Rating = best, play count = sum, color = keeper's else the first duplicate's.
+    skipped += merge_stats(tx, batch, keeper, dupes, now_ms)?;
+
+    for &d in dupes {
+        repoint_history(tx, batch, d, keeper)?;
+        repoint_links(tx, batch, d, keeper)?;
+        skipped += locked(batch.set_track_field(
+            tx,
+            d,
+            TrackField::DateArchived,
+            &Json::from(now_ms),
+            now_ms,
+        )?);
+    }
+    Ok(skipped)
+}
+
+/// Rating = best, play count = sum, color = keeper's else the first duplicate's. Returns the
+/// writes skipped because the keeper's field is locked.
+fn merge_stats(
+    tx: &Transaction<'_>,
+    batch: Batch,
+    keeper: i64,
+    dupes: &[i64],
+    now_ms: i64,
+) -> Result<u32> {
+    let mut skipped = 0u32;
     let mut ids = vec![keeper];
     ids.extend_from_slice(dupes);
     let stats: Vec<(Option<i64>, i64, Option<i64>)> = ids
@@ -544,28 +572,39 @@ fn merge_group(
         })
         .collect::<Result<_>>()?;
     if let Some(best) = stats.iter().filter_map(|s| s.0).max() {
-        batch.set_track_field(tx, keeper, TrackField::Rating, &Json::from(best), now_ms)?;
+        skipped += locked(batch.set_track_field(
+            tx,
+            keeper,
+            TrackField::Rating,
+            &Json::from(best),
+            now_ms,
+        )?);
     }
     let plays: i64 = stats.iter().map(|s| s.1).sum();
-    batch.set_track_field(
+    skipped += locked(batch.set_track_field(
         tx,
         keeper,
         TrackField::PlayCount,
         &Json::from(plays),
         now_ms,
-    )?;
+    )?);
     if stats.first().is_some_and(|s| s.2.is_none())
         && let Some(color) = stats.iter().find_map(|s| s.2)
     {
-        batch.set_track_field(tx, keeper, TrackField::Color, &Json::from(color), now_ms)?;
+        skipped += locked(batch.set_track_field(
+            tx,
+            keeper,
+            TrackField::Color,
+            &Json::from(color),
+            now_ms,
+        )?);
     }
+    Ok(skipped)
+}
 
-    for &d in dupes {
-        repoint_history(tx, batch, d, keeper)?;
-        repoint_links(tx, batch, d, keeper)?;
-        batch.set_track_field(tx, d, TrackField::DateArchived, &Json::from(now_ms), now_ms)?;
-    }
-    Ok(())
+/// 1 when a write was skipped because the field is locked.
+fn locked(w: crate::history::Written) -> u32 {
+    u32::from(w == crate::history::Written::Locked)
 }
 
 /// Playlist entries of every duplicate → its keeper, one snapshot per playlist.

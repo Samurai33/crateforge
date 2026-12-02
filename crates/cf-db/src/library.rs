@@ -486,7 +486,7 @@ impl Db {
         self.read(|conn| {
             let ms: i64 = conn
                 .prepare_cached(
-                    "SELECT coalesce(sum(duration_ms), 0) FROM track
+                    "SELECT total(duration_ms) FROM track
                      WHERE id IN (SELECT value FROM json_each(?1))",
                 )?
                 .query_row([&json], |r| r.get(0))?;
@@ -522,7 +522,7 @@ pub(crate) fn order_by(sort: &[SortSpec]) -> String {
 /// Rows matching the scope and their total duration (ms), in one query.
 fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
     let sql = format!(
-        "SELECT count(*), coalesce(sum(t.duration_ms), 0) FROM {} {}",
+        "SELECT count(*), total(t.duration_ms) FROM {} {}",
         scope.from,
         scope.filter.where_clause()
     );

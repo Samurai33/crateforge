@@ -305,8 +305,6 @@ impl Db {
         })
     }
 
-    /// Adds (`on`) or removes a tag on the given tracks, as one undoable action. Returns how many
-    /// tracks changed (0 leaves no history entry).
     /// Orders the categories as listed (`sort_index` = position). Ids not listed keep their
     /// relative order after the listed ones.
     pub fn reorder_categories(&self, ids_in_order: &[i64]) -> Result<()> {
@@ -366,6 +364,8 @@ impl Db {
         })
     }
 
+    /// Adds (`on`) or removes a tag on the given tracks, as one undoable action. Returns how many
+    /// tracks changed (0 leaves no history entry).
     pub fn set_tag(&self, track_ids: &[i64], tag_id: i64, on: bool, now_ms: i64) -> Result<usize> {
         if track_ids.is_empty() || track_ids.len() > MAX_EDIT_TRACKS {
             return Err(DbError::Invalid("track count out of range"));

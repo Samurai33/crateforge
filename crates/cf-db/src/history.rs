@@ -81,6 +81,21 @@ pub enum TrackField {
 }
 
 impl TrackField {
+    /// Whether the user can lock this field (SAFE-08): tag metadata only. Location, flags,
+    /// dates, play count and duration belong to other features (relocate, archive, merge, rescan).
+    pub fn is_lockable(self) -> bool {
+        !matches!(
+            self,
+            Self::Path
+                | Self::Missing
+                | Self::Incoming
+                | Self::DateAdded
+                | Self::DateArchived
+                | Self::PlayCount
+                | Self::DurationMs
+        )
+    }
+
     /// The SQL column. `&'static str` from a closed set: safe to interpolate.
     pub fn column(self) -> &'static str {
         match self {

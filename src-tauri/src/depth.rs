@@ -29,7 +29,7 @@ use serde_json::Value as Json;
 use tauri::State;
 
 use crate::{
-    commands::{blocking, exclusive, ids_from, track_id},
+    commands::{blocking, exclusive_tracks, ids_from, track_id},
     state::{AppState, TrackFiles},
 };
 
@@ -83,13 +83,14 @@ pub(crate) async fn fields_set_locked(
     locked: bool,
 ) -> Result<u32, ApiError> {
     let ids = ids_from(track_ids)?;
-    if fields.is_empty() || fields.len() > 64 {
+    if fields.is_empty() || fields.len() > 32 {
         return Err(ApiError::new(
             ErrorCode::InvalidInput,
             "field count out of range",
         ));
     }
-    exclusive(&state, move |db| {
+    // Big selections are backed up first, like a bulk edit.
+    exclusive_tracks(&state, ids.len(), move |db| {
         db.set_fields_locked(&ids, &fields, locked, now_ms())
     })
     .await

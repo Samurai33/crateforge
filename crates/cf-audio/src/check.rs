@@ -19,6 +19,8 @@ use std::{
 
 use crate::decode::{Source, Step};
 
+/// Bad packets in a row (no audio decoded between them) after which the file is corrupt.
+const MAX_BAD_STREAK: u32 = 1000;
 const MAX_TOLERATED_ERRORS: u64 = 3;
 /// Bad-packet ratio (per mille) above which, together with the count, a file is corrupt.
 const CORRUPT_PER_MILLE: u64 = 5;
@@ -88,6 +90,9 @@ fn run(path: &Path, budget: Duration) -> CheckOutcome {
 
     let (mut frames, mut packets, mut bad) = (0u64, 0u64, 0u64);
     let mut io_error = false;
+    // Consecutive bad packets with no audio in between: a demuxer that keeps failing at the same
+    // spot would otherwise spin until the time budget and be filed as a timeout.
+    let mut streak = 0u32;
     loop {
         if start.elapsed() > budget {
             return CheckOutcome::new(CheckStatus::Timeout, Some("budget_exceeded"), to_ms(frames));
@@ -96,11 +101,20 @@ fn run(path: &Path, budget: Duration) -> CheckOutcome {
             Step::Frames(n) => {
                 packets += 1;
                 frames += n;
+                streak = 0;
             }
             Step::Other => {}
             Step::Bad => {
                 packets += 1;
                 bad += 1;
+                streak += 1;
+                if streak > MAX_BAD_STREAK {
+                    return CheckOutcome::new(
+                        CheckStatus::Corrupt,
+                        Some("demux_errors"),
+                        to_ms(frames),
+                    );
+                }
             }
             Step::Io => {
                 io_error = true;
