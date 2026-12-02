@@ -56,6 +56,28 @@ pub enum TrackField {
     DateArchived,
     /// Summed by a duplicate merge (DD-08).
     PlayCount,
+    /// LIB-17 extra field.
+    Mix,
+    /// LIB-17 extra field.
+    Producer,
+    /// LIB-17 extra field.
+    Lyricist,
+    /// LIB-17 extra field.
+    Publisher,
+    /// LIB-17 extra field.
+    Comment2,
+    /// LIB-17 extra field.
+    Extra1,
+    /// LIB-17 extra field.
+    Extra2,
+    /// LIB-17 extra field (1..=10).
+    Danceability,
+    /// LIB-17 extra field (1..=10).
+    Popularity,
+    /// LIB-17 extra field (1..=10).
+    Happiness,
+    /// File duration, re-read by Reload tags (LIB-19).
+    DurationMs,
 }
 
 impl TrackField {
@@ -88,6 +110,17 @@ impl TrackField {
             Self::DateAdded => "date_added",
             Self::DateArchived => "date_archived",
             Self::PlayCount => "play_count",
+            Self::Mix => "mix",
+            Self::Producer => "producer",
+            Self::Lyricist => "lyricist",
+            Self::Publisher => "publisher",
+            Self::Comment2 => "comment2",
+            Self::Extra1 => "extra1",
+            Self::Extra2 => "extra2",
+            Self::Danceability => "danceability",
+            Self::Popularity => "popularity",
+            Self::Happiness => "happiness",
+            Self::DurationMs => "duration_ms",
         }
     }
 
@@ -123,6 +156,17 @@ const ALL_FIELDS: &[TrackField] = &[
     TrackField::DateAdded,
     TrackField::DateArchived,
     TrackField::PlayCount,
+    TrackField::Mix,
+    TrackField::Producer,
+    TrackField::Lyricist,
+    TrackField::Publisher,
+    TrackField::Comment2,
+    TrackField::Extra1,
+    TrackField::Extra2,
+    TrackField::Danceability,
+    TrackField::Popularity,
+    TrackField::Happiness,
+    TrackField::DurationMs,
 ];
 
 /// One entry of the History panel.
