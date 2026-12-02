@@ -9,7 +9,6 @@ import {
   ListPlus,
   Minus,
   SlidersHorizontal,
-  Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
@@ -18,20 +17,21 @@ import { useUi } from '../../app/store';
 import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridSort } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
-import { formatCount } from '../../lib/format';
+import { formatCount, formatTotalDuration } from '../../lib/format';
 import { freeTextTerms } from '../../lib/highlight';
 import { useSettings } from '../../lib/settings';
 import { isModKey } from '../../lib/shortcuts';
 import { listKeyOf, useViewMemory, type ViewMemory } from '../../lib/viewMemory';
-import { toRanges } from '../edit/shared';
+import { targetIds, toRanges } from '../edit/shared';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
 import { usePlayer } from '../player/store';
-import { searchRules, useListAction, useLists } from '../playlists/api';
+import { useListAction, useLists } from '../playlists/api';
 import { TRACKS_TYPE } from '../playlists/components/PlaylistTree';
 import { useListUi } from '../playlists/store';
 import { resolvedLayout, useColumnCatalog, visibleColumns } from './columns';
 import { ColumnsMenu } from './components/ColumnsMenu';
+import { FiltersBar } from './components/FiltersBar';
 import { useImportFolder } from './useImport';
 import { sourceOf, useTrackWindow } from './useTrackWindow';
 
@@ -375,11 +375,6 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
         <h1 id="library-heading" className="font-semibold text-base">
           {current?.name ?? t('nav.library')}
         </h1>
-        <p className="text-fg-muted" aria-live="polite">
-          {data.total === undefined
-            ? t('app.loading')
-            : t('library.count', { count: total, formatted: formatCount(total, locale) })}
-        </p>
         <span className="flex-1" />
         {isPlaylist && (
           <>
@@ -433,23 +428,6 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
             {t('smart.edit')}
           </Button>
         )}
-        {search.trim() !== '' && (
-          <Button
-            onPress={() =>
-              openListDialog({
-                kind: 'rules',
-                id: null,
-                name: search.trim().slice(0, 128),
-                parent: null,
-                rules: searchRules(search, listId),
-              })
-            }
-            className={headerBtn}
-          >
-            <Zap aria-hidden="true" size={14} />
-            {t('lists.saveSearch')}
-          </Button>
-        )}
         <Button onPress={() => openListDialog({ kind: 'addTo' })} className={headerBtn}>
           <ListPlus aria-hidden="true" size={14} />
           {t('lists.addTo')}
@@ -462,13 +440,8 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           <Bookmark aria-hidden="true" size={14} />
           {t('views.save')}
         </Button>
-        {/* not live: the grid already announces selection changes per row */}
-        {selection.size > 1 && (
-          <p className="text-fg-muted">
-            {t('library.selected', { count: selection.size, formatted: formatCount(selection.size, locale) })}
-          </p>
-        )}
       </header>
+      <FiltersBar />
       {data.missing > 0 && <MissingBanner count={data.missing} />}
       {data.error && (
         <p role="alert" className="mx-3 mb-2 rounded-md border border-danger px-3 py-2 text-danger">
@@ -510,7 +483,76 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           }
         />
       </div>
+      <StatusBar
+        name={current?.name ?? t('nav.library')}
+        total={data.total}
+        durationMs={data.totalDurationMs}
+        selected={selection.size}
+      />
     </section>
+  );
+}
+
+/**
+ * List name · n selected / total · total duration (and the selection's when more than one is
+ * selected). The count is the only live part; the selection is announced by the grid itself.
+ */
+function StatusBar({
+  name,
+  total,
+  durationMs,
+  selected,
+}: {
+  name: string;
+  total: number | undefined;
+  durationMs: number | null;
+  selected: number;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const selection = useUi((s) => s.selection);
+  const [selectedMs, setSelectedMs] = useState<number | null>(null);
+  // Debounced, and only when the selection changes: ids of a big selection are not free.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `selection` (the store's copy) is the trigger
+  useEffect(() => {
+    if (selected < 2) {
+      setSelectedMs(null);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => {
+      targetIds(false)
+        .then((ids) => (ids.length > 0 ? commands.tracksDuration(ids) : null))
+        .then(
+          (ms) => !stale && setSelectedMs(ms),
+          () => !stale && setSelectedMs(null),
+        );
+    }, 150);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [selection, selected]);
+  const fmt = (n: number) => formatCount(n, locale);
+  return (
+    <footer className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-border border-t px-3 py-1 text-fg-muted text-xs">
+      <span className="truncate font-semibold">{name}</span>
+      <span>
+        {total === undefined
+          ? t('app.loading')
+          : t('library.statusSelection', { selected: fmt(selected), total: fmt(total) })}
+      </span>
+      {/* only the list size is live; the grid announces selection changes per row */}
+      <span aria-live="polite" className="sr-only">
+        {total === undefined ? '' : t('library.count', { count: total, formatted: fmt(total) })}
+      </span>
+      {durationMs !== null && (
+        <span>{t('library.listDuration', { value: formatTotalDuration(durationMs, locale) })}</span>
+      )}
+      {selected > 1 && selectedMs !== null && (
+        <span>{t('library.selectionDuration', { value: formatTotalDuration(selectedMs, locale) })}</span>
+      )}
+    </footer>
   );
 }
 

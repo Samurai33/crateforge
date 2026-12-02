@@ -52,7 +52,8 @@
     "fixesBadge_other": "{{formatted}} suggestions",
     "backups": "Backups",
     "settings": "Settings",
-    "app": "App"
+    "app": "App",
+    "broken": "Find broken tracks"
   },
   "search": {
     "label": "Search library",
@@ -88,7 +89,9 @@
     "narrower": "Make {{column}} narrower",
     "wider": "Make {{column}} wider",
     "moved": "{{column}} moved to position {{position}} of {{total}}.",
-    "resized": "{{column}} is {{width}} px wide."
+    "resized": "{{column}} is {{width}} px wide.",
+    "analysis": "Analysis",
+    "fileStatus": "File"
   },
   "rating": {
     "stars_one": "{{count}} star",
@@ -107,7 +110,10 @@
     "noResults": "No tracks match your search",
     "noResultsHint": "Try fewer words, or check the field names (artist:, bpm:, key:, is:missing…).",
     "missing": "File missing",
-    "compatibleKey": "compatible key"
+    "compatibleKey": "compatible key",
+    "statusSelection": "{{selected}} selected / {{total}}",
+    "listDuration": "Total {{value}}",
+    "selectionDuration": "Selection {{value}}"
   },
   "grid": {
     "sorted_one": "Sorted by {{levels}}. {{formatted}} track",
@@ -145,7 +151,8 @@
     "historyMeta": "{{date}} · {{action}}",
     "historyMetaUndone": "{{date}} · {{action}} · undone",
     "field": "{{field}}",
-    "recipe": "Edit recipe…"
+    "recipe": "Edit recipe…",
+    "extra": "Extra"
   },
   "player": {
     "label": "Player",
@@ -199,7 +206,9 @@
     "syncRead": "Reading a DJ-app file",
     "syncImport": "Importing from a DJ app",
     "syncExport": "Exporting to a DJ app",
-    "restoreBackup": "Restoring a backup"
+    "restoreBackup": "Restoring a backup",
+    "reloadTags": "Reloading tags from files",
+    "brokenScan": "Checking files for damage"
   },
   "palette": {
     "open": "Commands",
@@ -279,7 +288,11 @@
       "backupNow": "Back up now",
       "settings": "Open Settings",
       "shortcutsHelp": "Keyboard shortcuts",
-      "diagnostics": "Save diagnostic bundle…"
+      "diagnostics": "Save diagnostic bundle…",
+      "lockFields": "Lock fields of selection…",
+      "unlockFields": "Unlock fields of selection…",
+      "reloadTags": "Reload tags from file…",
+      "broken": "Go to Find broken tracks"
     }
   },
   "history": {
@@ -294,7 +307,148 @@
     "cleanup": "Clean up values",
     "recipe": "Edit recipe",
     "archive": "Archive tracks",
-    "mergeDuplicates": "Merge duplicates"
+    "mergeDuplicates": "Merge duplicates",
+    "merge": "Merge duplicate tracks",
+    "playlist": "Change playlists",
+    "reloadTags": "Reload {{field}} from files",
+    "reloadFile": "Reload file status and duration",
+    "lockFields": "Lock fields",
+    "unlockFields": "Unlock fields"
+  },
+  "notifications": {
+    "button": "Notifications",
+    "buttonNew_one": "Notifications, {{formatted}} new",
+    "buttonNew_other": "Notifications, {{formatted}} new",
+    "title": "Recent changes",
+    "none": "No changes yet. Edits, fixes, merges and imports show up here.",
+    "loadFailed": "The change list could not be loaded.",
+    "changes_one": "{{formatted}} change",
+    "changes_other": "{{formatted}} changes",
+    "undone": "Undone",
+    "undo": "Undo",
+    "undoLabel": "Undo: {{action}}",
+    "details": "Details",
+    "detailsLabel": "Details of: {{action}}",
+    "detailsTitle": "What changed: {{action}}",
+    "detailsShowing": "Showing {{shown}} of {{total}} changes.",
+    "detailsGrid": "Changes",
+    "detailsNoFields": "No track values changed in this action.",
+    "detailsFailed": "The details could not be loaded.",
+    "loadMore": "Load more",
+    "empty": "(empty)",
+    "untitled": "Untitled",
+    "col": {
+      "track": "Track",
+      "field": "Field",
+      "old": "Before",
+      "new": "After"
+    },
+    "field": {
+      "missing": "File missing",
+      "incoming": "In Incoming"
+    },
+    "other": {
+      "track_tag_one": "{{formatted}} tag assignment",
+      "track_tag_other": "{{formatted}} tag assignments",
+      "playlist_one": "{{formatted}} playlist entry",
+      "playlist_other": "{{formatted}} playlist entries",
+      "playlist_track_one": "{{formatted}} playlist entry",
+      "playlist_track_other": "{{formatted}} playlist entries",
+      "field_lock_one": "{{formatted}} field lock",
+      "field_lock_other": "{{formatted}} field locks",
+      "cue_one": "{{formatted}} cue",
+      "cue_other": "{{formatted}} cues",
+      "unknown_one": "{{formatted}} other change ({{entity}})",
+      "unknown_other": "{{formatted}} other changes ({{entity}})"
+    }
+  },
+  "reload": {
+    "title": "Reload tags from file",
+    "intro_one": "Re-read the files of {{formatted}} selected track.",
+    "intro_other": "Re-read the files of {{formatted}} selected tracks.",
+    "explain": "Pick the fields to take from the files again. Each field is its own undo step, locked fields are skipped, and unreadable files are reported, not fatal.",
+    "all": "All fields",
+    "fields": "Fields to reload",
+    "run_one": "Reload {{formatted}} field",
+    "run_other": "Reload {{formatted}} fields",
+    "started_one": "Reloading tags of {{formatted}} track…",
+    "started_other": "Reloading tags of {{formatted}} tracks…",
+    "loadFailed": "The list of fields could not be loaded.",
+    "done": "Tags reloaded.",
+    "changed_one": "Reloaded {{formatted}} value.",
+    "changed_other": "Reloaded {{formatted}} values.",
+    "locked_one": "{{formatted}} locked value skipped.",
+    "locked_other": "{{formatted}} locked values skipped.",
+    "missing_one": "{{formatted}} file is missing.",
+    "missing_other": "{{formatted}} files are missing."
+  },
+  "broken": {
+    "title": "Find broken tracks",
+    "intro": "Decodes each file without playing it, to find damaged or cut-off audio before a gig does.",
+    "scope": "Check",
+    "scopeLibrary": "The whole library",
+    "scopeSelection_one": "The {{formatted}} selected track",
+    "scopeSelection_other": "The {{formatted}} selected tracks",
+    "recheck": "Check again files already found OK",
+    "start": "Start check",
+    "running": "Checking…",
+    "started": "Checking files for damage. Progress is in Background tasks.",
+    "scanDone": "File check finished.",
+    "counts": "Tracks per result",
+    "status": {
+      "ok": "OK",
+      "corrupt": "Corrupt",
+      "truncated": "Truncated",
+      "unreadable": "Unreadable",
+      "timeout": "Timed out"
+    },
+    "detail": {
+      "open_failed": "Could not open",
+      "unsupported": "Format not supported",
+      "budget_exceeded": "Took too long",
+      "io_error": "Read error",
+      "decode_errors": "Decoding errors",
+      "decoder_failed": "Decoder failed",
+      "decoder_panic": "Decoder crashed",
+      "short_stream": "Shorter than declared",
+      "no_audio": "No audio found"
+    },
+    "explain": {
+      "open_failed": "The file is missing or could not be opened.",
+      "unsupported": "No decoder understands this format or codec.",
+      "budget_exceeded": "Checking the file took longer than 30 seconds.",
+      "io_error": "The disk returned an error while reading.",
+      "decode_errors": "The decoder found more bad frames than a healthy file has.",
+      "decoder_failed": "The decoder stopped with an error part-way through.",
+      "decoder_panic": "The decoder crashed on this file; treat it as damaged.",
+      "short_stream": "The audio is shorter than the file says: it was probably cut off.",
+      "no_audio": "The file has no audio track."
+    },
+    "detailsHelp": "What the details mean",
+    "col": {
+      "status": "Result",
+      "detail": "Detail"
+    },
+    "show": "Show in library",
+    "archive_one": "Archive {{formatted}} marked track",
+    "archive_other": "Archive {{formatted}} marked tracks",
+    "showing_one": "{{formatted}} track needs attention.",
+    "showing_other": "{{formatted}} tracks need attention.",
+    "capped": "Showing the first {{shown}} of {{total}} tracks. Use Show in library for the rest.",
+    "gridLabel": "Broken tracks",
+    "none": "No broken tracks found.",
+    "neverScanned": "No check yet. Choose what to check and press Start check; results stay here between sessions.",
+    "loadFailed": "The report could not be loaded.",
+    "csv": {
+      "title": "Title",
+      "artist": "Artist",
+      "status": "Result",
+      "detail": "Detail",
+      "copy": "Copy report",
+      "copied_one": "Copied the report of {{formatted}} track.",
+      "copied_other": "Copied the report of {{formatted}} tracks.",
+      "failed": "The report could not be copied."
+    }
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -499,7 +653,10 @@
     "added_one": "{{tag}} added to {{formatted}} track.",
     "added_other": "{{tag}} added to {{formatted}} tracks.",
     "removed_one": "{{tag}} removed from {{formatted}} track.",
-    "removed_other": "{{tag}} removed from {{formatted}} tracks."
+    "removed_other": "{{tag}} removed from {{formatted}} tracks.",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down",
+    "movedTo": "Moved {{name}} to position {{position}} of {{total}}."
   },
   "cues": {
     "hot": "Hot cue",
@@ -1654,5 +1811,52 @@
     "backups": "Show Backups",
     "diagnostics": "Save Diagnostic Bundle…",
     "shortcuts-help": "Keyboard Shortcuts"
+  },
+  "status": {
+    "analyzed": "Analyzed",
+    "notAnalyzed": "Not analyzed",
+    "file": {
+      "ok": "File OK",
+      "missing": "File missing",
+      "archived": "Archived",
+      "broken": "File broken (failed decode check)"
+    }
+  },
+  "filters": {
+    "label": "Active filters",
+    "remove": "Remove filter {{term}}",
+    "clear": "Clear all",
+    "saveSmartlist": "Save as smartlist"
+  },
+  "locks": {
+    "lockField": "Lock {{field}}",
+    "lockedField": "{{field}} locked.",
+    "unlockedField": "{{field}} unlocked.",
+    "sourceShort": "· {{source}}",
+    "source": {
+      "unknown": "unknown",
+      "user": "edited by you",
+      "file": "from file",
+      "import": "imported",
+      "fix": "Smart Fix",
+      "analyzer": "analyzer",
+      "mik": "Mixed In Key",
+      "lookup": "online lookup"
+    },
+    "skipped_one": "{{formatted}} locked value will be skipped.",
+    "skipped_other": "{{formatted}} locked values will be skipped.",
+    "lockTitle_one": "Lock fields of {{formatted}} track",
+    "lockTitle_other": "Lock fields of {{formatted}} tracks",
+    "unlockTitle_one": "Unlock fields of {{formatted}} track",
+    "unlockTitle_other": "Unlock fields of {{formatted}} tracks",
+    "lockIntro": "Tick the fields to protect. Locked fields change only when you edit them directly, or on undo; imports, Smart Fixes and recipes skip them.",
+    "unlockIntro": "Tick the fields to release. Unlocked fields can be changed by imports, Smart Fixes and recipes again.",
+    "fields": "Fields",
+    "applyLock": "Lock",
+    "applyUnlock": "Unlock",
+    "doneLock_one": "Fields locked on {{formatted}} track. You can undo this.",
+    "doneLock_other": "Fields locked on {{formatted}} tracks. You can undo this.",
+    "doneUnlock_one": "Fields unlocked on {{formatted}} track. You can undo this.",
+    "doneUnlock_other": "Fields unlocked on {{formatted}} tracks. You can undo this."
   }
 }

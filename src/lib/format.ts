@@ -10,6 +10,20 @@ export function formatDuration(ms: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+/** Total time of a list: `m:ss` under an hour, `Xh Ym` above (status bar, LIB-18). */
+export function formatTotalDuration(ms: number | null, locale: string): string {
+  if (ms === null || !Number.isFinite(ms) || ms < 0) {
+    return '';
+  }
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) {
+    return formatDuration(ms);
+  }
+  const unit = (value: number, u: 'hour' | 'minute') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit: u, unitDisplay: 'narrow' }).format(value);
+  return `${unit(Math.floor(minutes / 60), 'hour')} ${unit(minutes % 60, 'minute')}`;
+}
+
 export function formatBpm(bpm: number | null, locale: string): string {
   if (bpm === null) {
     return '';

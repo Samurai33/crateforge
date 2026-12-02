@@ -12,6 +12,7 @@ import {
 } from '../bindings';
 import { BACKUPS_KEY, useBackupNow, useSaveDiagnostics } from '../features/backups/api';
 import { BackupsView } from '../features/backups/BackupsView';
+import { BrokenView } from '../features/broken/BrokenView';
 import { DuplicatesView } from '../features/duplicates/DuplicatesView';
 import { BulkEditDialog } from '../features/edit/BulkEditDialog';
 import { FindReplaceDialog } from '../features/edit/FindReplaceDialog';
@@ -27,11 +28,20 @@ import { HealthView } from '../features/health/HealthView';
 import { SaveViewDialog } from '../features/library/components/SaveViewDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { useImportFolder } from '../features/library/useImport';
+import { LockFieldsDialog } from '../features/locks/LockFieldsDialog';
+import { useLocksUi } from '../features/locks/store';
+import { announceBatch, HISTORY_KEY } from '../features/notifications/api';
+import { DetailsDialog } from '../features/notifications/DetailsDialog';
+import { batchLabel } from '../features/notifications/labels';
+import { InlineNotice } from '../features/notifications/NotificationCenter';
+import { useNotifications } from '../features/notifications/store';
 import { usePlayerActions, usePlayerEvents } from '../features/player/api';
 import { PlayerBar } from '../features/player/components/PlayerBar';
 import { searchRules } from '../features/playlists/api';
 import { ListDialogs } from '../features/playlists/components/ListDialogs';
 import { useListUi } from '../features/playlists/store';
+import { ReloadTagsDialog } from '../features/reload/ReloadTagsDialog';
+import { reloadDoneText } from '../features/reload/report';
 import { SettingsView } from '../features/settings/SettingsView';
 import { CommandPalette, type PaletteAction } from '../features/shell/CommandPalette';
 import { Inspector } from '../features/shell/Inspector';
@@ -82,7 +92,17 @@ const DONE_MESSAGE: Record<string, string> = {
   'jobs.dupeScan': 'dupes.scanDone',
   'jobs.mergeDuplicates': 'dupes.mergeDone',
   'jobs.syncImport': 'sync.import.done',
+  'jobs.brokenScan': 'broken.scanDone',
 };
+/** Finished jobs that wrote an undo batch: their message carries Undo · Details (LIB-25). */
+const BATCH_JOBS = new Set([
+  'jobs.relocate',
+  'jobs.bulkEdit',
+  'jobs.fixApply',
+  'jobs.recipe',
+  'jobs.mergeDuplicates',
+  'jobs.syncImport',
+]);
 /** Background jobs the user didn't ask for: their failures show in the tray only. */
 const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);
 
@@ -166,9 +186,18 @@ export function App() {
             // Counts are stale after a fix: rescan in the background.
             void commands.fixesScan();
           }
+          void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
+          if (job.label === 'jobs.reloadTags') {
+            void queryClient.invalidateQueries({ queryKey: ['broken'] });
+            void reloadDoneText(t, locale).then((text) => announceBatch(text));
+          }
           const done = DONE_MESSAGE[job.label];
           if (done) {
-            setStatus(t(done));
+            if (BATCH_JOBS.has(job.label)) {
+              void announceBatch(t(done));
+            } else {
+              setStatus(t(done));
+            }
           }
         } else if (
           job.state === 'failed' &&
@@ -205,7 +234,11 @@ export function App() {
       useUi.getState().requestTitleFocus(null);
     }
   }, [focusedTrackId]);
-  const onEdited = useCallback(() => setRefreshToken((n) => n + 1), []);
+  const onEdited = useCallback(() => {
+    setRefreshToken((n) => n + 1);
+    // An edit wrote an undo batch: the notification center lists it.
+    void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
+  }, [queryClient]);
   const quick = useQuickTags(onEdited);
 
   const runHistory = useCallback(
@@ -214,12 +247,13 @@ export function App() {
         const batch = kind === 'undo' ? await commands.historyUndo() : await commands.historyRedo();
         setStatus(
           batch
-            ? t(`history.${kind}Done`, { action: t(batch.label) })
+            ? t(`history.${kind}Done`, { action: batchLabel(t, batch.label) })
             : t(`history.nothingTo${kind === 'undo' ? 'Undo' : 'Redo'}`),
         );
         if (batch) {
           setRefreshToken((n) => n + 1);
           void queryClient.invalidateQueries();
+          useNotifications.getState().clearInline();
         }
       } catch (e) {
         setError(t(`errors.${toApiError(e).code}`));
@@ -227,6 +261,20 @@ export function App() {
     },
     [queryClient, setError, setStatus, t],
   );
+  // The notification center's Undo buttons run this same flow.
+  useEffect(() => {
+    useNotifications.getState().setUndo(() => runHistory('undo'));
+    return () => useNotifications.getState().setUndo(null);
+  }, [runHistory]);
+
+  /** LIB-19: ask which fields to reload for the library selection. */
+  const openReloadTags = useCallback(() => {
+    if (useUi.getState().selection.length === 0) {
+      setStatus(t('edit.noSelection'));
+      return;
+    }
+    setDialog('reloadTags');
+  }, [setDialog, setStatus, t]);
 
   /** Archive (LIB-16) or bring back the library selection. */
   const archiveSelected = useCallback(
@@ -307,6 +355,8 @@ export function App() {
         run: () => useUi.getState().setView('customTags'),
       },
       { id: 'tag-picker', label: t('palette.actions.tagPicker'), shortcut: 't', run: openTagPicker },
+      { id: 'reload-tags', label: t('palette.actions.reloadTags'), run: openReloadTags },
+      { id: 'broken', label: t('palette.actions.broken'), run: () => useUi.getState().setView('broken') },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       {
         id: 'import-folder-as-playlists',
@@ -345,6 +395,16 @@ export function App() {
       },
       { id: 'find-replace', label: t('palette.actions.findReplace'), run: () => setDialog('findReplace') },
       { id: 'recipe', label: t('palette.actions.recipe'), run: () => setDialog('recipe') },
+      {
+        id: 'lock-fields',
+        label: t('palette.actions.lockFields'),
+        run: () => useLocksUi.getState().open('lock'),
+      },
+      {
+        id: 'unlock-fields',
+        label: t('palette.actions.unlockFields'),
+        run: () => useLocksUi.getState().open('unlock'),
+      },
       {
         id: 'list-new-playlist',
         label: t('palette.actions.newPlaylist'),
@@ -479,6 +539,7 @@ export function App() {
     [
       archiveSelected,
       openTagPicker,
+      openReloadTags,
       backupNow,
       saveDiagnostics,
       editTrack,
@@ -619,6 +680,7 @@ export function App() {
       <Sidebar />
       <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-col outline-none">
         {status.error && <ErrorBar text={status.text} />}
+        <InlineNotice />
         <div className="min-h-0 flex-1">
           {view === 'library' ? (
             <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
@@ -632,6 +694,8 @@ export function App() {
             <CustomTagsView />
           ) : view === 'duplicates' ? (
             <DuplicatesView />
+          ) : view === 'broken' ? (
+            <BrokenView />
           ) : view === 'sync' ? (
             <SyncView />
           ) : view === 'backups' ? (
@@ -654,6 +718,9 @@ export function App() {
       <RecipeDialog />
       <ManageTagsDialog onEdited={onEdited} />
       <TagPicker />
+      <ReloadTagsDialog />
+      <DetailsDialog />
+      <LockFieldsDialog />
       <SaveViewDialog />
       <ListDialogs />
       <RemapDialog />

@@ -20,6 +20,7 @@ import { commands, type EditField, type FieldValue, type MergeGroup } from '../.
 import { Grid, type GridColumn } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
+import { LockedNote } from '../edit/shared';
 
 const btn =
   'flex min-h-8 items-center gap-1.5 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
@@ -64,6 +65,12 @@ export function CleanupView({ kind }: { kind: CleanupKind }) {
     return q === '' ? values : values.filter((v) => v.value.toLocaleLowerCase(locale).includes(q));
   }, [values, filter, locale]);
   const tickedList = values.filter((v) => ticked.has(v.value));
+  const renameValues = pending?.kind === 'rename' ? pending.values : null;
+  const locked = useQuery({
+    queryKey: ['cleanup', 'locked', field, also, renameValues],
+    queryFn: () => commands.cleanupLockedCount(field, also, renameValues ?? []),
+    enabled: renameValues !== null,
+  });
   const filterRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLHeadingElement>(null);
   /** After an action removes or disables the focused control, focus lands somewhere useful (2.4.3);
@@ -105,17 +112,22 @@ export function CleanupView({ kind }: { kind: CleanupKind }) {
     const err = toApiError(e);
     setError(err.code === 'invalid_input' ? t('cleanup.failed') : t(`errors.${err.code}`));
   };
-  const rename = (from: string[], to: string | null) =>
-    commands.cleanupRename(field, also, from, to).then((n) => {
-      setStatus(
+  const rename = async (from: string[], to: string | null) => {
+    // SAFE-08: how many locked values the change will leave alone, told after it ran.
+    const skipped = await commands.cleanupLockedCount(field, also, from).catch(() => 0);
+    return commands.cleanupRename(field, also, from, to).then((n) => {
+      const done =
         to === null
           ? t('cleanup.removed', { count: n, formatted: fmt(n) })
-          : t('cleanup.renamed', { count: n, formatted: fmt(n), to }),
+          : t('cleanup.renamed', { count: n, formatted: fmt(n), to });
+      setStatus(
+        skipped > 0 ? `${done} ${t('locks.skipped', { count: skipped, formatted: fmt(skipped) })}` : done,
       );
       setTicked(new Set());
       refresh();
       focusLater(filterRef);
     });
+  };
   const lock = (vals: string[], locked: boolean) =>
     commands.cleanupLock(field, vals, locked).then(() => {
       setStatus(t(locked ? 'cleanup.lockedDone' : 'cleanup.unlockedDone', { count: vals.length }));
@@ -222,6 +234,7 @@ export function CleanupView({ kind }: { kind: CleanupKind }) {
       <NameDialog
         pending={pending}
         kind={kind}
+        lockedCount={renameValues === null ? 0 : (locked.data ?? 0)}
         initial={pending?.kind === 'tags' ? t(`cleanup.${kind}.category`) : (tickedList[0]?.value ?? '')}
         onClose={() => setPending(null)}
         onSubmit={async (name) => {
@@ -380,12 +393,14 @@ function ValueGrid({
 function NameDialog({
   pending,
   kind,
+  lockedCount,
   initial,
   onClose,
   onSubmit,
 }: {
   pending: Pending;
   kind: CleanupKind;
+  lockedCount: number;
   initial: string;
   onClose: () => void;
   onSubmit: (name: string) => Promise<void>;
@@ -424,6 +439,7 @@ function NameDialog({
               ? t('cleanup.toTagsIntro', { count, formatted })
               : t(`cleanup.${kind}.renameIntro`, { count, formatted })}
           </p>
+          <LockedNote count={lockedCount} />
           <form
             className="flex flex-col gap-3"
             onSubmit={(e) => {

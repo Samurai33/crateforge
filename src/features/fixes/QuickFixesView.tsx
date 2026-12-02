@@ -8,6 +8,7 @@ import { commands, type FixId, type FixPreviewRow } from '../../bindings';
 import { Grid, type GridColumn } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount, formatDate } from '../../lib/format';
+import { LockedNote } from '../edit/shared';
 
 const btn =
   'flex min-h-8 items-center gap-1.5 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
@@ -183,6 +184,7 @@ function FixPreviewPane({ fix }: { fix: FixId }) {
                 shown: formatCount(rows.length, locale),
               })}
         </div>
+        <LockedNote count={preview.data?.lockedSkipped ?? 0} />
         <div className="flex flex-wrap items-center gap-2">
           <Checkbox
             isSelected={allTicked}

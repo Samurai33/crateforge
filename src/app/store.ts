@@ -12,6 +12,7 @@ export type View =
   | 'artists'
   | 'customTags'
   | 'duplicates'
+  | 'broken'
   | 'sync'
   | 'backups'
   | 'settings';
@@ -25,6 +26,7 @@ export const VIEWS: readonly View[] = [
   'artists',
   'customTags',
   'duplicates',
+  'broken',
   'sync',
   'backups',
   'settings',
@@ -41,6 +43,7 @@ export type AppDialog =
   | 'manageTags'
   | 'tagPicker'
   | 'saveView'
+  | 'reloadTags'
   | null;
 
 interface UiState {
