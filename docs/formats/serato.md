@@ -29,7 +29,7 @@
   | `Subcrates/<name>.crate` | regular crates; subcrates encoded as `Parent%%Child.crate` | [ST] |
   | `SmartCrates/<name>.scrate` | smart crates; subcrate separator is `≫≫` (U+226B twice) in file name and pref | [ST] |
   | `Crates/` | older legacy crate folder, Serato calls it legacy; `Subcrates` is the live one | search snippet of Serato support, VERIFY |
-  | `neworder.pref` | crate display order; text lines `[crate]<name>`, wrapped in `[begin record]`... ; smart crates listed too | [ST] |
+  | `neworder.pref` | crate display order; **UTF-16BE** text lines `[crate]<name>`, wrapped in `[begin record]`... ; smart crates listed too (see §10.8) | [ST][LOCAL] |
   | `collapsed.pref` | collapsed parents; 3-line records `[begin record]` / `[playlist]<name>` (or `[crate]`) / `[end record]`, final newline | [ST] |
   | `Export Backups/` | 4.x: zipped previous crates written on each quit | [CC] |
   | `Metadata/` | XML per-track analysis for non-embeddable AAC | [HOL fileformats] |
@@ -276,7 +276,8 @@ Overview = waveform overview, Analysis = analysis version, Offsets_ = MP3 only, 
 
 ## 8. VERIFY list (not confirmed by 2 sources or not at all)
 1. Per-release `vrsn` strings: none found; only fixed strings for DB/crate/smart crate. Need real 3.x, 4.x, 5.x files.
-2. **PARTLY CONFIRMED (§10.3)** — Serato 5.1 has a per-location "DBv2 AutoSync": it records size + MD5 of each legacy file in
+2. **CONFIRMED by a live round-trip (§10.9)** for crate edits, new (nested) crates, a new smart crate and DB V2 colour/title;
+   open: crate delete, smart-crate rule *edits*. Earlier notes: Serato 5.1 has a per-location "DBv2 AutoSync": it records size + MD5 of each legacy file in
    `root.sqlite.last_seen_dbv2_library`; a mismatch at launch/connect = `IMPORT_REQUIRED` -> auto import, unless
    `dbv2_status.autosync_disabled` = 1 or old Serato DJ is running. Seen in the 5.1.0.25 binary + log, and reported live
    on 5.0.0 by [DJS]. Still to test on our install: a real crate edit round-trip, deleting a `.crate`, and what import does to
@@ -296,14 +297,13 @@ Overview = waveform overview, Analysis = analysis version, Offsets_ = MP3 only, 
 8. Lexicon's "128 markers" cap; Serato real limits for Markers2 size and count.
 9. M4A/AAC half-beat offset magnitude (only the community report); codec offset table values.
 10. Lucid Beatgrid in-file encoding; BeatGrid footer byte; Autotags leading bytes; `Offsets_` content.
-11. `tlen`/`tbit`/`tsmp`/`tsiz` exact text formats; `dvol` tag; complete top-level and per-track tag set; field ordering sensitivity.
+11. **Text formats + 5.1 tag set/order CONFIRMED (§10.8)**. Still open: `dvol` tag; field ordering sensitivity on import.
 12. Serato history files and format (`History/`), play count semantics.
-13. `neworder.pref` exact line grammar (record wrappers, trailing lines, smart crates), behaviour for crates missing from the file.
+13. `neworder.pref` grammar for crates **CONFIRMED (§10.8)** (UTF-16BE, one record). Open: smart-crate lines, crates missing from the file.
 14. WAV tags container and Ogg Vorbis layout.
 15. Serato official statement on third-party writes (none found again in 2026-12; Serato publishes no spec). Library
     locking is now **CONFIRMED** to be a private named mutex + `master.lock` rows, with no public API (§10.5).
-17. (new) Does a clean quit of 5.1 on Windows remove `master.sqlite-wal`? [DJS] treats a leftover `-wal` as a force-quit.
-    Measure on our install before using that rule.
+17. **CONFIRMED (§10.8)**: a clean quit of 5.1 on Windows removes `master.sqlite-wal`/`-shm`; a leftover `-wal` = force-quit.
 18. (new) `dj_container_metadata.export_state` values (`DjContainerExportState` enum) and when Serato writes
     `filename`; needed to know which `.crate` file maps to which container on import.
 16. Hot-cue/loop index base (0 vs 1) differences between Markers2 and Markers_ (HOL examples vs RB2S text).
@@ -373,8 +373,8 @@ Takeaway: **nobody has a published, hardware-verified write path for 5.1**. Two 
     `rating` REAL 0..1, `color` INT, `length_ms`, `is_beatgrid_locked`, `dj_play_count`, `analysis_flags`, `import_id` BLOB.
   - `container`: `(id, revision, parent_id, name, type, list_order, space_id, time_added, expanded, portable_id, color)`,
     `UNIQUE(parent_id, name NOCASE, type)`, FK `parent_id` **ON DELETE CASCADE**. `type` 0 = root, 1 = crate,
-    **2 = smart crate** (Serato's own Stems smart crate has type 2). System containers use a hidden name suffix
-    (U+105E8A + db uuid): never rename or delete those.
+    **2 = smart crate** (Serato's own Stems smart crate has type 2). Smart crates (system **and** user, §10.9) carry a
+    hidden name suffix (U+105E8A + db uuid): strip it for display, never write it.
   - `space_asset.revision` defaults to INT64 max, so rows from an older product look "newer than any sync".
   - Triggers (`ON db1.<table>`, so Serato attaches root as `db1`): inserting/deleting `space_asset`, `container_asset`,
     `container` (non-root) and updating `smart_crate_rules` set `space.revision = serato.revision`; deleting the last
@@ -478,6 +478,74 @@ out not to carry something we need (e.g. crate colour, smart-crate rule edits), 
 5. Find the UI setting that sets `autosync_disabled = 1` and confirm import is skipped.
 6. Confirm the drive-store mutex name and the `D:/_Serato_/Library/location.sqlite` layout with an external drive.
 7. Repeat 2–4 with Serato DJ Pro 4.x (user_version 202) before enabling 4.x writes.
+
+### 10.8 Measured on the local 5.1.0.25 install (2026-12-01) [LOCAL]
+Golden fixture (real paths, **not committed**): `fixtures-private/serato-5.1.0.25-win/after-quit/` (git-excluded locally).
+Library: 1 crate "Icarus - Low Key (98)" (97 FLAC, added by dropping a folder) + subcrate "Crate 1" (3 tracks). No user smart
+crate, colour or cue yet, so §10.7 step 2 is only partly done.
+- **Clean quit removes `master.sqlite-wal`/`-shm`** (VERIFY 17 answered): a leftover `-wal` while Serato is not running =
+  unclean exit. `root.sqlite` stays `journal_mode=delete`.
+- **Export timing**: not on every edit. Seen at connect, ~2 min after the edits (20:22, log "export status updated to:
+  Automatic") and on quit, right after Serato zips both DBs into `Library/Backups`. While Serato runs the legacy files can be
+  stale, one more reason to refuse while it runs.
+- After the quit export, `last_seen_dbv2_library` has one row per file (`database V2`, `neworder.pref`, each
+  `Subcrates/<name>.crate`) and **size + MD5 match the files byte for byte**. So the §10.6 preflight check works as designed.
+  `dbv2_status.last_export_revision` = the highest `container.revision` (45).
+- On quit Serato also copies the whole `_Serato_` folder to **`<Music>/_Serato_Backup/`** (via `_Serato_BackupTemp`; log
+  "Backing up location: C:/"). A third safety net we can list in the restore UI.
+- `dj_container_metadata(container_id, revision, export_state, filename)`: `filename` = the exported crate file name
+  (`Icarus - Low Key (98)%%Crate 1.crate`), `export_state` 0 for both. This is the crate-file ↔ container map (VERIFY 18, partly).
+- `database V2` (82,781 B, 97 `otrk`): only `vrsn` + `otrk` at top level. Each track has the same 33 tags in this order:
+  `ttyp pfil tsng tart talb tlen tsiz tbit tsmp tbpm [tcmp] [ttyr] tadd tkey uadd utkn utme ufsb udsc utpc bhrt bmis bply blop
+  bitu bovc bcrt biro bwlb bwll buns bbgl bkrk` (empty text fields are left out). Text formats (VERIFY 11):
+  `tlen` = `MM:SS.cc` (`02:52.71`); `tsiz` = MiB, 1 decimal, `MB` (`13.1MB` for 13,753,100 B); `tbit` = `1376.0kbps`;
+  `tsmp` = `44.1k`; `tbpm` = 2 decimals (`118.00`); `tadd` = unix seconds **as text** (same value as `uadd`); `ttyr` copies the
+  tag as-is (`2021-02-10`); `tkey` = musical notation (`Ebm`, `F#m`, `Ab`). `ufsb` = exact file size in bytes. `bovc` = 1
+  after analysis. `bmis`, `bbgl`, etc. are written as 1-byte bools even when 0.
+- Paths: `pfil`/`ptrk` drive-relative without drive letter (`Users/Samurai/Downloads/...`), `/` separators, NFC (10 non-ASCII
+  paths, all NFC). Matches §1.1.
+- `.crate`: `vrsn` = `1.0/Serato ScratchLive Crate`, then **7 `ovct`** (`song 250`, `artist 250`, `bpm 30`, `key 30`,
+  `album 250`, `length 250`, `comment 250`; `tvcw` = width text), **no `osrt`**, then `otrk{ptrk}` in crate order. Subcrate file
+  = `Parent%%Child.crate`, and the parent file lists only its own tracks (97 here; the child's 3 are also direct members).
+- **`neworder.pref` is UTF-16BE without BOM** (not ASCII as §1.1 implied; VERIFY 13): one record for the whole file:
+  `[begin record]\n`, one `[crate]<full %% path>\n` per crate in display order (parent before child), `[end record]\n`.
+- No `collapsed.pref` was written although the parent crate is `expanded = 1` in SQLite.
+- `SmartCrates/` stays empty: Serato's own system smart crate (Stems, hidden-suffix name) is not exported.
+- Still open from §10.7: user smart crate → `.scrate` export (step 2) and hot cues; steps 3/4 done in §10.9.
+
+### 10.9 Offline write → Serato import, measured (2026-12-01, 5.1.0.25) [LOCAL]
+Fixtures (not committed): `fixtures-private/serato-5.1.0.25-win/{before-offline-edit,after-offline-import}/`.
+With Serato closed and the §10.6 preflight passing (all `last_seen_dbv2_library` MD5s equal), a Python spike wrote six edits
+to the legacy files only (temp file + rename, unknown records copied byte for byte), then Serato was opened once and quit:
+| # | Edit (legacy file) | Result in `root.sqlite` |
+|---|---|---|
+| 1 | `Parent%%Crate 1.crate`: 3 tracks reversed + 1 appended | **imported**: 4 rows, `list_order` 1–4 in file order |
+| 2 | new top-level `CF Test.crate` (2 tracks, header + `ovct` copied from another crate) | **imported**: container type 1 under the library root |
+| 3 | new nested `CF Test%%CF Child.crate` | **imported** with `parent_id` = CF Test (nested crates work through import) |
+| 4 | new `SmartCrates/CF Smart.scrate`: `rart{brut=1}`, `rlut{brut=1}`, 7 `ovct`, `rurt{urkt=15, trft=cond_greq_uint, urpt=120}` | **imported**: container **type 2** + `smart_crate_rules` row `{"conjunction":"AND","live_updates":true,"rules":[{"type":"UINT32","attribute":"bpm","operation":"GREATER_THAN_OR_EQUAL_TO","version":1,"value":120}]}`, `spaces` `["Serato Library","iTunes"]` |
+| 5 | `neworder.pref`: two `[crate]` lines added | order kept (`container.list_order` 3 for CF Test) |
+| 6 | `database V2`: `ulbl` = `0xFF9999` added to track 0; `tsng` + " (CF edit)" on track 1 | **imported**: `asset.color` = 16751001 (= `0xFF9999`, same integer); `asset.name` = new title |
+
+Import log: `Location 'C:/' DJ library status is now IMPORT_REQUIRED` → `Dbv2: Starting DBv2 import of '<_Serato_>/database V2'`
+→ a temporary `Library/dbv2-import-<id>.sqlite` is attached + `quick_check` → `Sync: Updated 97 assets … Added/Updated 4 container
+entries`. Afterwards `dbv2_status.last_import_revision` = 50 and `last_seen_dbv2_library` holds **our** files' size + MD5 (all 7);
+Serato did not re-export at quit (files keep our timestamps), so the next launch is `IMPORT_NOT_REQUIRED`.
+
+Findings that change the plan:
+- **The import rewrites every asset from `database V2`** ("Updated 97 assets", every `asset.revision` bumped to 50). So
+  `database V2` is authoritative for track metadata on import: a stale or partial `database V2` would overwrite newer SQLite
+  values. Our writer must start from the file Serato just exported (MD5 preflight) and change only the fields in the plan.
+- **User smart crates also get the hidden suffix**: name = `CF Smart` + U+105E8A + location uuid (hex, no dashes), like Serato's
+  Stems crate. The suffix marks type-2 containers, not system ones (corrects §10.2): match smart crates by
+  `dj_container_metadata.filename`, show the name without the suffix, never write the suffix ourselves.
+- Smart crates have **no `container_asset` rows**; members are computed live. A `.scrate` without `otrk` entries is fine.
+- `dj_container_metadata.filename` is filled for every imported crate and smart crate: the file ↔ container map for the
+  SAFE-02 verify (VERIFY 18 answered for import).
+- Crate colour (`container.color`) stays NULL; no `.crate` field is known for it (VERIFY 7 still open).
+- Hot cues were not tested (they live in the audio file, E15).
+
+**Conclusion**: family B (§10.6) is proven on 5.1.0.25 for crates, nested crates, a smart crate (bpm ≥), crate order, track
+colour and title. Still to prove before B1 ships: deleting a `.crate`, other smart-crate fields/operators, 4.x (202), a drive store.
 
 Sources (2026-12): https://github.com/BadMask121/ai-agents/pull/25 ; https://github.com/BadMask121/ai-agents/blob/main/docs/dj-sync/44-serato-library.md ;
 https://discuss.lexicondj.com/t/urgent-smart-crate-sync-failure-lexicon-1-12-3-serato-dj-pro-5-1-0/3709 ;
