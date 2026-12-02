@@ -498,6 +498,10 @@ fn child(b: &mut TrackBuild, n: &str, a: &[(String, String)]) -> Result<()> {
             t.genre = get(a, "GENRE").map(str::to_owned);
             t.label = get(a, "LABEL").map(str::to_owned);
             t.comment = get(a, "COMMENT").map(str::to_owned);
+            t.mix = get(a, "MIX").map(str::to_owned);
+            t.producer = get(a, "PRODUCER").map(str::to_owned);
+            // Traktor's "Comment 2" column is the free-text `RATING` attribute (stars are `RANKING`).
+            t.comment2 = get(a, "RATING").map(str::to_owned);
             b.info_key = get(a, "KEY").map(str::to_owned);
             let secs = get(a, "PLAYTIME_FLOAT")
                 .and_then(parse_f64)
@@ -720,6 +724,9 @@ fn patches(t: &SnapTrack) -> TrackPatches {
         ("GENRE", &t.genre),
         ("LABEL", &t.label),
         ("COMMENT", &t.comment),
+        ("MIX", &t.mix),
+        ("PRODUCER", &t.producer),
+        ("RATING", &t.comment2),
     ] {
         if let Some(v) = v {
             p.info.push((k, clean(v)));

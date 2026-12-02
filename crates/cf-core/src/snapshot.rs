@@ -92,6 +92,13 @@ pub struct SnapTrack {
     pub grouping: Option<String>,
     pub comment: Option<String>,
     pub mix: Option<String>,
+    /// LIB-17 Producer (Traktor `INFO PRODUCER`). Only adapters whose format has a native field
+    /// fill it (E25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub producer: Option<String>,
+    /// Second comment (LIB-17 Comment 2). Traktor keeps it in `INFO RATING` (E25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment2: Option<String>,
     pub year: Option<i32>,
     pub track_no: Option<i32>,
     pub disc_no: Option<i32>,
