@@ -225,8 +225,12 @@ fn read_capped(path: &Path) -> std::io::Result<Vec<u8>> {
 /// store keeps `_Serato_/Library/location.sqlite`; the boot drive's lives in the local app data
 /// folder (`%LOCALAPPDATA%/Serato/Library/root.sqlite`, `~/Library/Application Support/...`).
 fn serato_store(dir: &Path) -> Option<PathBuf> {
-    let drive = dir.join("Library").join("location.sqlite");
-    if std::fs::symlink_metadata(&drive).is_ok() {
+    // A real `Library` folder only: a symlink/junction would read a database from elsewhere.
+    let library = dir.join("Library");
+    let drive = library.join("location.sqlite");
+    if std::fs::symlink_metadata(&library).is_ok_and(|m| m.file_type().is_dir())
+        && std::fs::symlink_metadata(&drive).is_ok()
+    {
         return Some(drive);
     }
     let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
@@ -744,6 +748,26 @@ fn blocked(reason: &'static str) -> cf_jobs::JobError {
     cf_jobs::JobError::failed("errors.sync_blocked", reason)
 }
 
+/// Backup of every legacy file as it was (SAFE-01), from the bytes the preflight just checked,
+/// into `<backups>/<ms>-_Serato_/`. Returns that folder's name.
+fn backup_serato(originals: &[(String, &[u8])], backups: &Path) -> std::io::Result<String> {
+    let name = format!("{}-_Serato_", now_ms());
+    let dir = backups.join(&name);
+    for (rel, bytes) in originals {
+        let to = dir.join(rel);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&to)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    Ok(name)
+}
+
 /// Serato export (docs/formats/serato.md §10.6): preflight (supported schema, auto import on,
 /// legacy files exactly as Serato last saw them) → backup of every legacy file → write the
 /// changed files (temp + rename) → read back and compare → restore on any mismatch. Serato
@@ -780,25 +804,17 @@ fn export_serato(
         .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
     ctx.checkpoint()?;
 
-    // Backup of every legacy file as it was (SAFE-01), from the bytes we just checked.
-    let backup_name = format!("{}-_Serato_", now_ms());
-    let backup_dir = backups.join(&backup_name);
     let originals = cf_formats::serato::entries(&read.files);
-    for (rel, bytes) in &originals {
-        let to = backup_dir.join(rel);
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| job_fail("errors.backup_failed")(&e))?;
-        }
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&to)
-            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
-            .map_err(|e| job_fail("errors.backup_failed")(&e))?;
-    }
+    let backup_name =
+        backup_serato(&originals, backups).map_err(|e| job_fail("errors.backup_failed")(&e))?;
     ctx.checkpoint()?;
 
-    let original_of = |rel: &str| originals.iter().find(|(r, _)| r == rel).map(|(_, b)| *b);
+    let original_of = |rel: &str| {
+        originals
+            .iter()
+            .find(|(r, _)| r.eq_ignore_ascii_case(rel) || r.to_lowercase() == rel.to_lowercase())
+            .map(|(_, b)| *b)
+    };
     let restore = || {
         let mut ok = true;
         for (rel, _) in &plan.files {

@@ -276,6 +276,12 @@ pub fn relative(root: &str, path: &str) -> Option<String> {
     (same && !rest.is_empty()).then(|| rest.to_owned())
 }
 
+/// A drive-relative path from a Serato file is usable: no NUL, no `..` segment (like the other
+/// adapters; `fs_guard` still checks every file operation later).
+pub fn safe_rel(rel: &str) -> bool {
+    !rel.contains('\0') && !rel.replace('\\', "/").split('/').any(|s| s == "..")
+}
+
 /// Case-insensitive match key for a drive-relative path (Serato matches crate entries by path).
 fn path_key(rel: &str) -> String {
     rel.to_lowercase()
@@ -325,7 +331,7 @@ pub fn format_length(ms: f64) -> String {
 
 #[allow(clippy::cast_possible_truncation)] // checked ranges
 fn track_from(fields: &[Rec], root: &str) -> Option<SnapTrack> {
-    let rel = text_field(fields, *b"pfil")?;
+    let rel = text_field(fields, *b"pfil").filter(|p| safe_rel(p))?;
     let sample_rate = text_field(fields, *b"tsmp").and_then(|s| {
         let n = leading_number(&s)?;
         let hz = if s.trim_end().ends_with('k') {
@@ -397,7 +403,7 @@ fn crate_entries(recs: &[Rec]) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for r in recs.iter().filter(|r| r.is(b"otrk")) {
         let inner = parse(&r.data, MAX_FIELDS)?;
-        if let Some(p) = text_field(&inner, *b"ptrk") {
+        if let Some(p) = text_field(&inner, *b"ptrk").filter(|p| safe_rel(p)) {
             if out.len() >= limits::MAX_PLAYLIST_ENTRIES {
                 return Err(FormatError::TooMany);
             }
@@ -804,9 +810,34 @@ fn clean_name(name: &str) -> String {
         })
         .collect::<String>()
         .replace(CRATE_SEP, "%");
+    // A crate file name holds the whole `%%` path; keep it well under file name limits (255).
+    let s: String = s.trim().chars().take(MAX_NAME_CHARS).collect();
     let s = s.trim().trim_end_matches('.').to_owned();
-    if s.is_empty() { "-".into() } else { s }
+    if s.is_empty() {
+        return "-".into();
+    }
+    // Windows device names (also with an extension, and the superscript-digit forms) can't be
+    // file names: `NUL.crate` would not be a file (SECURITY.md §2).
+    let stem = s
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase();
+    let reserved = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.chars().count() == 4
+        && stem
+            .chars()
+            .nth(3)
+            .is_some_and(|c| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³')));
+    if reserved { format!("{s}_") } else { s }
 }
+
+/// Longest crate name part we write (characters).
+const MAX_NAME_CHARS: usize = 120;
 
 fn crate_bytes(header: &[Rec], entries: &[String]) -> Result<Vec<u8>> {
     let mut recs = header.to_vec();
@@ -901,10 +932,12 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
     let rel_of = |id: &str| rel_by_id.get(id).cloned();
     let mut lists = Vec::new();
     flatten(&snap.playlists, "", &rel_of, &mut lists, 0);
-    let existing: HashMap<&str, &Vec<u8>> = original
+    // File systems here are case-insensitive (Windows, macOS): "house" is Serato's `House.crate`.
+    // Match case-insensitively and keep Serato's exact file name.
+    let existing: HashMap<String, (&str, &Vec<u8>)> = original
         .crates
         .iter()
-        .map(|(n, b)| (n.as_str(), b))
+        .map(|(n, b)| (n.to_lowercase(), (n.as_str(), b)))
         .collect();
     let default_header: Vec<Rec> = std::iter::once(Rec::text(b"vrsn", CRATE_VERSION))
         .chain(DEFAULT_COLUMNS.iter().map(|(name, width)| {
@@ -927,8 +960,9 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
         if !written.insert(name.to_lowercase()) {
             continue;
         }
-        let header = match existing.get(name.as_str()) {
-            Some(bytes) => {
+        let found = existing.get(&name.to_lowercase()).copied();
+        let header = match found {
+            Some((_, bytes)) => {
                 let recs = parse(bytes, limits::MAX_PLAYLIST_ENTRIES + 1024)?;
                 if version_of(&recs).as_deref() == Some(CRATE_VERSION) {
                     recs.into_iter().filter(|r| !r.is(b"otrk")).collect()
@@ -939,13 +973,19 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
             None => default_header.clone(),
         };
         let bytes = crate_bytes(&header, entries)?;
-        match existing.get(name.as_str()) {
-            None => plan.crates_added += 1,
-            Some(b) if **b != bytes => plan.crates_updated += 1,
+        let file = match found {
+            None => {
+                plan.crates_added += 1;
+                name.as_str()
+            }
+            Some((exact, b)) if *b != bytes => {
+                plan.crates_updated += 1;
+                exact
+            }
             Some(_) => continue,
-        }
+        };
         plan.files
-            .push((format!("{CRATES_DIR}/{name}.crate"), bytes));
+            .push((format!("{CRATES_DIR}/{file}.crate"), bytes));
     }
 
     // neworder.pref: keep Serato's order, append our new crates (parent before child).
@@ -1012,37 +1052,60 @@ pub fn read_library_db(path: &Path, temp_dir: &Path) -> Result<Option<LibraryDb>
         .map_or(0, |d| d.as_nanos());
     let copy = TempCopy(temp_dir.join(format!("cf-serato-{}-{nanos}.sqlite", std::process::id())));
     {
-        let mut out = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&copy.0)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        // The copy holds the user's library: readable by the user only.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let mut out = opts.open(&copy.0)?;
         std::io::copy(
             &mut std::fs::File::open(path)?.take(limits::MAX_FILE_BYTES),
             &mut out,
         )?;
     }
     let db_err = |_| FormatError::Invalid(FMT);
+    // SECURITY.md §3: hostile SQLite (a drive's `location.sqlite` is untrusted) is opened
+    // read-only and immutable on a private copy, with schema code (views, triggers, functions
+    // named in the schema) untrusted, and only real tables are queried.
+    let uri = format!("file:{}?mode=ro&immutable=1", sqlite_uri_path(&copy.0));
     let conn = rusqlite::Connection::open_with_flags(
-        &copy.0,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        &uri,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
     )
     .map_err(db_err)?;
+    conn.execute_batch("PRAGMA trusted_schema = OFF")
+        .map_err(db_err)?;
+    let is_table = |name: &str| {
+        conn.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok_and(|n| n == 1)
+    };
     let user_version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(db_err)?;
-    let autosync_disabled = conn
-        .query_row(
-            "SELECT autosync_disabled FROM dbv2_status LIMIT 1",
-            [],
-            |r| r.get::<_, Option<i64>>(0),
-        )
-        .ok()
-        .flatten()
-        .is_some_and(|v| v != 0);
+    let autosync_disabled = is_table("dbv2_status")
+        && conn
+            .query_row(
+                "SELECT autosync_disabled FROM dbv2_status LIMIT 1",
+                [],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .ok()
+            .flatten()
+            .is_some_and(|v| v != 0);
     let mut last_seen = Vec::new();
-    if let Ok(mut stmt) =
+    let stmt = if is_table("last_seen_dbv2_library") {
         conn.prepare("SELECT filename, size, md5_hash FROM last_seen_dbv2_library")
-    {
+            .ok()
+    } else {
+        None
+    };
+    if let Some(mut stmt) = stmt {
         let rows = stmt
             .query_map([], |r| {
                 Ok((
@@ -1062,6 +1125,28 @@ pub fn read_library_db(path: &Path, temp_dir: &Path) -> Result<Option<LibraryDb>
         autosync_disabled,
         last_seen,
     }))
+}
+
+/// A file path as the path part of an SQLite `file:` URI: `/` separators, a leading `/` before a
+/// Windows drive, and `%`, `?`, `#` and spaces percent-encoded.
+fn sqlite_uri_path(path: &Path) -> String {
+    let p = path.to_string_lossy().replace('\\', "/");
+    let p = if p.as_bytes().get(1) == Some(&b':') {
+        format!("/{p}")
+    } else {
+        p
+    };
+    let mut out = String::with_capacity(p.len());
+    for c in p.chars() {
+        match c {
+            '%' => out.push_str("%25"),
+            '?' => out.push_str("%3F"),
+            '#' => out.push_str("%23"),
+            ' ' => out.push_str("%20"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// `Snapshot::version` text for a location: the SQLite schema number, or `dbv2` when only the
@@ -1142,6 +1227,25 @@ mod tests {
         assert!(matches!(parse(&bytes, 1), Err(FormatError::TooMany)));
         // A length pointing past the end.
         assert!(parse(b"otrk\xff\xff\xff\xff", 10).is_err());
+    }
+
+    #[test]
+    fn guards_names_and_paths() {
+        assert_eq!(clean_name("NUL"), "NUL_");
+        assert_eq!(clean_name("com1.txt"), "com1.txt_");
+        assert_eq!(clean_name("COM¹"), "COM¹_");
+        assert_eq!(clean_name("Console"), "Console");
+        assert_eq!(clean_name("../a/b:c"), "..-a-b-c");
+        assert_eq!(clean_name(".."), "-");
+        assert_eq!(clean_name(&"x".repeat(500)).chars().count(), MAX_NAME_CHARS);
+        assert!(safe_rel("Music/a.mp3"));
+        assert!(!safe_rel("Music/../x.mp3"));
+        assert!(!safe_rel("Music\\..\\x.mp3"));
+        assert!(!safe_rel("a\0b"));
+        assert_eq!(
+            sqlite_uri_path(Path::new("C:\\Tmp dir\\a#?%.sqlite")),
+            "/C:/Tmp%20dir/a%23%3F%25.sqlite"
+        );
     }
 
     #[test]
