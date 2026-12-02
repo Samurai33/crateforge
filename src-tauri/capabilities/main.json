@@ -94,6 +94,7 @@
     "allow-fields-set-locked",
     "allow-library-query-explain",
     "allow-tracks-duration",
+    "allow-library-type-ahead",
     "allow-history-details",
     "allow-tag-categories-reorder",
     "allow-tags-reorder",

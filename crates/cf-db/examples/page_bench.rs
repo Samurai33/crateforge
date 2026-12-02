@@ -314,6 +314,32 @@ fn main() {
     assert_eq!(entries.len(), 200);
     assert!(entries.windows(2).all(|w| w[0] < w[1]) && entries[0] >= 10_000);
     assert!(page.total_duration_ms > 0.0);
+    // Type-ahead: the returned position holds the first row (in sort order) with the prefix.
+    let sorted = q(0, &[(TrackColumn::Title, false)], None, false);
+    let started = std::time::Instant::now();
+    let pos = db.type_ahead(&sorted, TrackColumn::Title, "m").unwrap();
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let pos = pos.expect("some title starts with m");
+    let at = db
+        .track_page(&q(pos, &[(TrackColumn::Title, false)], None, false))
+        .unwrap();
+    let before = db
+        .track_page(&q(
+            pos.saturating_sub(1),
+            &[(TrackColumn::Title, false)],
+            None,
+            false,
+        ))
+        .unwrap();
+    let title = |p: &cf_db::library::TrackPage| p.rows[0].title.clone().unwrap_or_default();
+    assert!(title(&at).to_lowercase().starts_with('m'));
+    assert!(pos == 0 || !title(&before).to_lowercase().starts_with('m'));
+    println!("{:<38} {ms:>8.1}  (row {pos})", "type-ahead 'm' on title");
+    assert!(
+        db.type_ahead(&sorted, TrackColumn::Bpm, "12")
+            .unwrap()
+            .is_some()
+    );
     if std::env::var_os("PLAN").is_some() {
         plans(&db);
     }

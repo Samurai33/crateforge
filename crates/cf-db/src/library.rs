@@ -490,6 +490,49 @@ impl Db {
         })
     }
 
+    /// Grid type-ahead (UX.md §2): the position, in this list and order, of the first row whose
+    /// `column` value starts with `prefix` (case-insensitive for ASCII, numbers as text), or
+    /// `None`. One window-function query over the whole list, so the jump lands on the true first
+    /// match even when its page isn't loaded.
+    pub fn type_ahead(
+        &self,
+        q: &TrackQuery,
+        column: TrackColumn,
+        prefix: &str,
+    ) -> Result<Option<u32>> {
+        if prefix.is_empty() || prefix.chars().count() > 64 {
+            return Err(DbError::Invalid("prefix length out of range"));
+        }
+        let mut pattern = String::with_capacity(prefix.len() + 1);
+        for c in prefix.chars() {
+            // `!` is the LIKE escape character.
+            if matches!(c, '%' | '_' | '!') {
+                pattern.push('!');
+            }
+            pattern.push(c);
+        }
+        pattern.push('%');
+        self.read(|conn| {
+            let scope = scope(conn, q)?;
+            let order = scope.order(&q.sort);
+            // `column.sql()` and `order` come from closed enums: safe to interpolate.
+            let sql = format!(
+                "SELECT pos FROM (SELECT ({expr}) AS v, row_number() OVER (ORDER BY {order}) - 1 AS pos \
+                 FROM {from} {filter}) WHERE v LIKE ? ESCAPE '!' ORDER BY pos LIMIT 1",
+                expr = column.sql(),
+                from = scope.from,
+                filter = scope.filter.where_clause(),
+            );
+            let mut params = scope.filter.params.clone();
+            params.push(SqlValue::Text(pattern));
+            let pos: Option<i64> = conn
+                .prepare_cached(&sql)?
+                .query_row(params_from_iter(params), |r| r.get(0))
+                .optional()?;
+            Ok(pos.and_then(|p| u32::try_from(p).ok()))
+        })
+    }
+
     /// Summed duration (ms) of the given tracks (the selection in the status bar).
     pub fn tracks_duration(&self, ids: &[i64]) -> Result<f64> {
         if ids.len() > crate::edit::MAX_EDIT_TRACKS {
@@ -604,7 +647,10 @@ fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
     };
     let (n, ms) = if plain {
         // A library missing the V8 index (tampered DB) falls back to the plain query.
-        run("SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration              WHERE t.date_archived IS NULL")
+        run(
+            "SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration \
+             WHERE t.date_archived IS NULL",
+        )
         .or_else(|_| run(&generic()))?
     } else {
         run(&generic())?

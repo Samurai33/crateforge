@@ -106,6 +106,23 @@ pub(crate) fn library_query_explain(query: String) -> Result<Vec<QueryTerm>, Api
     Ok(cf_db::query::query_explain(&query))
 }
 
+/// Grid type-ahead: row position of the first track in this list whose `column` starts with
+/// `prefix` (UX.md §2), or `None`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_type_ahead(
+    state: State<'_, AppState>,
+    query: cf_db::library::TrackQuery,
+    column: cf_db::library::TrackColumn,
+    prefix: String,
+) -> Result<Option<u32>, ApiError> {
+    if query.search.as_ref().is_some_and(|s| s.len() > 500) || prefix.len() > 256 {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "input too long"));
+    }
+    let db = Arc::clone(&state.db);
+    blocking(move || db.type_ahead(&query, column, &prefix)).await
+}
+
 /// Total duration (ms) of the given tracks (status bar, LIB-18).
 #[tauri::command]
 #[specta::specta]

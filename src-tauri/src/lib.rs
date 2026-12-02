@@ -179,6 +179,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             depth::fields_set_locked,
             depth::library_query_explain,
             depth::tracks_duration,
+            depth::library_type_ahead,
             depth::history_details,
             depth::tag_categories_reorder,
             depth::tags_reorder,
