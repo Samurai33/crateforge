@@ -19,7 +19,7 @@ fn text(field: Fld, v: &str) -> FixInput {
         Fld::Composer => t.composer = v,
         Fld::Grouping => t.grouping = v,
         Fld::Comment => t.comment = v,
-        Fld::Year | Fld::Bpm => unreachable!("not a text field"),
+        Fld::Year | Fld::Bpm | Fld::Mix => unreachable!("not a text field"),
     }
     t
 }
@@ -551,6 +551,9 @@ fn every_fix_is_quiet_on_empty_and_clean_input() {
         comment: Some("Peak time".into()),
         year: Some(2020),
         bpm: Some(126.0),
+        // A user who keeps the mix in the title also filled Mix: ExtractMix leaves it alone.
+        mix: Some("Club Mix".into()),
+        release_date: Some("2020-01-01".into()),
         ..FixInput::default()
     };
     for &fix in ALL_FIXES {
@@ -595,6 +598,8 @@ fn hostile_text_never_panics() {
             file_stem: Some(s.to_owned()),
             year: Some(i64::MIN),
             bpm: Some(f64::NAN),
+            mix: Some(s.to_owned()),
+            release_date: Some(s.to_owned()),
         };
         for &fix in ALL_FIXES {
             let _ = suggest(fix, &t);
@@ -621,6 +626,7 @@ fn applying_a_fix_twice_changes_nothing_more() {
                 Fld::Genre => next.genre.clone_from(&c.new),
                 Fld::Remixer => next.remixer.clone_from(&c.new),
                 Fld::AlbumArtist => next.album_artist.clone_from(&c.new),
+                Fld::Mix => next.mix.clone_from(&c.new),
                 _ => {}
             }
         }
@@ -630,4 +636,76 @@ fn applying_a_fix_twice_changes_nothing_more() {
             suggest(fix, &next)
         );
     }
+}
+
+#[test]
+fn extract_mix() {
+    let run = |title: &str, mix: Option<&str>| {
+        let t = FixInput {
+            title: Some(title.into()),
+            mix: mix.map(Into::into),
+            ..FixInput::default()
+        };
+        let c = suggest(F::ExtractMix, &t);
+        (
+            new_value(&c, Fld::Title).flatten(),
+            new_value(&c, Fld::Mix).flatten(),
+        )
+    };
+    let some = |a: &str, b: &str| (Some(a.to_owned()), Some(b.to_owned()));
+    assert_eq!(
+        run("Song (Extended Mix)", None),
+        some("Song", "Extended Mix")
+    );
+    assert_eq!(run("Song - Dub Mix", None), some("Song", "Dub Mix"));
+    assert_eq!(run("Song (Club Edit)", None), some("Song", "Club Edit"));
+    assert_eq!(run("Song [Radio Edit]", None), some("Song", "Radio Edit"));
+    assert_eq!(run("Song (VIP)", None), some("Song", "VIP"));
+    // Not touched: filled Mix, remixes, Original Mix (RemoveOriginalMix), nothing left of the title.
+    assert_eq!(run("Song (Extended Mix)", Some("Radio")), (None, None));
+    assert_eq!(run("Song (Joe Remix)", None), (None, None));
+    assert_eq!(run("Song (Original Mix)", None), (None, None));
+    assert_eq!(run("(Extended Mix)", None), (None, None));
+    assert_eq!(run("Plain Song", None), (None, None));
+    // "(Club Edit)" is a mix, not a remixer called "Club".
+    let t = FixInput {
+        title: Some("Song (Club Edit)".into()),
+        ..FixInput::default()
+    };
+    assert!(suggest(F::ExtractRemixer, &t).is_empty());
+}
+
+#[test]
+fn year_from_date() {
+    let run = |year: Option<i64>, date: &str| {
+        let t = FixInput {
+            year,
+            release_date: Some(date.into()),
+            ..FixInput::default()
+        };
+        new_value(&suggest(F::YearFromDate, &t), Fld::Year)
+    };
+    assert_eq!(run(None, "2019-05-03"), Some(Some("2019".into())));
+    assert_eq!(run(Some(0), "2019"), Some(Some("2019".into())));
+    assert_eq!(run(Some(2020), "2019-05-03"), None);
+    assert_eq!(run(None, "May 2019"), None);
+    assert_eq!(run(None, "0000-00-00"), None);
+    assert!(suggest(F::YearFromDate, &FixInput::default()).is_empty());
+}
+
+#[test]
+fn bpm_round() {
+    let run = |v: f64| {
+        let t = FixInput {
+            bpm: Some(v),
+            ..FixInput::default()
+        };
+        new_value(&suggest(F::BpmRound, &t), Fld::Bpm)
+    };
+    assert_eq!(run(127.98), Some(Some("128.00".into())));
+    assert_eq!(run(128.02), Some(Some("128.00".into())));
+    assert_eq!(run(128.0), None);
+    assert_eq!(run(123.45), None);
+    assert_eq!(run(0.0), None);
+    assert!(suggest(F::BpmRound, &FixInput::default()).is_empty());
 }
