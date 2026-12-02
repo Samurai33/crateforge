@@ -859,7 +859,10 @@ fn build_node(
     entries: &mut dyn FnMut(i64) -> Result<Vec<String>>,
     out: &mut Vec<SnapNode>,
 ) -> Result<()> {
-    let row = tree.rows.get(&id).ok_or(DbError::Invalid("list not found"))?;
+    let row = tree
+        .rows
+        .get(&id)
+        .ok_or(DbError::Invalid("list not found"))?;
     if row.kind != "folder" {
         out.push(SnapNode::Playlist {
             name: row.name.clone(),
