@@ -1,0 +1,35 @@
+{
+  "fps": 237.01,
+  "p95_ms": 4.3,
+  "fling_fps": 174.42,
+  "dom_nodes_max": 670,
+  "fling_p95_ms": 8.4,
+  "keyboard_fps": 162.44,
+  "keyboard_p95_ms": 8.4,
+  "steady": {
+    "frames": 1186,
+    "fps": 237.01,
+    "p95_ms": 4.3,
+    "p99_ms": 8.3,
+    "dropped_pct": 0
+  },
+  "fling": {
+    "frames": 524,
+    "fps": 174.42,
+    "p95_ms": 8.4,
+    "p99_ms": 12.6,
+    "dropped_pct": 0
+  },
+  "keyboard": {
+    "frames": 488,
+    "fps": 162.44,
+    "p95_ms": 8.4,
+    "p99_ms": 8.4,
+    "dropped_pct": 0
+  },
+  "rows": 100000,
+  "dpr": 1,
+  "viewport": "1280x800",
+  "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "total_s": 13.47
+}

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "src-tauri"]
+# Benchmark shell: its own workspace (bench/grid/src-tauri), built only by .github/workflows/grid-perf.yml.
+exclude = ["bench"]
 
 [workspace.package]
 version = "0.1.0"

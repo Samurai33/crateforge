@@ -1,0 +1,17 @@
+/* The app's own tokens and Tailwind theme, so the grid renders with its real classes. */
+@import "../../../src/styles/index.css";
+@source "../../../src/components/grid";
+@source ".";
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--cf-bg);
+  color: var(--cf-text);
+  font: 13px / 1.5 var(--font-sans);
+}

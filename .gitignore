@@ -7,3 +7,7 @@ fixtures/**/*.flac
 *.db
 .DS_Store
 src-tauri/gen/
+
+bench/grid/src-tauri/target/
+bench/grid/src-tauri/gen/
+bench/grid/out.log

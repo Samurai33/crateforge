@@ -1,2 +1,6 @@
+packages:
+  - .
+  - bench/grid
+
 # pnpm 10 reads settings here, not from package.json. No dependency may run install scripts (SECURITY.md §1).
 onlyBuiltDependencies: []
