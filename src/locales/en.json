@@ -2,7 +2,8 @@
   "common": {
     "cancel": "Cancel",
     "close": "Close",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "notice": "Notice"
   },
   "app": {
     "name": "CrateForge",
@@ -31,6 +32,14 @@
     "backup_invalid": "That backup is damaged or is not a CrateForge library. Your library was not changed.",
     "backup_too_new": "That backup was made by a newer version of CrateForge. Update the app to restore it.",
     "restore_failed": "The restore stopped because of an error. Your library was not changed."
+  },
+  "shell": {
+    "sidebar": "Sidebar",
+    "inspector": "Track details"
+  },
+  "zoom": {
+    "level": "Zoom {{percent}} %",
+    "limit": "Zoom {{percent}} % (limit)"
   },
   "nav": {
     "label": "Navigation",
@@ -101,6 +110,8 @@
   },
   "library": {
     "gridLabel": "Tracks",
+    "typeAheadFound": "\"{{prefix}}\": row {{row}}",
+    "typeAheadNone": "No loaded row starts with \"{{prefix}}\"",
     "count_one": "{{formatted}} track",
     "count_other": "{{formatted}} tracks",
     "selected_one": "{{formatted}} selected",
@@ -219,6 +230,10 @@
     "actions": {
       "search": "Search the library",
       "inspector": "Show or hide track details",
+      "sidebar": "Show or hide the sidebar",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "zoomReset": "Reset zoom",
       "undo": "Undo",
       "redo": "Redo",
       "themeSystem": "Theme: follow system",
@@ -662,7 +677,9 @@
     "removed_other": "{{tag}} removed from {{formatted}} tracks.",
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
-    "movedTo": "Moved {{name}} to position {{position}} of {{total}}."
+    "movedTo": "Moved {{name}} to position {{position}} of {{total}}.",
+    "categoriesList": "Tag categories",
+    "tagsList": "Tags in {{category}}"
   },
   "cues": {
     "hot": "Hot cue",
@@ -1816,7 +1833,14 @@
     "backup-now": "Back Up Now",
     "backups": "Show Backups",
     "diagnostics": "Save Diagnostic Bundle…",
-    "shortcuts-help": "Keyboard Shortcuts"
+    "shortcuts-help": "Keyboard Shortcuts",
+    "zoom-in": "Zoom In",
+    "zoom-out": "Zoom Out",
+    "zoom-reset": "Actual Size",
+    "reload-tags": "Reload Tags from File…",
+    "lock-fields": "Lock Fields…",
+    "broken": "Find Broken Tracks",
+    "custom-tags": "Custom Tags"
   },
   "status": {
     "analyzed": "Analyzed",

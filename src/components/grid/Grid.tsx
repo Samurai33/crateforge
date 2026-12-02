@@ -9,14 +9,16 @@ import {
   memo,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { isModKey } from '../../lib/shortcuts';
+import { isModKey, isPlainShortcutKey } from '../../lib/shortcuts';
 
 export interface GridColumn<R> {
   id: string;
@@ -90,14 +92,54 @@ export interface GridProps<R> {
   /** Text shown in loading rows (translated). */
   loadingLabel: string;
   rowHeight?: number;
+  /** Type-ahead on the sort column (UX.md §2): the typed prefix (and the column to match) → the
+   *  index of the first row whose value starts with it, or `null`. The grid holds no rows beyond its
+   *  window, so the caller answers: client-side over what is loaded today, a backend lookup later. */
+  onTypeAhead?: (prefix: string, columnId: string) => Promise<number | null>;
+  /** Live-region text for a type-ahead result (translated); `index` is `null` when nothing matched. */
+  typeAheadMessage?: (prefix: string, index: number | null) => string;
 }
 
-const OVERSCAN = 8;
+/** Rows rendered beyond the viewport (ADR-0004: 6–8). */
+const OVERSCAN = 6;
+/** Columns rendered beyond the viewport, and the count above which columns are virtualized. */
+const COL_OVERSCAN = 1;
+const COL_VIRTUALIZE_ABOVE = 12;
+/** Vertical speed (px/ms) above which rows render as placeholders until scrolling settles. */
+const FLING_SPEED = 3;
+const FLING_IDLE_MS = 100;
+/** A type-ahead sequence ends after this much silence. */
+const TYPE_AHEAD_MS = 700;
 /** -1 = the header row is active (keyboard sorting, APG grid). */
 const HEADER = -1;
 const MIN_WIDTH = 40;
 const MAX_WIDTH = 1000;
 const RESIZE_STEP = 16;
+
+/** Case- and diacritics-insensitive form that type-ahead prefixes are compared in. */
+export function foldForTypeAhead(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** A function with a stable identity that always calls the latest `fn` (keeps memo rows quiet). */
+function useStable<A extends unknown[], T>(fn: (...args: A) => T): (...args: A) => T {
+  const ref = useRef(fn);
+  useLayoutEffect(() => {
+    ref.current = fn;
+  });
+  return useCallback((...args: A) => ref.current(...args), []);
+}
+
+/** One rendered column: its index, its left edge and its width. */
+interface ColItem {
+  index: number;
+  start: number;
+  width: number;
+}
+
+interface ViewportApi {
+  scrollToIndex: (index: number) => void;
+}
 
 interface Editing {
   row: number;
@@ -148,6 +190,8 @@ export function Grid<R>({
   empty,
   loadingLabel,
   rowHeight = 24,
+  onTypeAhead,
+  typeAheadMessage,
 }: GridProps<R>) {
   const idPrefix = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -163,40 +207,12 @@ export function Grid<R>({
   const touched = useRef(false);
   const headerHeight = rowHeight + 4;
   const totalWidth = useMemo(() => columns.reduce((sum, c) => sum + c.width, 0), [columns]);
-  const activeRow = active === HEADER ? 0 : active;
   const col = Math.min(activeCol, Math.max(0, columns.length - 1));
-
-  const rangeExtractor = useCallback(
-    (range: Range) => {
-      const indexes = defaultRangeExtractor(range);
-      if (rowCount > 0 && !indexes.includes(activeRow)) {
-        indexes.push(activeRow);
-        indexes.sort((a, b) => a - b);
-      }
-      return indexes;
-    },
-    [activeRow, rowCount],
-  );
-
-  const virtualizer = useVirtualizer({
-    count: rowCount,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
-    overscan: OVERSCAN,
-    scrollMargin: headerHeight,
-    scrollPaddingStart: headerHeight,
-    rangeExtractor,
-  });
-  const items = virtualizer.getVirtualItems();
-  const range = virtualizer.range;
-  const first = range?.startIndex ?? 0;
-  const last = range?.endIndex ?? 0;
-
-  useEffect(() => {
-    if (rowCount > 0) {
-      onRangeChange(first, last);
-    }
-  }, [first, last, rowCount, onRangeChange]);
+  /** The windowing lives in `GridViewport`, so scrolling never re-renders this component. */
+  const viewport = useRef<ViewportApi | null>(null);
+  const scrollToIndex = useCallback((index: number) => viewport.current?.scrollToIndex(index), []);
+  const [liveMessage, setLiveMessage] = useState('');
+  const typeAhead = useRef({ prefix: '', at: 0, seq: 0 });
 
   useEffect(() => {
     if (touched.current && active !== HEADER) {
@@ -209,6 +225,8 @@ export function Grid<R>({
   useEffect(() => {
     setActive(0);
     setEditing(null);
+    typeAhead.current.seq++;
+    typeAhead.current.prefix = '';
     anchor.current = 0;
     touched.current = false;
     scrollRef.current?.scrollTo({ top: 0 });
@@ -262,7 +280,7 @@ export function Grid<R>({
       const next = Math.max(0, Math.min(rowCount - 1, focusRow.index));
       touched.current = true;
       setActive(next);
-      virtualizer.scrollToIndex(next, { align: 'auto' });
+      scrollToIndex(next);
     }
   }, [focusRow?.nonce]);
 
@@ -275,7 +293,7 @@ export function Grid<R>({
       const next = Math.max(0, Math.min(rowCount - 1, index));
       touched.current = true;
       setActive(next);
-      virtualizer.scrollToIndex(next, { align: 'auto' });
+      scrollToIndex(next);
       if (toggle && mode === 'replace') {
         anchor.current = next;
       } else if (mode === 'replace') {
@@ -290,8 +308,11 @@ export function Grid<R>({
         onSelectionChange(span, next);
       }
     },
-    [rowCount, virtualizer, onSelectionChange, toggle, selection],
+    [rowCount, scrollToIndex, onSelectionChange, toggle, selection],
   );
+
+  const moveToRef = useRef(moveTo);
+  moveToRef.current = moveTo;
 
   /** Plain: sort by this column only (toggling direction). Additive: add/toggle a sort level. */
   const sortBy = useCallback(
@@ -424,6 +445,33 @@ export function Grid<R>({
         1,
         Math.floor(((scrollRef.current?.clientHeight ?? 0) - headerHeight) / rowHeight) - 1,
       );
+      if (onTypeAhead && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const ta = typeAhead.current;
+        const now = performance.now();
+        const running = ta.prefix !== '' && now - ta.at < TYPE_AHEAD_MS;
+        // A running sequence takes every character (Space and app-shortcut letters included); a new
+        // one can't start with Space (marks the row) or a key an app shortcut owns (T = tag picker).
+        if (running || (e.key !== ' ' && !isPlainShortcutKey(e.key))) {
+          e.preventDefault();
+          ta.prefix = (running ? ta.prefix : '') + e.key;
+          ta.at = now;
+          const { prefix } = ta;
+          const seq = ++ta.seq;
+          void onTypeAhead(prefix, sort[0]?.columnId ?? columns[0]?.id ?? '').then(
+            (index) => {
+              if (seq !== ta.seq) {
+                return; // a newer key or a new query superseded this lookup
+              }
+              if (index !== null) {
+                moveToRef.current(index, 'replace');
+              }
+              setLiveMessage(typeAheadMessage?.(prefix, index) ?? '');
+            },
+            () => undefined,
+          );
+          return;
+        }
+      }
       const mode = e.shiftKey ? 'extend' : isModKey(e) ? 'keep' : 'replace';
       const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page };
       const step = steps[e.key];
@@ -477,7 +525,7 @@ export function Grid<R>({
     [
       active,
       col,
-      columns.length,
+      columns,
       editing,
       getRow,
       headerHeight,
@@ -488,11 +536,14 @@ export function Grid<R>({
       onHeaderKeyDown,
       onSelectionChange,
       onSortChange,
+      onTypeAhead,
       rowCount,
       rowHeight,
       selection,
+      sort,
       startEdit,
       toggle,
+      typeAheadMessage,
     ],
   );
 
@@ -547,31 +598,291 @@ export function Grid<R>({
     [columns, onColumnResize],
   );
 
-  const rowId = (index: number) => `${idPrefix}-row-${index}`;
-  const cellId = (index: number, c: number) => `${idPrefix}-cell-${index}-${c}`;
-  const headerId = (c: number) => `${idPrefix}-col-${c}`;
+  const onEditChange = useCallback(
+    (value: string) => setEditing((ed) => (ed ? { ...ed, value, error: null } : ed)),
+    [],
+  );
+  const onEditCommit = useStable((next?: 1 | -1) => {
+    void commitEdit(next);
+  });
+  const onEditCancel = useStable(cancelEdit);
+  const onRowMouseDownStable = useStable(onRowMouseDown);
+  const onDoubleClick = useStable((index: number) => onActivate?.(index));
+  const onDragStart = useStable((index: number, e: DragEvent) => onRowDragStart?.(index, e));
+
   // A loading row renders only its first cell.
   const activeDescendant =
     active === HEADER
-      ? headerId(headerCol)
+      ? `${idPrefix}-col-${headerCol}`
       : rowCount > 0
-        ? cellId(active, getRow(active) === undefined ? 0 : col)
+        ? `${idPrefix}-cell-${active}-${getRow(active) === undefined ? 0 : col}`
         : undefined;
 
   return (
-    <div
-      ref={scrollRef}
-      role="grid"
-      aria-label={label}
-      aria-rowcount={rowCount + 1}
-      aria-colcount={columns.length}
-      aria-multiselectable="true"
-      aria-activedescendant={editing ? undefined : activeDescendant}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      onScroll={onScrollTop ? (e) => onScrollTop(e.currentTarget.scrollTop) : undefined}
-      className="cf-grid group/grid relative h-full overflow-auto bg-surface outline-none focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
-    >
+    <div className="relative h-full w-full">
+      <div
+        ref={scrollRef}
+        role="grid"
+        aria-label={label}
+        aria-rowcount={rowCount + 1}
+        aria-colcount={columns.length}
+        aria-multiselectable="true"
+        aria-activedescendant={editing ? undefined : activeDescendant}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        onScroll={onScrollTop ? (e) => onScrollTop(e.currentTarget.scrollTop) : undefined}
+        className="cf-grid group/grid relative h-full overflow-auto bg-surface outline-none focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
+        style={{ contain: 'strict' }}
+      >
+        <GridViewport
+          idPrefix={idPrefix}
+          scrollRef={scrollRef}
+          apiRef={viewport}
+          columns={columns}
+          totalWidth={totalWidth}
+          rowCount={rowCount}
+          getRow={getRow}
+          onRangeChange={onRangeChange}
+          rowHeight={rowHeight}
+          headerHeight={headerHeight}
+          sort={sort}
+          onSortChange={onSortChange}
+          sortBy={sortBy}
+          sortLevelLabel={sortLevelLabel}
+          onColumnResize={onColumnResize}
+          onResizeStart={onResizeStart}
+          active={active}
+          headerCol={headerCol}
+          col={col}
+          selection={selection}
+          isRowDisabled={isRowDisabled}
+          editing={editing}
+          onEditChange={onEditChange}
+          onEditCommit={onEditCommit}
+          onEditCancel={onEditCancel}
+          loadingLabel={loadingLabel}
+          onRowMouseDown={onRowMouseDownStable}
+          onDoubleClick={onDoubleClick}
+          draggable={onRowDragStart !== undefined}
+          onDragStart={onDragStart}
+          empty={empty}
+        />
+      </div>
+      {/* Outside the grid role (a grid's children are rows); announces type-ahead jumps. */}
+      <output aria-live="polite" className="sr-only">
+        {liveMessage}
+      </output>
+    </div>
+  );
+}
+
+interface ViewportProps<R> {
+  idPrefix: string;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  apiRef: RefObject<ViewportApi | null>;
+  columns: readonly GridColumn<R>[];
+  totalWidth: number;
+  rowCount: number;
+  getRow: (index: number) => R | undefined;
+  onRangeChange: (start: number, end: number) => void;
+  rowHeight: number;
+  headerHeight: number;
+  sort: readonly GridSort[];
+  onSortChange: ((sort: GridSort[]) => void) | undefined;
+  sortBy: (column: GridColumn<R> | undefined, additive: boolean) => void;
+  sortLevelLabel: ((level: number, descending: boolean) => string) | undefined;
+  onColumnResize: ((columnId: string, width: number) => void) | undefined;
+  onResizeStart: (index: number, e: PointerEvent<HTMLDivElement>) => void;
+  active: number;
+  headerCol: number;
+  col: number;
+  selection: ReadonlySet<number>;
+  isRowDisabled: ((row: R) => boolean) | undefined;
+  editing: Editing | null;
+  onEditChange: (value: string) => void;
+  onEditCommit: (next?: 1 | -1) => void;
+  onEditCancel: () => void;
+  loadingLabel: string;
+  onRowMouseDown: (index: number, col: number, e: MouseEvent) => void;
+  onDoubleClick: (index: number) => void;
+  draggable: boolean;
+  onDragStart: (index: number, e: DragEvent) => void;
+  empty: ReactNode;
+}
+
+/**
+ * The windowed part of the grid: header + rows. It owns the row and column virtualizers, so the
+ * scroll offset is only ever read here (the grid root doesn't re-render while scrolling), and it
+ * swaps rows for placeholders during a fast fling.
+ */
+function GridViewport<R>({
+  idPrefix,
+  scrollRef,
+  apiRef,
+  columns,
+  totalWidth,
+  rowCount,
+  getRow,
+  onRangeChange,
+  rowHeight,
+  headerHeight,
+  sort,
+  onSortChange,
+  sortBy,
+  sortLevelLabel,
+  onColumnResize,
+  onResizeStart,
+  active,
+  headerCol,
+  col,
+  selection,
+  isRowDisabled,
+  editing,
+  onEditChange,
+  onEditCommit,
+  onEditCancel,
+  loadingLabel,
+  onRowMouseDown,
+  onDoubleClick,
+  draggable,
+  onDragStart,
+  empty,
+}: ViewportProps<R>) {
+  const activeRow = active === HEADER ? 0 : active;
+  const focusCol = active === HEADER ? headerCol : col;
+
+  // ---- rows ----
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (rowCount > 0 && !indexes.includes(activeRow)) {
+        indexes.push(activeRow);
+        indexes.sort((a, b) => a - b);
+      }
+      return indexes;
+    },
+    [activeRow, rowCount],
+  );
+  const virtualizer = useVirtualizer({
+    count: rowCount,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowHeight,
+    overscan: OVERSCAN,
+    scrollMargin: headerHeight,
+    scrollPaddingStart: headerHeight,
+    rangeExtractor,
+  });
+  const items = virtualizer.getVirtualItems();
+  const first = virtualizer.range?.startIndex ?? 0;
+  const last = virtualizer.range?.endIndex ?? 0;
+
+  useEffect(() => {
+    apiRef.current = { scrollToIndex: (index) => virtualizer.scrollToIndex(index, { align: 'auto' }) };
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef, virtualizer]);
+
+  useEffect(() => {
+    if (rowCount > 0) {
+      onRangeChange(first, last);
+    }
+  }, [first, last, rowCount, onRangeChange]);
+
+  // ---- columns: virtualized only when there are many; the focused column is always rendered ----
+  const starts = useMemo(() => {
+    let x = 0;
+    return columns.map((c) => {
+      const start = x;
+      x += c.width;
+      return start;
+    });
+  }, [columns]);
+  const virtualCols = columns.length > COL_VIRTUALIZE_ABOVE;
+  const colExtractor = useCallback(
+    (range: Range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (!indexes.includes(focusCol)) {
+        indexes.push(focusCol);
+        indexes.sort((a, b) => a - b);
+      }
+      return indexes;
+    },
+    [focusCol],
+  );
+  const colVirtualizer = useVirtualizer({
+    horizontal: true,
+    count: virtualCols ? columns.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (i) => columns[i]?.width ?? 0,
+    overscan: COL_OVERSCAN,
+    rangeExtractor: colExtractor,
+  });
+  // Widths come from `columns`, not from measuring: drop the cached sizes when they change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `columns` is the trigger
+  useEffect(() => {
+    colVirtualizer.measure();
+  }, [columns, colVirtualizer]);
+  const colKey = virtualCols
+    ? colVirtualizer
+        .getVirtualItems()
+        .map((v) => v.index)
+        .join(',')
+    : '';
+  const colItems = useMemo<ColItem[]>(() => {
+    const indexes = virtualCols ? colKey.split(',').map(Number) : columns.map((_, i) => i);
+    return indexes.flatMap((index) => {
+      const column = columns[index];
+      return column ? [{ index, start: starts[index] ?? 0, width: column.width }] : [];
+    });
+  }, [virtualCols, colKey, columns, starts]);
+
+  // ---- fast fling: placeholders until the scroll slows or goes idle ----
+  const [fast, setFast] = useState(false);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) {
+      return;
+    }
+    let lastTop = el.scrollTop;
+    let lastAt = performance.now();
+    let flinging = false;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const set = (next: boolean) => {
+      if (flinging !== next) {
+        flinging = next;
+        setFast(next);
+      }
+    };
+    const onScroll = () => {
+      const now = performance.now();
+      const dt = now - lastAt;
+      if (dt >= 8) {
+        const speed = Math.abs(el.scrollTop - lastTop) / dt;
+        lastTop = el.scrollTop;
+        lastAt = now;
+        if (speed > FLING_SPEED) {
+          set(true);
+        } else if (speed < FLING_SPEED / 2) {
+          set(false); // decelerated: don't hold placeholders through the slow tail
+        }
+      }
+      clearTimeout(idle);
+      if (flinging) {
+        idle = setTimeout(() => set(false), FLING_IDLE_MS);
+      }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      clearTimeout(idle);
+    };
+  }, [scrollRef]);
+
+  const headerId = (c: number) => `${idPrefix}-col-${c}`;
+
+  return (
+    <>
       <div role="rowgroup" className="sticky top-0 z-10 bg-surface-raised" style={{ width: totalWidth }}>
         <div
           role="row"
@@ -579,7 +890,12 @@ export function Grid<R>({
           className="flex border-border border-b"
           style={{ height: headerHeight }}
         >
-          {columns.map((column, i) => {
+          {withGaps(colItems, (item) => {
+            const i = item.index;
+            const column = columns[i];
+            if (!column) {
+              return null;
+            }
             const level = sort.findIndex((s) => s.columnId === column.id);
             const s = level >= 0 ? sort[level] : undefined;
             // APG: aria-sort on the primary sort column only.
@@ -648,47 +964,99 @@ export function Grid<R>({
           role="rowgroup"
           style={{ height: virtualizer.getTotalSize(), width: totalWidth, position: 'relative' }}
         >
-          {items.map((item) => (
-            <GridRow
-              key={item.key}
-              id={rowId(item.index)}
-              cellId={cellId}
-              index={item.index}
-              top={item.start - headerHeight}
-              height={rowHeight}
-              row={getRow(item.index)}
-              columns={columns}
-              active={item.index === active}
-              activeCol={item.index === active ? col : -1}
-              selected={selection.has(item.index)}
-              disabled={(() => {
-                const r = getRow(item.index);
-                return r !== undefined && isRowDisabled?.(r) === true;
-              })()}
-              editing={editing && editing.row === item.index ? editing : null}
-              onEditChange={(value) => setEditing((ed) => (ed ? { ...ed, value, error: null } : ed))}
-              onEditCommit={commitEdit}
-              onEditCancel={cancelEdit}
-              loadingLabel={loadingLabel}
-              onMouseDown={onRowMouseDown}
-              onDoubleClick={onActivate}
-              onDragStart={onRowDragStart}
-            />
-          ))}
+          {items.map((item) => {
+            const top = item.start - headerHeight;
+            const id = `${idPrefix}-row-${item.index}`;
+            if (fast && item.index !== activeRow) {
+              return <PlaceholderRow key={item.key} id={id} top={top} height={rowHeight} />;
+            }
+            const row = getRow(item.index);
+            return (
+              <GridRow
+                key={item.key}
+                id={id}
+                idPrefix={idPrefix}
+                index={item.index}
+                top={top}
+                height={rowHeight}
+                row={row}
+                columns={columns}
+                colItems={colItems}
+                active={item.index === active}
+                activeCol={item.index === active ? col : -1}
+                selected={selection.has(item.index)}
+                disabled={row !== undefined && isRowDisabled?.(row) === true}
+                editing={editing && editing.row === item.index ? editing : null}
+                onEditChange={onEditChange}
+                onEditCommit={onEditCommit}
+                onEditCancel={onEditCancel}
+                loadingLabel={loadingLabel}
+                onMouseDown={onRowMouseDown}
+                onDoubleClick={onDoubleClick}
+                draggable={draggable}
+                onDragStart={onDragStart}
+              />
+            );
+          })}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
+/** Renders `render(item)` per column item, with a spacer wherever columns were skipped. */
+function withGaps(colItems: readonly ColItem[], render: (item: ColItem) => ReactNode): ReactNode[] {
+  const out: ReactNode[] = [];
+  let x = 0;
+  for (const item of colItems) {
+    if (item.start > x) {
+      out.push(
+        <div
+          key={`gap-${item.index}`}
+          role="presentation"
+          className="shrink-0"
+          style={{ width: item.start - x }}
+        />,
+      );
+    }
+    out.push(render(item));
+    x = item.start + item.width;
+  }
+  return out;
+}
+
+/** Stand-in for a row during a fast fling: the row box and a skeleton bar, no cell content. */
+const PlaceholderRow = memo(function PlaceholderRow({
+  id,
+  top,
+  height,
+}: {
+  id: string;
+  top: number;
+  height: number;
+}) {
+  return (
+    <div
+      id={id}
+      role="row"
+      aria-hidden="true"
+      className="absolute right-0 left-0 flex items-center border-border/50 border-b"
+      style={{ transform: `translateY(${top}px)`, height, contain: 'content', willChange: 'transform' }}
+    >
+      <div className="mx-2 h-2 w-1/4 rounded-sm bg-border-strong/40 motion-safe:animate-pulse" />
+    </div>
+  );
+});
+
 interface GridRowProps<R> {
   id: string;
-  cellId: (index: number, col: number) => string;
+  idPrefix: string;
   index: number;
   top: number;
   height: number;
   row: R | undefined;
   columns: readonly GridColumn<R>[];
+  colItems: readonly ColItem[];
   active: boolean;
   activeCol: number;
   selected: boolean;
@@ -699,18 +1067,20 @@ interface GridRowProps<R> {
   onEditCancel: () => void;
   loadingLabel: string;
   onMouseDown: (index: number, col: number, e: MouseEvent) => void;
-  onDoubleClick: ((index: number) => void) | undefined;
-  onDragStart: ((index: number, e: DragEvent) => void) | undefined;
+  onDoubleClick: (index: number) => void;
+  draggable: boolean;
+  onDragStart: (index: number, e: DragEvent) => void;
 }
 
 function GridRowInner<R>({
   id,
-  cellId,
+  idPrefix,
   index,
   top,
   height,
   row,
   columns,
+  colItems,
   active,
   activeCol,
   selected,
@@ -722,8 +1092,10 @@ function GridRowInner<R>({
   loadingLabel,
   onMouseDown,
   onDoubleClick,
+  draggable,
   onDragStart,
 }: GridRowProps<R>) {
+  const cellId = (c: number) => `${idPrefix}-cell-${index}-${c}`;
   return (
     <div
       id={id}
@@ -733,16 +1105,22 @@ function GridRowInner<R>({
       aria-disabled={disabled || undefined}
       data-active={active || undefined}
       data-editing={editing ? true : undefined}
-      onDoubleClick={() => onDoubleClick?.(index)}
-      draggable={onDragStart !== undefined && !editing}
-      onDragStart={onDragStart ? (e) => onDragStart(index, e) : undefined}
+      onDoubleClick={() => onDoubleClick(index)}
+      draggable={draggable && !editing}
+      onDragStart={draggable ? (e) => onDragStart(index, e) : undefined}
       className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[editing]:z-20 data-[active]:outline-1 data-[active]:outline-focus data-[active]:-outline-offset-1 aria-selected:bg-selection aria-selected:text-selection-fg"
-      style={{ transform: `translateY(${top}px)`, height }}
+      // The editor's error bubble hangs below the row: paint containment would clip it.
+      style={{
+        transform: `translateY(${top}px)`,
+        height,
+        contain: editing ? 'none' : 'content',
+        willChange: 'transform',
+      }}
     >
       {row === undefined ? (
         <div
           role="gridcell"
-          id={cellId(index, 0)}
+          id={cellId(0)}
           data-active={active || undefined}
           className="px-2 opacity-70 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2"
           style={{ width: '100%' }}
@@ -750,59 +1128,65 @@ function GridRowInner<R>({
           {loadingLabel}
         </div>
       ) : (
-        columns.map((column, c) => (
-          <div
-            key={column.id}
-            id={cellId(index, c)}
-            role="gridcell"
-            aria-colindex={c + 1}
-            data-active={c === activeCol || undefined}
-            onMouseDown={(e) => onMouseDown(index, c, e)}
-            className={`shrink-0 px-2 leading-6 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2 ${editing?.col === c ? 'relative' : 'truncate'} ${column.align === 'end' ? 'text-right' : ''}`}
-            style={{ width: column.width }}
-          >
-            {editing?.col === c ? (
-              <>
-                <input
-                  // biome-ignore lint/a11y/noAutofocus: the user asked to edit this cell (F2)
-                  autoFocus
-                  aria-label={column.header}
-                  aria-invalid={editing.error !== null || undefined}
-                  aria-describedby={editing.error !== null ? `${id}-edit-error` : undefined}
-                  value={editing.value}
-                  onChange={(e) => onEditChange(e.target.value)}
-                  onBlur={() => onEditCommit()}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      onEditCommit();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      onEditCancel();
-                    } else if (e.key === 'Tab') {
-                      e.preventDefault();
-                      onEditCommit(e.shiftKey ? -1 : 1);
-                    }
-                  }}
-                  className="h-full w-full bg-bg px-1 text-fg outline-2 outline-focus aria-[invalid]:outline-danger"
-                />
-                {editing.error !== null && (
-                  <p
-                    id={`${id}-edit-error`}
-                    role="alert"
-                    className="absolute top-full left-0 z-20 mt-0.5 w-max max-w-xs whitespace-normal rounded-sm border border-danger bg-surface-raised px-2 py-1 text-left text-danger text-xs shadow-md"
-                  >
-                    {editing.error}
-                  </p>
-                )}
-              </>
-            ) : (
-              column.cell(row)
-            )}
-          </div>
-        ))
+        withGaps(colItems, ({ index: c }) => {
+          const column = columns[c];
+          if (!column) {
+            return null;
+          }
+          return (
+            <div
+              key={column.id}
+              id={cellId(c)}
+              role="gridcell"
+              aria-colindex={c + 1}
+              data-active={c === activeCol || undefined}
+              onMouseDown={(e) => onMouseDown(index, c, e)}
+              className={`shrink-0 px-2 leading-6 data-[active]:outline-2 data-[active]:outline-focus data-[active]:-outline-offset-2 ${editing?.col === c ? 'relative' : 'truncate'} ${column.align === 'end' ? 'text-right' : ''}`}
+              style={{ width: column.width }}
+            >
+              {editing?.col === c ? (
+                <>
+                  <input
+                    // biome-ignore lint/a11y/noAutofocus: the user asked to edit this cell (F2)
+                    autoFocus
+                    aria-label={column.header}
+                    aria-invalid={editing.error !== null || undefined}
+                    aria-describedby={editing.error !== null ? `${id}-edit-error` : undefined}
+                    value={editing.value}
+                    onChange={(e) => onEditChange(e.target.value)}
+                    onBlur={() => onEditCommit()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        onEditCommit();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        onEditCancel();
+                      } else if (e.key === 'Tab') {
+                        e.preventDefault();
+                        onEditCommit(e.shiftKey ? -1 : 1);
+                      }
+                    }}
+                    className="h-full w-full bg-bg px-1 text-fg outline-2 outline-focus aria-[invalid]:outline-danger"
+                  />
+                  {editing.error !== null && (
+                    <p
+                      id={`${id}-edit-error`}
+                      role="alert"
+                      className="absolute top-full left-0 z-20 mt-0.5 w-max max-w-xs whitespace-normal rounded-sm border border-danger bg-surface-raised px-2 py-1 text-left text-danger text-xs shadow-md"
+                    >
+                      {editing.error}
+                    </p>
+                  )}
+                </>
+              ) : (
+                column.cell(row)
+              )}
+            </div>
+          );
+        })
       )}
     </div>
   );

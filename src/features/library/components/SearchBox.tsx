@@ -47,7 +47,7 @@ export function SearchBox({ inputRef }: { inputRef: React.RefObject<HTMLInputEle
   }, [text, setSearch]);
 
   return (
-    <div className="flex min-h-7 max-w-xl flex-1 items-center gap-1.5 rounded-md border border-border-strong bg-bg px-2 focus-within:outline-2 focus-within:outline-focus">
+    <div className="flex min-h-7 min-w-48 max-w-xl flex-1 items-center gap-1.5 rounded-md border border-border-strong bg-bg px-2 focus-within:outline-2 focus-within:outline-focus">
       <Search aria-hidden="true" size={14} className="shrink-0 text-fg-muted" />
       <ComboBox
         aria-label={t('search.label')}

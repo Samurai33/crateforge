@@ -53,6 +53,13 @@ const LABELS: &[(&str, &str)] = &[
     ("theme-system", "Theme: System"),
     ("theme-dark", "Theme: Dark"),
     ("theme-light", "Theme: Light"),
+    ("zoom-in", "Zoom In"),
+    ("zoom-out", "Zoom Out"),
+    ("zoom-reset", "Actual Size"),
+    ("reload-tags", "Reload Tags from File…"),
+    ("lock-fields", "Lock Fields…"),
+    ("broken", "Find Broken Tracks"),
+    ("custom-tags", "Custom Tags"),
     ("home", "Home"),
     ("library", "Library"),
     ("sync", "Sync"),
@@ -184,10 +191,22 @@ fn build(app: &AppHandle, labels: &BTreeMap<String, String>) -> tauri::Result<Me
         "genres",
         "artists",
         "archive",
+        "broken",
+        "reload-tags",
+        "lock-fields",
+        "custom-tags",
     ])?;
     top.push(b.submenu("menu-library", &library)?);
 
-    let view = b.items(&["inspector", "theme-system", "theme-dark", "theme-light"])?;
+    let view = b.items(&[
+        "inspector",
+        "theme-system",
+        "theme-dark",
+        "theme-light",
+        "zoom-in",
+        "zoom-out",
+        "zoom-reset",
+    ])?;
     top.push(b.submenu("menu-view", &view)?);
 
     let mut go = b.items(&["home", "library", "sync"])?;

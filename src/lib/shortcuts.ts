@@ -14,6 +14,11 @@ export type ShortcutId =
   | 'mod+f'
   | 'mod+i'
   | 'mod+e'
+  /** App zoom in / out / reset (WCAG 1.4.4). */
+  | 'mod+='
+  | 'mod+shift+='
+  | 'mod+-'
+  | 'mod+0'
   | 'mod+z'
   | 'mod+shift+z'
   | 'space'
@@ -203,6 +208,14 @@ function matches(combo: string, e: KeyboardEvent): boolean {
   );
 }
 
+/** Single-character plain keys (no Mod/Alt) bound right now; grid type-ahead can't start on them. */
+const plainKeys = new Set<string>();
+
+/** True when an app shortcut owns this plain key (e.g. `t` opens the tag picker). */
+export function isPlainShortcutKey(key: string): boolean {
+  return plainKeys.has(key.toLowerCase());
+}
+
 /** One key combo bound to an action, with the places it must not fire. */
 export interface ShortcutBinding {
   keys: string;
@@ -219,6 +232,13 @@ export interface ShortcutBinding {
  */
 export function useShortcuts(bindings: ShortcutBinding[]): void {
   useEffect(() => {
+    plainKeys.clear();
+    for (const b of bindings) {
+      const parsed = parseCombo(b.keys);
+      if (parsed && parsed.mods.length === 0 && parsed.key.length === 1) {
+        plainKeys.add(parsed.key);
+      }
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) {
         return;
@@ -242,6 +262,9 @@ export function useShortcuts(bindings: ShortcutBinding[]): void {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      plainKeys.clear();
+    };
   }, [bindings]);
 }

@@ -15,7 +15,7 @@ import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from '../../bindings';
-import { Grid, type GridSort } from '../../components/grid/Grid';
+import { foldForTypeAhead, Grid, type GridSort } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount, formatTotalDuration } from '../../lib/format';
 import { freeTextTerms } from '../../lib/highlight';
@@ -339,6 +339,30 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
       void moveEntries(e.key === 'ArrowUp' ? -1 : 1);
     }
   };
+  // Type-ahead on the sort column (UX.md §2). Today it only sees the loaded pages (`getRow`); the
+  // seam for the backend is this function: replace the scan with a lookup ("first row whose
+  // <column> starts with <prefix> under the current sort/filter" → position) and keep the contract.
+  const onTypeAhead = useCallback(
+    async (prefix: string, columnId: string): Promise<number | null> => {
+      const field = columnId.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+      const needle = foldForTypeAhead(prefix);
+      for (let i = 0; i < total; i++) {
+        const value = (getRow(i) as Record<string, unknown> | undefined)?.[field];
+        if (typeof value === 'string' && foldForTypeAhead(value).startsWith(needle)) {
+          return i;
+        }
+      }
+      return null;
+    },
+    [getRow, total],
+  );
+  const typeAheadMessage = useCallback(
+    (prefix: string, index: number | null) =>
+      index === null
+        ? t('library.typeAheadNone', { prefix })
+        : t('library.typeAheadFound', { prefix, row: formatCount(index + 1, locale) }),
+    [t, locale],
+  );
   // Dragging rows carries their grid positions; the drop target resolves them to tracks.
   const onRowDragStart = useCallback(
     (index: number, e: React.DragEvent) => {
@@ -471,6 +495,8 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onScrollTop={onScrollTop}
           onActivate={onActivate}
           onRowDragStart={onRowDragStart}
+          onTypeAhead={onTypeAhead}
+          typeAheadMessage={typeAheadMessage}
           focusRow={focusRow}
           loadingLabel={t('app.loading')}
           resetKey={`${listId ?? ''}\u0000${search}\u0000${JSON.stringify(sort)}`}

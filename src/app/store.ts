@@ -57,7 +57,15 @@ interface UiState {
   sort: SortSpec[];
   /** Grid column order / visibility / widths (LIB-02); empty = defaults. */
   columns: ColumnLayout;
+  /** The user's explicit choice; the shell may still hide the panel while there is no room (`narrow`). */
   inspectorOpen: boolean;
+  sidebarOpen: boolean;
+  /** No room to dock the panel at the current width and zoom (set by the shell layout hook). */
+  narrow: { sidebar: boolean; inspector: boolean };
+  /** A narrow-hidden panel shown over the main view until closed (Escape or its toggle). */
+  peek: 'sidebar' | 'inspector' | null;
+  /** App zoom in percent (75–200), applied as the root font size. */
+  zoom: number;
   paletteOpen: boolean;
   theme: ThemePref;
   /** Message + nonce for the global polite live region, so repeating a message re-announces it.
@@ -85,6 +93,10 @@ interface UiState {
   /** Saved view (LIB-03): its search, sort and columns at once. */
   applyView: (view: SavedView) => void;
   toggleInspector: () => void;
+  toggleSidebar: () => void;
+  setNarrow: (narrow: { sidebar: boolean; inspector: boolean }) => void;
+  closePeek: () => void;
+  setZoom: (zoom: number) => void;
   setPaletteOpen: (open: boolean) => void;
   setTheme: (theme: ThemePref) => void;
   setStatus: (status: string) => void;
@@ -142,6 +154,38 @@ function saveColumns(columns: ColumnLayout): void {
   }
 }
 
+export const ZOOM_MIN = 75;
+export const ZOOM_MAX = 200;
+export const ZOOM_STEPS = [75, 90, 100, 110, 125, 150, 175, 200] as const;
+const ZOOM_KEY = 'cf.zoom';
+
+function clampZoom(v: number): number {
+  return Number.isFinite(v) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(v))) : 100;
+}
+
+function storedZoom(): number {
+  try {
+    const raw = localStorage.getItem(ZOOM_KEY);
+    return raw === null ? 100 : clampZoom(Number(raw));
+  } catch {
+    return 100;
+  }
+}
+
+/** App zoom = root font size: every rem-based size (text, panels, controls) scales together. */
+export function applyZoom(percent: number): void {
+  document.documentElement.style.fontSize = `${(16 * percent) / 100}px`;
+}
+
+/** The next step above/below `current` (clamped to the range). */
+export function stepZoom(current: number, direction: 1 | -1): number {
+  const next =
+    direction === 1
+      ? ZOOM_STEPS.find((z) => z > current)
+      : [...ZOOM_STEPS].reverse().find((z) => z < current);
+  return next ?? (direction === 1 ? ZOOM_MAX : ZOOM_MIN);
+}
+
 export function applyTheme(theme: ThemePref): void {
   if (theme === 'system') {
     delete document.documentElement.dataset.theme;
@@ -160,6 +204,10 @@ export const useUi = create<UiState>()((set) => ({
   sort: recalled(null).sort,
   columns: storedColumns(),
   inspectorOpen: true,
+  sidebarOpen: true,
+  narrow: { sidebar: false, inspector: false },
+  peek: null,
+  zoom: storedZoom(),
   paletteOpen: false,
   theme: storedTheme(),
   status: { text: '', nonce: 0, error: false },
@@ -201,7 +249,40 @@ export const useUi = create<UiState>()((set) => ({
       columns: view.columns,
     });
   },
-  toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+  // While there is no room the toggle peeks the panel over the main view; the saved choice stays.
+  toggleInspector: () =>
+    set((s) =>
+      s.narrow.inspector
+        ? { peek: s.peek === 'inspector' ? null : 'inspector' }
+        : { inspectorOpen: !s.inspectorOpen, peek: null },
+    ),
+  toggleSidebar: () =>
+    set((s) =>
+      s.narrow.sidebar
+        ? { peek: s.peek === 'sidebar' ? null : 'sidebar' }
+        : { sidebarOpen: !s.sidebarOpen, peek: null },
+    ),
+  setNarrow: (narrow) =>
+    set((s) =>
+      s.narrow.sidebar === narrow.sidebar && s.narrow.inspector === narrow.inspector
+        ? s
+        : {
+            narrow,
+            // A peeked panel that now fits is docked (or user-closed): nothing left to peek.
+            peek: s.peek !== null && !narrow[s.peek] ? null : s.peek,
+          },
+    ),
+  closePeek: () => set({ peek: null }),
+  setZoom: (zoom) => {
+    const next = clampZoom(zoom);
+    try {
+      localStorage.setItem(ZOOM_KEY, String(next));
+    } catch {
+      // storage unavailable: zoom lasts for this session only
+    }
+    applyZoom(next);
+    set({ zoom: next });
+  },
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setTheme: (theme) => {
     try {

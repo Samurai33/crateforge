@@ -49,7 +49,7 @@ export function PlayerBar() {
   return (
     <section
       aria-label={t('player.label')}
-      className="flex min-h-12 items-center gap-3 border-border border-t bg-surface px-3"
+      className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-border border-t bg-surface px-3 py-1"
     >
       <Button
         isDisabled={!loaded}

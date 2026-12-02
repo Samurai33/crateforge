@@ -1,4 +1,4 @@
-import { Command, FolderInput, Loader2 } from 'lucide-react';
+import { Command, FolderInput, Loader2, PanelLeft, PanelRight } from 'lucide-react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
@@ -22,11 +22,31 @@ export function Toolbar({
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const importFolder = useImportFolder();
   const running = jobs.filter((j) => j.state === 'running' || j.state === 'queued');
+  const sidebarOpen = useUi((s) => s.sidebarOpen);
+  const inspectorOpen = useUi((s) => s.inspectorOpen);
+  const narrow = useUi((s) => s.narrow);
+  const peek = useUi((s) => s.peek);
+  const toggleSidebar = useUi((s) => s.toggleSidebar);
+  const toggleInspector = useUi((s) => s.toggleInspector);
+  // Visible = docked as the user left it, or peeking over the main view while there is no room.
+  const sidebarShown = narrow.sidebar ? peek === 'sidebar' : sidebarOpen;
+  const inspectorShown = narrow.inspector ? peek === 'inspector' : inspectorOpen;
   const btn =
     'flex min-h-7 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 text-fg outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[hovered]:bg-surface-raised';
 
   return (
-    <header className="flex items-center gap-3 border-border border-b bg-surface px-3">
+    // Wraps instead of overflowing when text is enlarged (WCAG 1.4.4 / 1.4.10).
+    <header className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-border border-b bg-surface px-3 py-1">
+      <Button
+        id="toggle-sidebar"
+        className={`${btn} min-w-7 justify-center px-1.5`}
+        aria-label={t('shell.sidebar')}
+        aria-expanded={sidebarShown}
+        aria-controls="shell-sidebar"
+        onPress={toggleSidebar}
+      >
+        <PanelLeft aria-hidden="true" size={14} />
+      </Button>
       <span className="font-semibold">{t('app.name')}</span>
       <SearchBox inputRef={searchRef} />
       <span className="flex-1" />
@@ -35,12 +55,23 @@ export function Toolbar({
         {t('import.button')}
       </Button>
       <NotificationCenter buttonClass={btn} />
+      <Button
+        id="toggle-inspector"
+        className={`${btn} min-w-7 justify-center px-1.5`}
+        aria-label={t('shell.inspector')}
+        aria-expanded={inspectorShown}
+        aria-controls="shell-inspector"
+        aria-keyshortcuts={ariaShortcut('mod+i')}
+        onPress={toggleInspector}
+      >
+        <PanelRight aria-hidden="true" size={14} />
+      </Button>
       <DialogTrigger>
         <Button className={btn}>
           {running.length > 0 ? <Loader2 aria-hidden="true" size={14} className="animate-spin" /> : null}
           {t('jobs.button', { count: running.length, formatted: formatCount(running.length, locale) })}
         </Button>
-        <Popover className="w-80 rounded-md border border-border-strong bg-surface-raised p-3 shadow-lg">
+        <Popover className="max-w-[calc(100vw-1rem)] w-80 rounded-md border border-border-strong bg-surface-raised p-3 shadow-lg">
           <Dialog aria-label={t('jobs.title')} className="outline-none">
             <h2 className="mb-2 font-semibold">{t('jobs.title')}</h2>
             {jobs.length === 0 ? (
