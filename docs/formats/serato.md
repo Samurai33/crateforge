@@ -577,6 +577,34 @@ Learned:
 - Serato's own `.scrate` export writes `rurt` as `trft, urkt, urpt` (we wrote `urkt, trft, urpt`; both import) and a snapshot of
   the matching tracks as `otrk` (61 here). `neworder.pref` lists smart crates too, as `[crate]<name>`, first.
 
+### 10.11 Serato 5 in-file grid: `Serato Tempo Map` (measured 2026-12-01, 5.1.0.25) [LOCAL]
+Serato 5.1 analysis of 97 FLAC files wrote **no** `SERATO_BEATGRID` and no `SERATO_MARKERS_V2` (no cues were set), but
+`SERATO_TEMPO_MAP`, `SERATO_ANALYSIS_FLAGS` (5 bytes), `SERATO_IMPORT_ID` (24 bytes, = `asset.import_id`), `SERATO_AUTOGAIN`,
+`SERATO_OVERVIEW`. Tempo map = Lucid Beatgrid (VERIFY 10 partly answered). Container like the other FLAC tags (base64 of
+`application/octet-stream\0\0Serato Tempo Map\0` + payload); the GEOB description for MP3/AIFF is presumably
+`Serato Tempo Map` (VERIFY with an MP3), MP4 name unknown.
+Payload (big-endian):
+| Offset | Type | Meaning |
+|---|---|---|
+| 0 | 4 bytes | `02 00 00 01` (version/header; constant in all 97 files) |
+| 4 | `f64` | first beat, seconds (may be **negative**: a beat before the file start) |
+| 12 | `u32` | segment count n |
+| 16 + 33k | `u64` | segment start in ticks, **960 per beat** (first = 0, strictly increasing) |
+| +8 | `f64` | BPM of the segment |
+| +16 | `f64` | beat length as a fraction of a whole note: `0.25` (quarter) in every file |
+| +24 | `u8` | `1` in every file (meaning unknown) |
+| +25 | 8 bytes | zero in every file |
+Length = 16 + 33n exactly (95 files n=1 → 49 bytes; "Innerbloom" n=13 → 445; "Kin" n=10 → 346). 960 ticks/beat is
+inferred: it is the only unit that puts the last segment inside the track on both multi-tempo files (554.8 s of 578 s;
+285.7 s of 324.3 s); 480 runs past the end, 1920 ends halfway. The BPM of 1-segment maps matches `tbpm` (117.998 vs 118.00).
+Our reader (`decode_tempo_map`) accepts only this exact layout (unknown variants → no grid), converts segments to grid
+markers (time of segment k = first + Σ beats·60/BPM), moves a negative first beat forward by whole beats, and sets
+`beat_in_bar` = 1 (the map has no downbeat). Downbeat, the meaning of `0.25`/`1`, and writing it back: VERIFY (E15).
+Markers2 decoding follows §5.2 for `CUE` (slot, ms, RGB, name) and `BPMLOCK`; for `LOOP` only slot/start/end are read
+because sources disagree on the rest of the layout — VERIFY with a real file that has cues and a saved loop.
+Reading opens each audio file (tags only, ~12 ms for 97 files on all cores) and only for files in approved folders
+(fs_guard); the import shows how many were not allowed.
+
 Sources (2026-12): https://github.com/BadMask121/ai-agents/pull/25 ; https://github.com/BadMask121/ai-agents/blob/main/docs/dj-sync/44-serato-library.md ;
 https://discuss.lexicondj.com/t/urgent-smart-crate-sync-failure-lexicon-1-12-3-serato-dj-pro-5-1-0/3709 ;
 https://github.com/mookiejones/crateCraft/issues/379 ; https://github.com/mookiejones/serato-library-manager/pull/152 ;

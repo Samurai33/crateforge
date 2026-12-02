@@ -1197,13 +1197,17 @@
     "blockerRow": "{{track}}: {{reason}}",
     "facts": {
       "file": "File",
+      "libraryFolder": "Library folder",
       "folder": "Folder",
+      "inside": "Inside",
       "modified": "Last modified",
       "size": "Size",
       "version": "Version",
       "tracks": "Tracks",
       "playlists": "Playlists",
       "streaming": "Streaming tracks",
+      "cuesRead": "Tracks with cues read",
+      "gridsRead": "Tracks with a beatgrid read",
       "unknown": "Unknown"
     },
     "report": {
@@ -1264,7 +1268,9 @@
       "cancelling": "Cancelling…",
       "cancelled": "Import cancelled. Nothing was written to your library.",
       "background": "Run in background",
-      "progress": "Import progress"
+      "progress": "Import progress",
+      "analysisNotAllowed_one": "Cues and beatgrids live inside the audio files in Serato. {{formatted}} track is in a folder CrateForge may not open yet, so its cues and grid were not read. Allow that music folder with “Allow a music folder…” and import again to bring them in.",
+      "analysisNotAllowed_other": "Cues and beatgrids live inside the audio files in Serato. {{formatted}} tracks are in folders CrateForge may not open yet, so their cues and grids were not read. Allow those music folders with “Allow a music folder…” and import again to bring them in."
     },
     "export": {
       "button": "Export…",

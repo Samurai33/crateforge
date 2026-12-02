@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
 
-use cf_core::snapshot::{DjApp, SnapNode, SnapTrack, Snapshot, limits};
+use cf_core::snapshot::{DjApp, GridMarker, SnapCue, SnapNode, SnapTrack, Snapshot, limits};
 
 use crate::FormatError;
 use crate::error::Result;
@@ -1009,6 +1009,253 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
 }
 
 // ---------------------------------------------------------------------------------------------
+// In-file analysis: Markers2 cues/loops, BeatGrid, Serato 5 tempo map (§5)
+// ---------------------------------------------------------------------------------------------
+
+/// Largest decoded Serato tag we look at (Markers2 is a few KiB; SECURITY.md §3 caps blobs).
+const MAX_BLOB: usize = 1024 * 1024;
+
+/// Standard base64, lenient like Serato's own data: whitespace and `=` are skipped, a trailing
+/// partial group yields its whole bytes (Serato sometimes writes one character too many, §5.2).
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    if text.len() > MAX_BLOB * 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            #[allow(clippy::cast_possible_truncation)] // masked to one byte
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// The payload of a base64 Serato tag (FLAC / MP4): `application/octet-stream\0`, `\0`,
+/// `<name>\0`, then the data.
+pub fn unwrap_base64(text: &str, name: &str) -> Option<Vec<u8>> {
+    let raw = base64_decode(text)?;
+    let head = format!("application/octet-stream\0\0{name}\0");
+    raw.strip_prefix(head.as_bytes()).map(<[u8]>::to_vec)
+}
+
+fn be_u32(b: &[u8], at: usize) -> Option<u32> {
+    b.get(at..at + 4)?.try_into().ok().map(u32::from_be_bytes)
+}
+
+fn be_f32(b: &[u8], at: usize) -> Option<f32> {
+    b.get(at..at + 4)?.try_into().ok().map(f32::from_be_bytes)
+}
+
+fn be_f64(b: &[u8], at: usize) -> Option<f64> {
+    b.get(at..at + 8)?.try_into().ok().map(f64::from_be_bytes)
+}
+
+/// What `Serato Markers2` holds for us.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Markers {
+    pub cues: Vec<SnapCue>,
+    /// `BPMLOCK`: the grid is locked in Serato.
+    pub grid_locked: Option<bool>,
+}
+
+/// Decodes a `Serato Markers2` payload (§5.2): `01 01` + base64 of (`01 01`, entries, `00`).
+/// Entries are `NAME\0`, `u32` length, data. Hot cues come with slot, position, color and name;
+/// loops with slot, start and end. Unknown entries are skipped. `None` = not a Markers2 payload.
+pub fn decode_markers2(payload: &[u8]) -> Option<Markers> {
+    let text = payload.strip_prefix(&[1, 1])?;
+    let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
+    let inner = base64_decode(std::str::from_utf8(&text[..end]).ok()?)?;
+    let body = inner.strip_prefix(&[1, 1])?;
+    let mut out = Markers::default();
+    let mut i = 0;
+    while let Some(nul) = body.get(i..).and_then(|r| r.iter().position(|b| *b == 0)) {
+        if nul == 0 || nul > 32 {
+            break; // end marker, or garbage
+        }
+        let kind = &body[i..i + nul];
+        let len = usize::try_from(be_u32(body, i + nul + 1)?).ok()?;
+        let start = i + nul + 5;
+        let data = body.get(start..start.checked_add(len)?)?;
+        i = start + len;
+        if out.cues.len() >= limits::MAX_CUES_PER_TRACK {
+            break;
+        }
+        match kind {
+            b"CUE" => {
+                let (Some(&slot), Some(pos)) = (data.get(1), be_u32(data, 2)) else {
+                    continue;
+                };
+                let color = data
+                    .get(7..10)
+                    .map(|c| u32::from_be_bytes([0, c[0], c[1], c[2]]));
+                let label = data.get(12..).and_then(|n| {
+                    let n = &n[..n.iter().position(|b| *b == 0).unwrap_or(n.len())];
+                    let s: String = String::from_utf8_lossy(n)
+                        .chars()
+                        .take(limits::MAX_TEXT)
+                        .collect();
+                    (!s.trim().is_empty()).then_some(s)
+                });
+                out.cues.push(SnapCue {
+                    kind: cf_core::snapshot::CueKind::Hot,
+                    slot: Some(slot),
+                    start_ms: f64::from(pos),
+                    end_ms: None,
+                    label,
+                    color,
+                });
+            }
+            b"LOOP" => {
+                let (Some(&slot), Some(a), Some(b)) =
+                    (data.get(1), be_u32(data, 2), be_u32(data, 6))
+                else {
+                    continue;
+                };
+                if b <= a {
+                    continue;
+                }
+                out.cues.push(SnapCue {
+                    kind: cf_core::snapshot::CueKind::Loop,
+                    slot: Some(slot),
+                    start_ms: f64::from(a),
+                    end_ms: Some(f64::from(b)),
+                    label: None,
+                    color: None,
+                });
+            }
+            b"BPMLOCK" => out.grid_locked = data.first().map(|b| *b != 0),
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+fn sane_bpm(bpm: f64) -> bool {
+    bpm.is_finite() && (20.0..=999.0).contains(&bpm)
+}
+
+/// Decodes a legacy `Serato BeatGrid` payload (§5.4): 2 bytes, `u32` count, then markers of
+/// 8 bytes (position `f32` s + beats to the next marker; the last: position + BPM `f32`), 1 byte
+/// footer. Every marker becomes a grid segment; `beat_in_bar` = 1 (Serato stores no downbeat).
+pub fn decode_beatgrid(payload: &[u8]) -> Option<Vec<GridMarker>> {
+    let n = usize::try_from(be_u32(payload, 2)?).ok()?;
+    if n == 0 || n > limits::MAX_GRID_MARKERS || payload.len() < 6 + 8 * n {
+        return None;
+    }
+    let pos = |k: usize| be_f32(payload, 6 + 8 * k).map(f64::from);
+    let mut out = Vec::with_capacity(n);
+    for k in 0..n {
+        let p = pos(k)?;
+        let bpm = if k + 1 == n {
+            f64::from(be_f32(payload, 6 + 8 * k + 4)?)
+        } else {
+            let beats = f64::from(be_u32(payload, 6 + 8 * k + 4)?);
+            let span = pos(k + 1)? - p;
+            if span <= 0.0 {
+                return None;
+            }
+            beats * 60.0 / span
+        };
+        if !p.is_finite() || p < -1.0 || !sane_bpm(bpm) {
+            return None;
+        }
+        out.push(GridMarker {
+            pos_ms: p * 1000.0,
+            bpm,
+            beat_in_bar: 1,
+        });
+    }
+    Some(out)
+}
+
+/// Ticks per beat in the tempo map: the only value that puts every segment inside the track on
+/// real multi-tempo files (§10.11; 480 runs past the end, 1920 ends far too early).
+const TEMPO_TICKS_PER_BEAT: f64 = 960.0;
+const TEMPO_SEGMENT: usize = 33;
+
+/// Decodes the Serato 5 `Serato Tempo Map` (Lucid Beatgrids; no public spec, measured on
+/// 5.1.0.25, §10.11): header `02 00 00 01`, first beat `f64` s, `u32` segment count, then per
+/// segment (33 bytes) start `u64` ticks (960 per beat), BPM `f64`, beat length `f64` (0.25 = a
+/// quarter note), `u8` 1, 8 zero bytes. Only that exact layout is accepted; anything else
+/// returns `None` so the track keeps no grid instead of a guessed one. A first beat before the
+/// file start is moved forward by whole beats (same grid). `beat_in_bar` = 1 (no downbeat info).
+pub fn decode_tempo_map(payload: &[u8]) -> Option<Vec<GridMarker>> {
+    if payload.get(..4)? != [2, 0, 0, 1] {
+        return None;
+    }
+    let first = be_f64(payload, 4)?;
+    let n = usize::try_from(be_u32(payload, 12)?).ok()?;
+    if n == 0 || n > limits::MAX_GRID_MARKERS || payload.len() != 16 + TEMPO_SEGMENT * n {
+        return None;
+    }
+    if !first.is_finite() || !(-60.0..36_000.0).contains(&first) {
+        return None;
+    }
+    let mut segs = Vec::with_capacity(n);
+    for k in 0..n {
+        let at = 16 + TEMPO_SEGMENT * k;
+        let tick = u64::from_be_bytes(payload.get(at..at + 8)?.try_into().ok()?);
+        let bpm = be_f64(payload, at + 8)?;
+        let unit = be_f64(payload, at + 16)?;
+        let tail = payload.get(at + 24..at + TEMPO_SEGMENT)?;
+        // Anything but a quarter-note beat and the fixed tail is a variant we haven't seen.
+        if !sane_bpm(bpm)
+            || (unit - 0.25).abs() > f64::EPSILON
+            || tail[0] != 1
+            || tail[1..] != [0; 8]
+        {
+            return None;
+        }
+        if segs.last().is_some_and(|(t, _)| tick <= *t) || (k == 0 && tick != 0) {
+            return None;
+        }
+        segs.push((tick, bpm));
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut t = first;
+    for (k, &(tick, bpm)) in segs.iter().enumerate() {
+        out.push(GridMarker {
+            pos_ms: t * 1000.0,
+            bpm,
+            beat_in_bar: 1,
+        });
+        if let Some(&(next, _)) = segs.get(k + 1) {
+            #[allow(clippy::cast_precision_loss)] // tick counts stay far below 2^52
+            let beats = (next - tick) as f64 / TEMPO_TICKS_PER_BEAT;
+            t += beats * 60.0 / bpm;
+        }
+    }
+    // A first beat before 0 s: step forward by whole beats while still in the first segment.
+    if let Some(m0) = out.first().cloned()
+        && m0.pos_ms < 0.0
+    {
+        let beat_ms = 60_000.0 / m0.bpm;
+        let shifted = m0.pos_ms + (-m0.pos_ms / beat_ms).ceil() * beat_ms;
+        if out.get(1).is_none_or(|m1| shifted < m1.pos_ms) {
+            out[0].pos_ms = shifted;
+        } else {
+            out.remove(0);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+// ---------------------------------------------------------------------------------------------
 // Serato 4/5 SQLite library: version guard and "files in sync" preflight (§10.2, §10.6)
 // ---------------------------------------------------------------------------------------------
 
@@ -1227,6 +1474,87 @@ mod tests {
         assert!(matches!(parse(&bytes, 1), Err(FormatError::TooMany)));
         // A length pointing past the end.
         assert!(parse(b"otrk\xff\xff\xff\xff", 10).is_err());
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut s = String::new();
+        for ch in bytes.chunks(3) {
+            let n = ch.iter().fold(0u32, |a, b| (a << 8) | u32::from(*b)) << (8 * (3 - ch.len()));
+            for k in 0..=ch.len() {
+                s.push(A[((n >> (18 - 6 * k)) & 63) as usize] as char);
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn decodes_tempo_map_markers2_and_beatgrid() {
+        // Bytes from a real Serato 5.1.0.25 FLAC (Alex Keeper - Forever, 118 BPM).
+        let tm = [
+            0x02, 0, 0, 1, 0x3f, 0xa7, 0x94, 0x7e, 0x80, 0x54, 0xcc, 0xcd, 0, 0, 0, 1, 0, 0, 0, 0,
+            0, 0, 0, 0, 0x40, 0x5d, 0x7f, 0xda, 0x4a, 0x55, 0xec, 0x30, 0x3f, 0xd0, 0, 0, 0, 0, 0,
+            0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let g = decode_tempo_map(&tm).unwrap();
+        assert!((g[0].bpm - 118.0).abs() < 0.01 && (g[0].pos_ms - 46.06).abs() < 0.1);
+        assert!(decode_tempo_map(&tm[..48]).is_none());
+        // Two segments: 8 beats (7680 ticks) at 120 BPM = 4 s, then 128 BPM.
+        let mut two = vec![2, 0, 0, 1];
+        two.extend_from_slice(&(-0.1f64).to_be_bytes());
+        two.extend_from_slice(&2u32.to_be_bytes());
+        for (tick, bpm) in [(0u64, 120f64), (7680, 128.0)] {
+            two.extend_from_slice(&tick.to_be_bytes());
+            two.extend_from_slice(&bpm.to_be_bytes());
+            two.extend_from_slice(&0.25f64.to_be_bytes());
+            two.push(1);
+            two.extend_from_slice(&[0; 8]);
+        }
+        let g = decode_tempo_map(&two).unwrap();
+        assert!((g[0].pos_ms - 400.0).abs() < 1e-6 && (g[1].pos_ms - 3900.0).abs() < 1e-6);
+        assert!((g[1].bpm - 128.0).abs() < f64::EPSILON);
+        let mut raw = b"application/octet-stream\0\0Serato Tempo Map\0".to_vec();
+        raw.extend_from_slice(&tm);
+        assert_eq!(unwrap_base64(&b64(&raw), "Serato Tempo Map").unwrap(), tm);
+
+        // Markers2: one hot cue in slot 2 at 1500 ms, red, named "Drop"; BPMLOCK on.
+        let mut cue = vec![0, 2, 0, 0, 0x05, 0xdc, 0, 0xcc, 0, 0, 0, 0];
+        cue.extend_from_slice(b"Drop\0");
+        let mut inner = vec![1, 1];
+        for (name, data) in [(&b"CUE"[..], cue), (&b"BPMLOCK"[..], vec![1])] {
+            inner.extend_from_slice(name);
+            inner.push(0);
+            inner.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            inner.extend_from_slice(&data);
+        }
+        inner.push(0);
+        let mut payload = vec![1, 1];
+        payload.extend_from_slice(b64(&inner).as_bytes());
+        payload.extend_from_slice(&[0; 16]);
+        let m = decode_markers2(&payload).unwrap();
+        assert_eq!(m.grid_locked, Some(true));
+        assert_eq!(m.cues.len(), 1);
+        let c = &m.cues[0];
+        assert_eq!(
+            (c.slot, c.start_ms, c.color),
+            (Some(2), 1500.0, Some(0xCC_0000))
+        );
+        assert_eq!(c.label.as_deref(), Some("Drop"));
+        // A length running past the end is refused, not read.
+        let mut bad = vec![1, 1];
+        bad.extend_from_slice(b64(&[1, 1, b'C', b'U', b'E', 0, 0xff, 0xff, 0, 0]).as_bytes());
+        assert!(decode_markers2(&bad).is_none());
+
+        // Legacy BeatGrid: two markers, 32 beats over 16 s = 120 BPM, then 124 BPM.
+        let mut bg = vec![1, 0, 0, 0, 0, 2];
+        bg.extend_from_slice(&0.5f32.to_be_bytes());
+        bg.extend_from_slice(&32u32.to_be_bytes());
+        bg.extend_from_slice(&16.5f32.to_be_bytes());
+        bg.extend_from_slice(&124f32.to_be_bytes());
+        bg.push(0x37);
+        let g = decode_beatgrid(&bg).unwrap();
+        assert_eq!((g[0].pos_ms, g[0].bpm, g[1].bpm), (500.0, 120.0, 124.0));
+        assert!(decode_beatgrid(&bg[..10]).is_none());
     }
 
     #[test]

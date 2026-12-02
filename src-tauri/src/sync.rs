@@ -49,6 +49,84 @@ pub(crate) struct OpenedSource {
     pub tracks: u32,
     pub playlists: u32,
     pub streaming: u32,
+    /// Serato only: what was read from the audio files themselves (cues, grids).
+    pub analysis: Option<AnalysisRead>,
+}
+
+/// Serato keeps cues and grids inside the audio files (docs/formats/serato.md §5); reading them
+/// opens each file, so only files in approved folders are read (`fs_guard`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AnalysisRead {
+    /// Tracks with at least one cue or loop read.
+    pub cues: u32,
+    /// Tracks with a beatgrid read.
+    pub grids: u32,
+    /// Tracks whose file is in a folder CrateForge may not open yet: nothing read.
+    pub not_allowed: u32,
+}
+
+/// Reads Serato's in-file cues, loops and grids into `snap` for files the policy allows.
+fn attach_serato_analysis(
+    snap: &mut Snapshot,
+    policy: &cf_scan::PathPolicy,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> AnalysisRead {
+    use cf_formats::serato as s;
+    let mut read = AnalysisRead::default();
+    let mut idx = Vec::new();
+    let mut paths = Vec::new();
+    for (i, t) in snap.tracks.iter().enumerate() {
+        let Some(p) = t.path.as_deref() else {
+            continue;
+        };
+        match policy.check(p) {
+            Ok(g) => {
+                idx.push(i);
+                paths.push(g.as_path().to_path_buf());
+            }
+            Err(_) => read.not_allowed += 1,
+        }
+    }
+    let payload = |b: &cf_tags::serato::Blob, name: &str| match b {
+        cf_tags::serato::Blob::Geob(bytes) => Some(bytes.clone()),
+        cf_tags::serato::Blob::Base64(text) => s::unwrap_base64(text, name),
+    };
+    for (i, blobs) in idx
+        .into_iter()
+        .zip(cf_tags::serato::read_serato_many(&paths, cancelled))
+    {
+        let Some(blobs) = blobs else { continue };
+        let t = &mut snap.tracks[i];
+        if let Some(m) = blobs
+            .markers2
+            .as_ref()
+            .and_then(|b| payload(b, "Serato Markers2"))
+            .and_then(|p| s::decode_markers2(&p))
+            && !m.cues.is_empty()
+        {
+            t.cues = m.cues;
+            read.cues += 1;
+        }
+        // Serato 5's tempo map is newer than the legacy grid when both exist.
+        let grid = blobs
+            .tempo_map
+            .as_ref()
+            .and_then(|b| payload(b, "Serato Tempo Map"))
+            .and_then(|p| s::decode_tempo_map(&p))
+            .or_else(|| {
+                blobs
+                    .beatgrid
+                    .as_ref()
+                    .and_then(|b| payload(b, "Serato BeatGrid"))
+                    .and_then(|p| s::decode_beatgrid(&p))
+            });
+        if let Some(g) = grid {
+            t.grid = g;
+            read.grids += 1;
+        }
+    }
+    read
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -358,6 +436,13 @@ pub(crate) async fn sync_open(
         check_source(&path)?
     };
     let cell = Arc::clone(&state.sync);
+    let policy = serato.then(|| {
+        state
+            .roots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    });
     let id = state
         .jobs
         .spawn(
@@ -365,8 +450,12 @@ pub(crate) async fn sync_open(
             cf_jobs::JobMode::Read,
             "jobs.syncRead",
             move |ctx| {
-                let snap = parse(app, kind, &path)
+                let mut snap = parse(app, kind, &path)
                     .map_err(|e| cf_jobs::JobError::failed("errors.sync_read_failed", e))?;
+                ctx.checkpoint()?;
+                let analysis = policy
+                    .as_ref()
+                    .map(|p| attach_serato_analysis(&mut snap, p, &|| ctx.checkpoint().is_err()));
                 ctx.checkpoint()?;
                 let (file_name, folder) = names(&path);
                 #[allow(clippy::cast_precision_loss)]
@@ -386,6 +475,7 @@ pub(crate) async fn sync_open(
                         snap.tracks.iter().filter(|t| t.path.is_none()).count(),
                     )
                     .unwrap_or(u32::MAX),
+                    analysis,
                 };
                 lock(&cell).source = Some((info, Arc::new(snap)));
                 Ok(())

@@ -1197,13 +1197,17 @@
     "blockerRow": "{{track}}: {{reason}}",
     "facts": {
       "file": "Arquivo",
+      "libraryFolder": "Pasta da biblioteca",
       "folder": "Pasta",
+      "inside": "Dentro de",
       "modified": "Última modificação",
       "size": "Tamanho",
       "version": "Versão",
       "tracks": "Faixas",
       "playlists": "Playlists",
       "streaming": "Faixas de streaming",
+      "cuesRead": "Faixas com cues lidos",
+      "gridsRead": "Faixas com grade lida",
       "unknown": "Desconhecida"
     },
     "report": {
@@ -1264,7 +1268,9 @@
       "cancelling": "Cancelando…",
       "cancelled": "Importação cancelada. Nada foi gravado na sua biblioteca.",
       "background": "Executar em segundo plano",
-      "progress": "Progresso da importação"
+      "progress": "Progresso da importação",
+      "analysisNotAllowed_one": "No Serato, cues e grades de batida ficam dentro dos arquivos de áudio. {{formatted}} faixa está numa pasta que o CrateForge ainda não pode abrir, então os cues e a grade dela não foram lidos. Permita essa pasta de músicas com “Permitir uma pasta de músicas…” e importe de novo para trazê-los.",
+      "analysisNotAllowed_other": "No Serato, cues e grades de batida ficam dentro dos arquivos de áudio. {{formatted}} faixas estão em pastas que o CrateForge ainda não pode abrir, então os cues e as grades delas não foram lidos. Permita essas pastas de músicas com “Permitir uma pasta de músicas…” e importe de novo para trazê-los."
     },
     "export": {
       "button": "Exportar…",

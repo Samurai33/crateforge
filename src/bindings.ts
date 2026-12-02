@@ -261,6 +261,19 @@ export const events = {
 };
 
 /* Types */
+/**
+ *  Serato keeps cues and grids inside the audio files (docs/formats/serato.md §5); reading them
+ *  opens each file, so only files in approved folders are read (`fs_guard`).
+ */
+export type AnalysisRead = {
+	/**  Tracks with at least one cue or loop read. */
+	cues: number,
+	/**  Tracks with a beatgrid read. */
+	grids: number,
+	/**  Tracks whose file is in a folder CrateForge may not open yet: nothing read. */
+	notAllowed: number,
+};
+
 /**  Error returned by every command: `{ code, message, detail? }`. */
 export type ApiError = ApiError_Serialize | ApiError_Deserialize;
 
@@ -951,6 +964,8 @@ export type OpenedSource_Deserialize = {
 	tracks: number,
 	playlists: number,
 	streaming: number,
+	/**  Serato only: what was read from the audio files themselves (cues, grids). */
+	analysis?: AnalysisRead | null,
 };
 
 export type OpenedSource_Serialize = {
@@ -965,6 +980,8 @@ export type OpenedSource_Serialize = {
 	tracks: number,
 	playlists: number,
 	streaming: number,
+	/**  Serato only: what was read from the audio files themselves (cues, grids). */
+	analysis: AnalysisRead | null,
 };
 
 /**

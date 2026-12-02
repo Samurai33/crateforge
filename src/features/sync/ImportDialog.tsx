@@ -240,8 +240,9 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
           </h3>
           <Facts
             rows={[
-              [t('sync.facts.file'), source.fileName],
-              [t('sync.facts.folder'), source.folder],
+              // Serato's library is a folder (`_Serato_`), not a file.
+              [t(source.app === 'serato' ? 'sync.facts.libraryFolder' : 'sync.facts.file'), source.fileName],
+              [t(source.app === 'serato' ? 'sync.facts.inside' : 'sync.facts.folder'), source.folder],
               [t('sync.facts.modified'), formatDateTime(source.modified, locale) || t('sync.facts.unknown')],
               [
                 t('sync.facts.size'),
@@ -251,8 +252,25 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
               [t('sync.facts.tracks'), n(source.tracks)],
               [t('sync.facts.playlists'), n(source.playlists)],
               [t('sync.facts.streaming'), n(source.streaming)],
+              ...(source.analysis
+                ? ([
+                    [t('sync.facts.cuesRead'), n(source.analysis.cues)],
+                    [t('sync.facts.gridsRead'), n(source.analysis.grids)],
+                  ] satisfies [string, string][])
+                : []),
             ]}
           />
+          {source.analysis && source.analysis.notAllowed > 0 && (
+            <p className="flex items-start gap-2 break-words">
+              <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-fg-muted" />
+              <span>
+                {t('sync.import.analysisNotAllowed', {
+                  count: source.analysis.notAllowed,
+                  formatted: n(source.analysis.notAllowed),
+                })}
+              </span>
+            </p>
+          )}
           {source.support === 'unknown' && (
             <p className="flex items-start gap-2 rounded-md border border-danger px-2 py-1.5">
               <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-danger" />
