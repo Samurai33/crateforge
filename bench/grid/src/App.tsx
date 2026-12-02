@@ -179,7 +179,7 @@ function medianReport(runs: BenchReport[]): BenchReport {
 }
 
 /** Style variants measured in the same run (diagnostics); the bar applies to `base`. */
-const VARIANTS = ['base'] as const;
+const VARIANTS = ['base', 'hints'] as const;
 type Variant = (typeof VARIANTS)[number];
 
 export function App() {
@@ -203,16 +203,19 @@ export function App() {
         for (let i = 0; i < 200 && data.getRow(0) === undefined; i++) {
           await sleep(25);
         }
+        // Variants interleave (A B A B …) so VM noise hits them alike.
+        const repeated: Record<Variant, BenchReport[]> = { base: [], hints: [] };
+        for (let i = 0; i < REPEATS; i++) {
+          for (const v of VARIANTS) {
+            setVariant(v);
+            await sleep(300);
+            await nextFrame();
+            repeated[v].push(await runScenarios());
+          }
+        }
         const runs: Partial<Record<Variant, BenchReport>> = {};
         for (const v of VARIANTS) {
-          setVariant(v);
-          await sleep(300);
-          await nextFrame();
-          const repeated: BenchReport[] = [];
-          for (let i = 0; i < REPEATS; i++) {
-            repeated.push(await runScenarios());
-          }
-          runs[v] = medianReport(repeated);
+          runs[v] = medianReport(repeated[v]);
         }
         const base = runs.base;
         if (base === undefined) {
