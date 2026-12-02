@@ -8,6 +8,8 @@ cargo +nightly fuzz build -s none -O
 cargo +nightly fuzz run <target> -s none -O -- -max_total_time=600 -rss_limit_mb=2048 -timeout=10
 ```
 
+Licenses and sources: `cargo deny --manifest-path fuzz/Cargo.toml check` (libfuzzer-sys is NCSA, allowed by a crate-scoped exception in `deny.toml`).
+
 `-s none`: every crate is `#![forbid(unsafe_code)]`, so the findings are panics, hangs, stack overflows and
 memory blow-ups, which libFuzzer catches without a sanitizer.
 
