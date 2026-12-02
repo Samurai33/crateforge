@@ -600,8 +600,19 @@ inferred: it is the only unit that puts the last segment inside the track on bot
 Our reader (`decode_tempo_map`) accepts only this exact layout (unknown variants → no grid), converts segments to grid
 markers (time of segment k = first + Σ beats·60/BPM), moves a negative first beat forward by whole beats, and sets
 `beat_in_bar` = 1 (the map has no downbeat). Downbeat, the meaning of `0.25`/`1`, and writing it back: VERIFY (E15).
-Markers2 decoding follows §5.2 for `CUE` (slot, ms, RGB, name) and `BPMLOCK`; for `LOOP` only slot/start/end are read
-because sources disagree on the rest of the layout — VERIFY with a real file that has cues and a saved loop.
+Markers2 decoding follows §5.2 for `CUE` (slot, ms, RGB, name) and `BPMLOCK`; `LOOP` per §10.12.
+
+### 10.12 Markers2 measured (2026-12-02, 5.1.0.25, FLAC) [LOCAL]
+3 hot cues (one named), 1 saved loop and "Enable Beatgrid Lock" (library right-click menu; the Edit Grid panel has
+no lock) on one FLAC. Serato wrote `SERATO_MARKERS_V2` = MIME/name header + `01 01` + base64 (wrapped at 72 chars
+with `\n`) of `01 01`, entries, `00`:
+- `COLOR` 4: `00 ff ff ff` (track color unset).
+- `CUE` 13 + name: `00`, slot u8, ms u32, `00`, RGB(3), `00 00`, name NUL — matches §5.2. Default colors CC0000,
+  CC8800, 0000CC for slots 1–3.
+- `LOOP` 21 (empty name): `00`, slot u8, start u32 ms, end u32 ms, `ff ff ff ff`, `00`, RGB(3) (default 27AAE1),
+  locked u8, name NUL. So the "ARGB" in §5.2 is `00`+RGB and the `00 00 00` padding is absent on 5.1.
+- `BPMLOCK` 1: `01` after locking, `00` before.
+Our reader takes loop color and name from these offsets (regression test with the real bytes).
 Reading opens each audio file (tags only, ~12 ms for 97 files on all cores) and only for files in approved folders
 (fs_guard); the import shows how many were not allowed.
 

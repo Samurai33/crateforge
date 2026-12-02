@@ -1100,24 +1100,13 @@ pub fn decode_markers2(payload: &[u8]) -> Option<Markers> {
                 let (Some(&slot), Some(pos)) = (data.get(1), be_u32(data, 2)) else {
                     continue;
                 };
-                let color = data
-                    .get(7..10)
-                    .map(|c| u32::from_be_bytes([0, c[0], c[1], c[2]]));
-                let label = data.get(12..).and_then(|n| {
-                    let n = &n[..n.iter().position(|b| *b == 0).unwrap_or(n.len())];
-                    let s: String = String::from_utf8_lossy(n)
-                        .chars()
-                        .take(limits::MAX_TEXT)
-                        .collect();
-                    (!s.trim().is_empty()).then_some(s)
-                });
                 out.cues.push(SnapCue {
                     kind: cf_core::snapshot::CueKind::Hot,
                     slot: Some(slot),
                     start_ms: f64::from(pos),
                     end_ms: None,
-                    label,
-                    color,
+                    label: text_at(data, 12),
+                    color: rgb_at(data, 7),
                 });
             }
             b"LOOP" => {
@@ -1134,8 +1123,9 @@ pub fn decode_markers2(payload: &[u8]) -> Option<Markers> {
                     slot: Some(slot),
                     start_ms: f64::from(a),
                     end_ms: Some(f64::from(b)),
-                    label: None,
-                    color: None,
+                    // Measured on 5.1 (§10.12): `ff ff ff ff`, 0, RGB at 15, locked at 18, name at 19.
+                    label: text_at(data, 19),
+                    color: rgb_at(data, 15),
                 });
             }
             b"BPMLOCK" => out.grid_locked = data.first().map(|b| *b != 0),
@@ -1143,6 +1133,23 @@ pub fn decode_markers2(payload: &[u8]) -> Option<Markers> {
         }
     }
     Some(out)
+}
+
+/// Markers2 RGB color at `at`.
+fn rgb_at(data: &[u8], at: usize) -> Option<u32> {
+    data.get(at..at + 3)
+        .map(|c| u32::from_be_bytes([0, c[0], c[1], c[2]]))
+}
+
+/// Markers2 NUL-terminated UTF-8 name at `at`; blank = none.
+fn text_at(data: &[u8], at: usize) -> Option<String> {
+    let n = data.get(at..)?;
+    let n = &n[..n.iter().position(|b| *b == 0).unwrap_or(n.len())];
+    let s: String = String::from_utf8_lossy(n)
+        .chars()
+        .take(limits::MAX_TEXT)
+        .collect();
+    (!s.trim().is_empty()).then_some(s)
 }
 
 fn sane_bpm(bpm: f64) -> bool {
@@ -1544,6 +1551,42 @@ mod tests {
         let mut bad = vec![1, 1];
         bad.extend_from_slice(b64(&[1, 1, b'C', b'U', b'E', 0, 0xff, 0xff, 0, 0]).as_bytes());
         assert!(decode_markers2(&bad).is_none());
+        // Real Serato 5.1 FLAC payload (base64 wrapped with a newline): 3 hot cues at 47 ms,
+        // red named "teste", orange, blue; one saved loop 7164–11232 ms in Serato's loop blue;
+        // grid locked.
+        let mut real = vec![1, 1];
+        real.extend_from_slice(
+            b"AQFDT0xPUgAAAAAEAP///0NVRQAAAAASAAAAAAAvAMwAAAAAdGVzdGUAQ1VFAAAAAA0AAQAA\n\
+              AC8AzIgAAAAAQ1VFAAAAAA0AAgAAAC8AAADMAAAATE9PUAAAAAAVAAAAABv8AAAr4P////8A\n\
+              J6rhAAAAQlBNTE9DSwAAAAABAQ==",
+        );
+        let m = decode_markers2(&real).unwrap();
+        assert_eq!(m.grid_locked, Some(true));
+        let lp = m.cues.iter().find(|c| c.end_ms.is_some()).unwrap();
+        assert_eq!(
+            (
+                lp.slot,
+                lp.start_ms,
+                lp.end_ms,
+                lp.color,
+                lp.label.as_deref()
+            ),
+            (Some(0), 7164.0, Some(11232.0), Some(0x27_AAE1), None)
+        );
+        let got: Vec<_> = m
+            .cues
+            .iter()
+            .filter(|c| c.end_ms.is_none())
+            .map(|c| (c.slot, c.start_ms, c.color, c.label.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Some(0), 47.0, Some(0xCC_0000), Some("teste")),
+                (Some(1), 47.0, Some(0xCC_8800), None),
+                (Some(2), 47.0, Some(0x00_00CC), None),
+            ]
+        );
 
         // Legacy BeatGrid: two markers, 32 beats over 16 s = 120 BPM, then 124 BPM.
         let mut bg = vec![1, 0, 0, 0, 0, 2];
