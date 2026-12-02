@@ -703,10 +703,42 @@ fn apply_fields(fields: &mut Vec<Rec>, t: &SnapTrack) -> bool {
             changed |= set_text(fields, *b"ttyr", &y.to_string());
         }
     }
+    // Our library keeps 8 color labels; Serato a pastel palette. The same label is not a change
+    // (Serato's exact shade stays); a different one is written as Serato's nearest shade.
     if let Some(c) = t.color {
-        changed |= set_u32(fields, *b"ulbl", c & 0x00FF_FFFF, *b"utpc");
+        let ours = cf_core::color::TrackColor::nearest(c);
+        let theirs = u32_field(fields, *b"ulbl").map(cf_core::color::TrackColor::nearest);
+        if theirs != Some(ours) {
+            changed |= set_u32(fields, *b"ulbl", serato_shade(ours.rgb()), *b"utpc");
+        }
     }
     changed
+}
+
+/// Serato's track color palette (docs/formats/serato.md §5.2), without white/grey (no color).
+const TRACK_PALETTE: [u32; 18] = [
+    0xFF_99FF, 0xFF_99DD, 0xFF_99BB, 0xFF_9999, 0xFF_BB99, 0xFF_DD99, 0xFF_FF99, 0xDD_FF99,
+    0xBB_FF99, 0x99_FF99, 0x99_FFBB, 0x99_FFDD, 0x99_FFFF, 0x99_DDFF, 0x99_BBFF, 0x99_99FF,
+    0xBB_99FF, 0xDD_99FF,
+];
+
+/// The Serato shade closest in hue to `rgb` whose label stays the same in our palette.
+fn serato_shade(rgb: u32) -> u32 {
+    let label = cf_core::color::TrackColor::nearest(rgb);
+    let channels = |v: u32| [(v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF].map(i64::from);
+    let dist = |p: u32| {
+        channels(p)
+            .iter()
+            .zip(channels(rgb))
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum::<i64>()
+    };
+    TRACK_PALETTE
+        .into_iter()
+        .filter(|p| cf_core::color::TrackColor::nearest(*p) == label)
+        .min_by_key(|p| dist(*p))
+        // No shade keeps the label (e.g. a very dark color): keep our exact value.
+        .unwrap_or(rgb & 0x00FF_FFFF)
 }
 
 /// The records of a new track: type, path and our fields (Serato fills the rest on import).
@@ -1110,6 +1142,22 @@ mod tests {
         assert!(matches!(parse(&bytes, 1), Err(FormatError::TooMany)));
         // A length pointing past the end.
         assert!(parse(b"otrk\xff\xff\xff\xff", 10).is_err());
+    }
+
+    #[test]
+    fn colors_keep_serato_shade_for_the_same_label() {
+        use cf_core::color::TrackColor;
+        // Serato's FF9999 came in as our nearest label; exporting that label changes nothing.
+        let mut fields = vec![Rec::text(b"pfil", "a.mp3"), Rec::u32(b"ulbl", 0xFF_9999)];
+        let t = SnapTrack {
+            color: Some(TrackColor::nearest(0xFF_9999).rgb()),
+            ..SnapTrack::default()
+        };
+        assert!(!apply_fields(&mut fields, &t));
+        // Another label is written, and reads back as that label.
+        for c in TrackColor::ALL {
+            assert_eq!(TrackColor::nearest(serato_shade(c.rgb())), c);
+        }
     }
 
     #[test]
