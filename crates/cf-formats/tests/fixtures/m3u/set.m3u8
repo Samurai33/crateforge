@@ -1,0 +1,12 @@
+#EXTM3U
+#PLAYLIST:Beach – Day 1 ☀
+#EXTINF:372,Ångström - Café del Mar
+C:/Música/Ibiza/Café del Mar.mp3
+#EXTINF:200,日本語のタイトル
+D:/音楽/日本語.m4a
+#EXTINF:-1,Plain
+sub/plain track.wav
+#EXTINF:372,Ångström - Café del Mar
+C:/Música/Ibiza/Café del Mar.mp3
+#EXTINF:-1,Stream
+https://example.com/stream/1

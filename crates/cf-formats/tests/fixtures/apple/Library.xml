@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Major Version</key><integer>1</integer>
+  <key>Minor Version</key><integer>1</integer>
+  <key>Application Version</key><string>1.4.3.5</string>
+  <key>Music Folder</key><string>file://localhost/Users/me/Music/</string>
+  <key>Tracks</key>
+  <dict>
+    <key>501</key>
+    <dict>
+      <key>Track ID</key><integer>501</integer>
+      <key>Name</key><string>Café del Mar &amp; Más</string>
+      <key>Artist</key><string>Ångström</string>
+      <key>Album Artist</key><string>Various</string>
+      <key>Composer</key><string>Comp</string>
+      <key>Album</key><string>Ibiza &lt;Live&gt;</string>
+      <key>Genre</key><string>Deep House</string>
+      <key>Kind</key><string>MPEG audio file</string>
+      <key>Size</key><integer>9876543</integer>
+      <key>Total Time</key><integer>372250</integer>
+      <key>Disc Number</key><integer>1</integer>
+      <key>Track Number</key><integer>4</integer>
+      <key>Year</key><integer>2019</integer>
+      <key>BPM</key><integer>123</integer>
+      <key>Date Added</key><date>2021-06-15T10:00:00Z</date>
+      <key>Bit Rate</key><integer>320</integer>
+      <key>Sample Rate</key><integer>44100</integer>
+      <key>Play Count</key><integer>12</integer>
+      <key>Rating</key><integer>80</integer>
+      <key>Comments</key><string>great opener</string>
+      <key>Grouping</key><string>Warm-up</string>
+      <key>Location</key><string>file://localhost/Users/me/Music/Ibiza/Caf%C3%A9%20del%20Mar.mp3</string>
+    </dict>
+    <key>502</key>
+    <dict>
+      <key>Track ID</key><integer>502</integer>
+      <key>Name</key><string>日本語</string>
+      <key>Artist</key><string>アーティスト</string>
+      <key>Total Time</key><integer>200000</integer>
+      <key>Rating</key><integer>100</integer>
+      <key>Location</key><string>file://localhost/D:/%E9%9F%B3%E6%A5%BD/%E6%97%A5%E6%9C%AC%E8%AA%9E.m4a</string>
+    </dict>
+    <key>503</key>
+    <dict>
+      <key>Track ID</key><integer>503</integer>
+      <key>Name</key><string>Apple Music streamed</string>
+      <key>Artist</key><string>Cloud</string>
+      <key>Apple Music</key><true/>
+    </dict>
+  </dict>
+  <key>Playlists</key>
+  <array>
+    <dict>
+      <key>Name</key><string>Library</string>
+      <key>Master</key><true/>
+      <key>Playlist Persistent ID</key><string>MASTER</string>
+      <key>Playlist Items</key>
+      <array>
+        <dict><key>Track ID</key><integer>501</integer></dict>
+        <dict><key>Track ID</key><integer>502</integer></dict>
+      </array>
+    </dict>
+    <dict>
+      <key>Name</key><string>Sets</string>
+      <key>Folder</key><true/>
+      <key>Playlist Persistent ID</key><string>F1</string>
+    </dict>
+    <dict>
+      <key>Name</key><string>Summer</string>
+      <key>Folder</key><true/>
+      <key>Playlist Persistent ID</key><string>F2</string>
+      <key>Parent Persistent ID</key><string>F1</string>
+    </dict>
+    <dict>
+      <key>Name</key><string>Beach – Day 1</string>
+      <key>Playlist Persistent ID</key><string>P1</string>
+      <key>Parent Persistent ID</key><string>F2</string>
+      <key>Playlist Items</key>
+      <array>
+        <dict><key>Track ID</key><integer>502</integer></dict>
+        <dict><key>Track ID</key><integer>501</integer></dict>
+        <dict><key>Track ID</key><integer>502</integer></dict>
+      </array>
+    </dict>
+    <dict>
+      <key>Name</key><string>Empty</string>
+      <key>Playlist Persistent ID</key><string>P2</string>
+      <key>Parent Persistent ID</key><string>F1</string>
+    </dict>
+  </array>
+</dict>
+</plist>
