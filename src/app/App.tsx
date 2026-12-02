@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Construction, Info, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import {
@@ -108,6 +116,9 @@ const BATCH_JOBS = new Set([
 const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);
 
 /** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
+/** Portalled popups opened from inside a peeking panel (menus, listboxes, dialogs). */
+const POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [data-trigger]';
+
 export function App() {
   const { t, i18n } = useTranslation();
   const view = useUi((s) => s.view);
@@ -148,26 +159,52 @@ export function App() {
   useRelocateEvents();
   useShellLayout(rootRef);
 
-  // A panel peeking over the main view closes on Escape (focus back to its toggle).
+  // A panel peeking over the main view closes on Escape (handled on the panel in the capture phase:
+  // the list/grid inside swallows Escape), on a press outside it and when focus leaves it, so it
+  // never covers the focused element (WCAG 2.4.11). Focus returns to the toggle that opened it.
+  const closePeekTo = useCallback((toggle: 'toggle-sidebar' | 'toggle-inspector' | null) => {
+    useUi.getState().closePeek();
+    if (toggle) {
+      document.getElementById(toggle)?.focus();
+    }
+  }, []);
   useEffect(() => {
     if (peek === null) {
       return;
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        const id = useUi.getState().peek;
-        useUi.getState().closePeek();
-        document.getElementById(id === 'sidebar' ? 'toggle-sidebar' : 'toggle-inspector')?.focus();
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(`[data-peek="${peek}"], #toggle-sidebar, #toggle-inspector, ${POPUP}`)) {
+        return;
       }
+      useUi.getState().closePeek();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [peek]);
-  // Picking a view or list in the peeking sidebar closes it.
+  const peekHandlers = (id: 'sidebar' | 'inspector') => ({
+    onKeyDownCapture: (e: ReactKeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closePeekTo(id === 'sidebar' ? 'toggle-sidebar' : 'toggle-inspector');
+      }
+    },
+    onBlur: (e: FocusEvent) => {
+      const next = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+      if (next && !e.currentTarget.contains(next) && !next.closest(`#toggle-${id}, ${POPUP}`)) {
+        useUi.getState().closePeek();
+      }
+    },
+  });
+  // Picking a view or list in the peeking sidebar closes it; focus goes to the content (2.4.3).
   // biome-ignore lint/correctness/useExhaustiveDependencies: navigating is the trigger
   useEffect(() => {
     if (useUi.getState().peek === 'sidebar') {
       useUi.getState().closePeek();
+      requestAnimationFrame(() => {
+        const main = document.querySelector<HTMLElement>('main');
+        (main?.querySelector<HTMLElement>('[role="grid"]') ?? main)?.focus();
+      });
     }
   }, [view, listKey]);
   // Focus moves into a panel that just opened over the main view.
@@ -360,9 +397,10 @@ export function App() {
       const next = direction === 0 ? 100 : stepZoom(ui.zoom, direction);
       ui.setZoom(next);
       const limit = (direction === 1 && next === ZOOM_MAX) || (direction === -1 && next === ZOOM_MIN);
-      setStatus(t(limit ? 'zoom.limit' : 'zoom.level', { percent: next }));
+      const percent = new Intl.NumberFormat(locale, { style: 'percent' }).format(next / 100);
+      setStatus(t(limit ? 'zoom.limit' : 'zoom.level', { percent }));
     },
-    [setStatus, t],
+    [setStatus, t, locale],
   );
 
   const baseActions = useMemo<PaletteAction[]>(
@@ -745,7 +783,9 @@ export function App() {
         )}
         <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
           {status.error && <ErrorBar text={status.text} />}
-          <StatusNotice />
+          <div className="h-11 shrink-0">
+            <StatusNotice />
+          </div>
           <InlineNotice />
           <div className={`min-h-0 flex-1 ${view === 'library' ? '' : 'overflow-auto'}`}>
             {view === 'library' ? (
@@ -782,6 +822,7 @@ export function App() {
           <div
             id="shell-sidebar"
             data-peek="sidebar"
+            {...peekHandlers('sidebar')}
             className={`${overlay} left-0`}
             style={{ width: `${SIDEBAR_REM}rem` }}
           >
@@ -792,6 +833,7 @@ export function App() {
           <div
             id="shell-inspector"
             data-peek="inspector"
+            {...peekHandlers('inspector')}
             className={`${overlay} right-0`}
             style={{ width: `${INSPECTOR_REM}rem` }}
           >

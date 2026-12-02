@@ -38,8 +38,8 @@
     "inspector": "Detalhes da faixa"
   },
   "zoom": {
-    "level": "Zoom {{percent}} %",
-    "limit": "Zoom {{percent}} % (limite)"
+    "level": "Zoom {{percent}}",
+    "limit": "Zoom {{percent}} (limite)"
   },
   "nav": {
     "label": "Navegação",

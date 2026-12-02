@@ -38,8 +38,8 @@
     "inspector": "Track details"
   },
   "zoom": {
-    "level": "Zoom {{percent}} %",
-    "limit": "Zoom {{percent}} % (limit)"
+    "level": "Zoom {{percent}}",
+    "limit": "Zoom {{percent}} (limit)"
   },
   "nav": {
     "label": "Navigation",

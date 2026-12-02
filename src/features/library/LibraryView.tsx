@@ -339,22 +339,26 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
       void moveEntries(e.key === 'ArrowUp' ? -1 : 1);
     }
   };
-  // Type-ahead on the sort column (UX.md §2). Today it only sees the loaded pages (`getRow`); the
-  // seam for the backend is this function: replace the scan with a lookup ("first row whose
-  // <column> starts with <prefix> under the current sort/filter" → position) and keep the contract.
+  // Type-ahead on the sort column (UX.md §2): the backend finds the first row whose column starts
+  // with the prefix under the current sort/filter (works for numbers too, not only loaded pages).
+  // If the command fails, fall back to scanning the loaded pages.
   const onTypeAhead = useCallback(
     async (prefix: string, columnId: string): Promise<number | null> => {
-      const field = columnId.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-      const needle = foldForTypeAhead(prefix);
-      for (let i = 0; i < total; i++) {
-        const value = (getRow(i) as Record<string, unknown> | undefined)?.[field];
-        if (typeof value === 'string' && foldForTypeAhead(value).startsWith(needle)) {
-          return i;
+      try {
+        return await commands.libraryTypeAhead(query(), columnId as TrackColumn, prefix);
+      } catch {
+        const field = columnId.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+        const needle = foldForTypeAhead(prefix);
+        for (let i = 0; i < total; i++) {
+          const value = (getRow(i) as Record<string, unknown> | undefined)?.[field];
+          if (typeof value === 'string' && foldForTypeAhead(value).startsWith(needle)) {
+            return i;
+          }
         }
+        return null;
       }
-      return null;
     },
-    [getRow, total],
+    [getRow, total, query],
   );
   const typeAheadMessage = useCallback(
     (prefix: string, index: number | null) =>

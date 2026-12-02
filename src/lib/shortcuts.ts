@@ -212,8 +212,9 @@ function matches(combo: string, e: KeyboardEvent): boolean {
 const plainKeys = new Set<string>();
 
 /** True when an app shortcut owns this plain key (e.g. `t` opens the tag picker). */
-export function isPlainShortcutKey(key: string): boolean {
-  return plainKeys.has(key.toLowerCase());
+export function isPlainShortcutKey(e: KeyboardEvent): boolean {
+  // Same physical-key resolution `useShortcuts` matches with (Option+letter, non-US layouts).
+  return plainKeys.has(keyOfEvent(e));
 }
 
 /** One key combo bound to an action, with the places it must not fire. */

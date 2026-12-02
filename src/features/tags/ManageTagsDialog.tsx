@@ -439,10 +439,7 @@ function CategoryEditor({
   });
 
   return (
-    <section
-      aria-label={category.name}
-      className="flex min-w-0 flex-1 flex-col gap-2 rounded-md border border-border p-3"
-    >
+    <section className="flex min-w-0 flex-1 flex-col gap-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-start gap-2">
         <DragHandle />
         <NameField

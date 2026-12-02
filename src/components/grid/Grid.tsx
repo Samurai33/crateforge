@@ -17,8 +17,19 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { isModKey, isPlainShortcutKey } from '../../lib/shortcuts';
+
+/** Root font size in px; follows app zoom, which sets it on <html> (a style mutation, not a resize). */
+function subscribeRootFont(notify: () => void): () => void {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+  return () => observer.disconnect();
+}
+function rootFontPx(): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+}
 
 export interface GridColumn<R> {
   id: string;
@@ -189,7 +200,7 @@ export function Grid<R>({
   onScrollTop,
   empty,
   loadingLabel,
-  rowHeight = 24,
+  rowHeight: rowHeightProp,
   onTypeAhead,
   typeAheadMessage,
 }: GridProps<R>) {
@@ -205,7 +216,12 @@ export function Grid<R>({
   const anchor = useRef(0);
   /** Focus changes are only reported once the user has interacted with the grid. */
   const touched = useRef(false);
-  const headerHeight = rowHeight + 4;
+  // WCAG 1.4.4: rows follow the root font (24 px at 100 %) so zoomed text isn't clipped.
+  const rootPx = useSyncExternalStore(subscribeRootFont, rootFontPx);
+  const rowHeight = rowHeightProp ?? Math.round(1.5 * rootPx);
+  const headerHeight = rowHeight + Math.round(rootPx / 4);
+  /** True while a key moved the active row: its scrolling is not a fling. */
+  const keyScroll = useRef(false);
   const totalWidth = useMemo(() => columns.reduce((sum, c) => sum + c.width, 0), [columns]);
   const col = Math.min(activeCol, Math.max(0, columns.length - 1));
   /** The windowing lives in `GridViewport`, so scrolling never re-renders this component. */
@@ -279,6 +295,10 @@ export function Grid<R>({
     if (focusRow && rowCount > 0) {
       const next = Math.max(0, Math.min(rowCount - 1, focusRow.index));
       touched.current = true;
+      keyScroll.current = true;
+      requestAnimationFrame(() => {
+        keyScroll.current = false;
+      });
       setActive(next);
       scrollToIndex(next);
     }
@@ -451,13 +471,16 @@ export function Grid<R>({
         const running = ta.prefix !== '' && now - ta.at < TYPE_AHEAD_MS;
         // A running sequence takes every character (Space and app-shortcut letters included); a new
         // one can't start with Space (marks the row) or a key an app shortcut owns (T = tag picker).
-        if (running || (e.key !== ' ' && !isPlainShortcutKey(e.key))) {
+        if (running || (e.key !== ' ' && !isPlainShortcutKey(e.nativeEvent))) {
           e.preventDefault();
           ta.prefix = (running ? ta.prefix : '') + e.key;
           ta.at = now;
           const { prefix } = ta;
           const seq = ++ta.seq;
-          void onTypeAhead(prefix, sort[0]?.columnId ?? columns[0]?.id ?? '').then(
+          void onTypeAhead(
+            prefix,
+            sort[0]?.columnId ?? columns.find((c) => c.sortable)?.id ?? columns[0]?.id ?? '',
+          ).then(
             (index) => {
               if (seq !== ta.seq) {
                 return; // a newer key or a new query superseded this lookup
@@ -645,6 +668,7 @@ export function Grid<R>({
           onRangeChange={onRangeChange}
           rowHeight={rowHeight}
           headerHeight={headerHeight}
+          keyScroll={keyScroll}
           sort={sort}
           onSortChange={onSortChange}
           sortBy={sortBy}
@@ -687,6 +711,7 @@ interface ViewportProps<R> {
   onRangeChange: (start: number, end: number) => void;
   rowHeight: number;
   headerHeight: number;
+  keyScroll: RefObject<boolean>;
   sort: readonly GridSort[];
   onSortChange: ((sort: GridSort[]) => void) | undefined;
   sortBy: (column: GridColumn<R> | undefined, additive: boolean) => void;
@@ -726,6 +751,7 @@ function GridViewport<R>({
   onRangeChange,
   rowHeight,
   headerHeight,
+  keyScroll,
   sort,
   onSortChange,
   sortBy,
@@ -772,6 +798,10 @@ function GridViewport<R>({
     scrollPaddingStart: headerHeight,
     rangeExtractor,
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the zoom changes the row size
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, headerHeight, virtualizer]);
   const items = virtualizer.getVirtualItems();
   const first = virtualizer.range?.startIndex ?? 0;
   const last = virtualizer.range?.endIndex ?? 0;
@@ -856,6 +886,11 @@ function GridViewport<R>({
     };
     const onScroll = () => {
       const now = performance.now();
+      if (keyScroll.current) {
+        lastTop = el.scrollTop; // keyboard paging (held PageDown) is not a fling
+        lastAt = now;
+        return;
+      }
       const dt = now - lastAt;
       if (dt >= 8) {
         const speed = Math.abs(el.scrollTop - lastTop) / dt;
@@ -877,7 +912,7 @@ function GridViewport<R>({
       el.removeEventListener('scroll', onScroll);
       clearTimeout(idle);
     };
-  }, [scrollRef]);
+  }, [scrollRef, keyScroll]);
 
   const headerId = (c: number) => `${idPrefix}-col-${c}`;
 
