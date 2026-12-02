@@ -709,3 +709,24 @@ fn bpm_round() {
     assert_eq!(run(0.0), None);
     assert!(suggest(F::BpmRound, &FixInput::default()).is_empty());
 }
+
+/// Fuzz finding (gate step 6): a crafted raw-ADTS file made lofty's frame scan loop forever.
+#[test]
+fn crafted_adts_file_does_not_hang() {
+    const BODY: [u8; 60] = [
+        0x05, 0xae, 0xb6, 0x1f, 0xf8, 0x9f, 0x05, 0xae, 0xb6, 0xff, 0xf8, 0x00, 0x00, 0x00, 0xce,
+        0x66, 0x06, 0xff, 0xff, 0xf8, 0x00, 0x00, 0x66, 0x06, 0xff, 0x00, 0x00, 0x00, 0xe0, 0xe0,
+        0xe0, 0xce, 0x00, 0x5d, 0x00, 0x9f, 0x05, 0xae, 0xb6, 0xff, 0xf8, 0x00, 0x00, 0x00, 0x03,
+        0x53, 0x00, 0x24, 0xff, 0xf8, 0x00, 0x00, 0x41, 0x06, 0xff, 0xcd, 0xff, 0xf8, 0x00, 0xff,
+    ];
+    let path = std::env::temp_dir().join(format!("cf-gate-adts-{}.aac", std::process::id()));
+    std::fs::write(&path, BODY).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let p = path.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(cf_tags::read_tags_and_cover(&p).is_ok());
+    });
+    let done = rx.recv_timeout(std::time::Duration::from_secs(10));
+    let _ = std::fs::remove_file(&path);
+    assert!(done.is_ok(), "tag read did not finish in 10 s");
+}
