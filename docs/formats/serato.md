@@ -274,6 +274,16 @@ Overview = waveform overview, Analysis = analysis version, Offsets_ = MP3 only, 
 - Smart crates: read `.scrate` on 3.x-style; for 4.x/5.x store `container` types are unknown -> import as static playlists until reversed.
 - Never write in-file Serato tags in B1 (E15). In B1 only crates, smart crates (3.x only), `database V2`.
 
+> NOTE (E26, 2026-12-01): shipped as **one** adapter, `cf_formats::serato`, on the legacy files for both import and export
+> (§10.6 family B), because §10.9 proved Serato 5.1 imports them; the SQLite store is only read (a private copy) for the
+> version guard and the "files in sync" MD5 preflight. Decisions: the version is the location's `user_version` (`dbv2` when
+> there is no SQLite store); only 203 is writable and importable, others are read-only until a fixture proves them. Import
+> reads `database V2` + crates, not the SQLite library (simpler, and it is what Serato itself round-trips). A parent crate
+> with children becomes a folder whose first playlist (same name) holds the parent's own tracks; export maps it back. Export
+> is merge-only: no track or crate is ever deleted (mirror is ignored for Serato in B1). Smart crates are read as static
+> lists and are never written back as crates. Our smartlists export as static crates. Cues/grids (Markers2/BeatGrid read)
+> and `.scrate` rules on import are still open in E26.
+
 ## 8. VERIFY list (not confirmed by 2 sources or not at all)
 1. Per-release `vrsn` strings: none found; only fixed strings for DB/crate/smart crate. Need real 3.x, 4.x, 5.x files.
 2. **CONFIRMED by a live round-trip (§10.9)** for crate edits, new (nested) crates, a new smart crate and DB V2 colour/title;
