@@ -922,15 +922,37 @@ fn export_serato(
         backup_serato(&originals, backups).map_err(|e| job_fail("errors.backup_failed")(&e))?;
     ctx.checkpoint()?;
 
+    let (verify, rolled_back) =
+        apply_serato_files(dir, &plan.files, &originals, |d| read_serato(d).is_ok());
+    Ok(ExportReport {
+        open_app_to_finish: verify.ok && !plan.files.is_empty(),
+        verify,
+        rolled_back,
+        backup_file: backup_name,
+        remove_in_rekordbox: Vec::new(),
+        other_drive: u32::try_from(plan.other_drive.len()).unwrap_or(u32::MAX),
+    })
+}
+
+/// Serato: write the planned files → verify every one reads back byte for byte and the folder
+/// still parses (`parses`, a parameter so the gate can force a mismatch) → on a mismatch put each
+/// planned file back to its original bytes, or remove it when it is new (SAFE-02). Returns the
+/// report and whether a restore happened and succeeded.
+fn apply_serato_files(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+    originals: &[(String, &[u8])],
+    parses: impl FnOnce(&Path) -> bool,
+) -> (VerifyReport, bool) {
     let original_of = |rel: &str| {
         originals
             .iter()
-            .find(|(r, _)| r.eq_ignore_ascii_case(rel) || r.to_lowercase() == rel.to_lowercase())
+            .find(|(r, _)| r.to_lowercase() == rel.to_lowercase())
             .map(|(_, b)| *b)
     };
     let restore = || {
         let mut ok = true;
-        for (rel, _) in &plan.files {
+        for (rel, _) in files {
             let path = dir.join(rel);
             ok &= match original_of(rel) {
                 Some(bytes) => replace_file(&path, |w| w.write_all(bytes)).is_ok(),
@@ -940,7 +962,7 @@ fn export_serato(
         ok
     };
     let mut written = Ok(());
-    for (rel, bytes) in &plan.files {
+    for (rel, bytes) in files {
         let path = dir.join(rel);
         written = path
             .parent()
@@ -950,7 +972,6 @@ fn export_serato(
             break;
         }
     }
-    // Verify (SAFE-02): every planned file reads back byte for byte and the folder parses.
     let verify = if let Err(e) = written {
         tracing::warn!(error = %e, "serato write failed");
         VerifyReport {
@@ -959,15 +980,14 @@ fn export_serato(
         }
     } else {
         let mut mismatches = Vec::new();
-        let differ = plan
-            .files
+        let differ = files
             .iter()
             .filter(|(rel, bytes)| read_capped(&dir.join(rel)).ok().as_deref() != Some(bytes))
             .count();
         if differ > 0 {
             mismatches.push(format!("sync.verify.fileContents:{differ}"));
         }
-        if read_serato(dir).is_err() {
+        if !parses(dir) {
             mismatches.push("sync.verify.unreadable".into());
         }
         VerifyReport {
@@ -976,14 +996,7 @@ fn export_serato(
         }
     };
     let rolled_back = !verify.ok && restore();
-    Ok(ExportReport {
-        open_app_to_finish: verify.ok && !plan.files.is_empty(),
-        verify,
-        rolled_back,
-        backup_file: backup_name,
-        remove_in_rekordbox: Vec::new(),
-        other_drive: u32::try_from(plan.other_drive.len()).unwrap_or(u32::MAX),
-    })
+    (verify, rolled_back)
 }
 
 /// Write → verify by reading back (SAFE-02) → restore `original` byte for byte on a mismatch
@@ -1175,6 +1188,31 @@ mod gate_safety {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn serato_mismatch_restores_files_and_removes_new_ones() {
+        let d = dir("serato");
+        let existing = d.join("Subcrates").join("A.crate");
+        std::fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        let before = b"original crate bytes".to_vec();
+        std::fs::write(&existing, &before).unwrap();
+        let originals = vec![("Subcrates/A.crate".to_owned(), before.as_slice())];
+        let files = vec![
+            ("Subcrates/A.crate".to_owned(), b"new crate".to_vec()),
+            ("Subcrates/B.crate".to_owned(), b"brand new".to_vec()),
+        ];
+        let (report, rolled_back) = apply_serato_files(&d, &files, &originals, |_| false);
+        assert!(!report.ok);
+        assert!(rolled_back);
+        assert_eq!(std::fs::read(&existing).unwrap(), before);
+        assert!(!d.join("Subcrates").join("B.crate").exists());
+
+        let (report, rolled_back) = apply_serato_files(&d, &files, &originals, |_| true);
+        assert!(report.ok, "{:?}", report.mismatches);
+        assert!(!rolled_back);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"new crate");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn failing(_: &Snapshot, _: &Path) -> VerifyReport {
