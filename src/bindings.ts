@@ -233,6 +233,11 @@ export const commands = {
 	libraryQueryExplain: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<QueryTerm_Serialize[]>("library_query_explain", { query }, options),
 	/**  Total duration (ms) of the given tracks (status bar, LIB-18). */
 	tracksDuration: (trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tracks_duration", { trackIds }, options),
+	/**
+	 *  Grid type-ahead: row position of the first track in this list whose `column` starts with
+	 *  `prefix` (UX.md §2), or `None`.
+	 */
+	libraryTypeAhead: (query: TrackQuery_Deserialize, column: TrackColumn, prefix: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("library_type_ahead", { query, column, prefix }, options),
 	/**  What changed in one undo step (LIB-25), paged. */
 	historyDetails: (batchId: number | null, offset: number, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BatchDetails_Serialize>("history_details", { batchId, offset, limit }, options),
 	/**  Sets the order of the tag categories (TAG-12). */

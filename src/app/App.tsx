@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Construction, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Construction, Info, X } from 'lucide-react';
+import {
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import {
@@ -48,6 +56,7 @@ import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
 import { useNativeMenu } from '../features/shell/useNativeMenu';
+import { INSPECTOR_REM, SIDEBAR_REM, useShellLayout } from '../features/shell/useShellLayout';
 import { useSyncActions } from '../features/sync/api';
 import { SyncDialogs } from '../features/sync/SyncDialogs';
 import { SyncView } from '../features/sync/SyncView';
@@ -61,7 +70,7 @@ import { LANGUAGES } from '../lib/i18n';
 import { setKeyNotation } from '../lib/keys';
 import { effectiveKeys, loadLastView, saveLastView, useSettings } from '../lib/settings';
 import { type ShortcutBinding, type ShortcutId, useShortcuts } from '../lib/shortcuts';
-import { useUi, VIEWS, type View } from './store';
+import { stepZoom, useUi, VIEWS, type View, ZOOM_MAX, ZOOM_MIN } from './store';
 
 /** Columns offered as "Sort by …" in the palette (keyboard path to sorting, WCAG 2.1.1). */
 const SORTABLE = [
@@ -107,10 +116,18 @@ const BATCH_JOBS = new Set([
 const QUIET_JOBS = new Set(['jobs.waveform', 'jobs.syncRead']);
 
 /** Application shell (UX.md §4): toolbar · sidebar | main | inspector · player bar. */
+/** Portalled popups opened from inside a peeking panel (menus, listboxes, dialogs). */
+const POPUP = '[role="menu"], [role="listbox"], [role="dialog"], [data-trigger]';
+
 export function App() {
   const { t, i18n } = useTranslation();
   const view = useUi((s) => s.view);
   const inspectorOpen = useUi((s) => s.inspectorOpen);
+  const sidebarOpen = useUi((s) => s.sidebarOpen);
+  const narrow = useUi((s) => s.narrow);
+  const peek = useUi((s) => s.peek);
+  const listKey = useUi((s) => s.listId);
+  const rootRef = useRef<HTMLDivElement>(null);
   const toggleInspector = useUi((s) => s.toggleInspector);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const setTheme = useUi((s) => s.setTheme);
@@ -140,6 +157,68 @@ export function App() {
   const locale = i18n.resolvedLanguage ?? 'en';
   usePlayerEvents();
   useRelocateEvents();
+  useShellLayout(rootRef);
+
+  // A panel peeking over the main view closes on Escape (handled on the panel in the capture phase:
+  // the list/grid inside swallows Escape), on a press outside it and when focus leaves it, so it
+  // never covers the focused element (WCAG 2.4.11). Focus returns to the toggle that opened it.
+  const closePeekTo = useCallback((toggle: 'toggle-sidebar' | 'toggle-inspector' | null) => {
+    useUi.getState().closePeek();
+    if (toggle) {
+      document.getElementById(toggle)?.focus();
+    }
+  }, []);
+  useEffect(() => {
+    if (peek === null) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(`[data-peek="${peek}"], #toggle-sidebar, #toggle-inspector, ${POPUP}`)) {
+        return;
+      }
+      useUi.getState().closePeek();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [peek]);
+  const peekHandlers = (id: 'sidebar' | 'inspector') => ({
+    onKeyDownCapture: (e: ReactKeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closePeekTo(id === 'sidebar' ? 'toggle-sidebar' : 'toggle-inspector');
+      }
+    },
+    onBlur: (e: FocusEvent) => {
+      const next = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+      if (next && !e.currentTarget.contains(next) && !next.closest(`#toggle-${id}, ${POPUP}`)) {
+        useUi.getState().closePeek();
+      }
+    },
+  });
+  // Picking a view or list in the peeking sidebar closes it; focus goes to the content (2.4.3).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: navigating is the trigger
+  useEffect(() => {
+    if (useUi.getState().peek === 'sidebar') {
+      useUi.getState().closePeek();
+      requestAnimationFrame(() => {
+        const main = document.querySelector<HTMLElement>('main');
+        (main?.querySelector<HTMLElement>('[role="grid"]') ?? main)?.focus();
+      });
+    }
+  }, [view, listKey]);
+  // Focus moves into a panel that just opened over the main view.
+  useEffect(() => {
+    if (peek !== null) {
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(
+            `[data-peek="${peek}"] :is([role="option"], [role="tab"], button, input)`,
+          )
+          ?.focus(),
+      );
+    }
+  }, [peek]);
 
   // Job tray: initial list + live updates. Outcomes of jobs the user started are announced too.
   useEffect(() => {
@@ -221,7 +300,8 @@ export function App() {
       setError(t('edit.noSelection'));
       return;
     }
-    if (!useUi.getState().inspectorOpen) {
+    const ui = useUi.getState();
+    if (ui.narrow.inspector ? ui.peek !== 'inspector' : !ui.inspectorOpen) {
       toggleInspector();
     }
     useUi.getState().setInspectorTab('tags');
@@ -309,6 +389,19 @@ export function App() {
     }
     setDialog('tagPicker');
   }, [setDialog, setStatus, t]);
+
+  /** App zoom (WCAG 1.4.4): ±1 = next step, 0 = back to 100 %. Shown, not only announced. */
+  const zoomBy = useCallback(
+    (direction: 1 | -1 | 0) => {
+      const ui = useUi.getState();
+      const next = direction === 0 ? 100 : stepZoom(ui.zoom, direction);
+      ui.setZoom(next);
+      const limit = (direction === 1 && next === ZOOM_MAX) || (direction === -1 && next === ZOOM_MIN);
+      const percent = new Intl.NumberFormat(locale, { style: 'percent' }).format(next / 100);
+      setStatus(t(limit ? 'zoom.limit' : 'zoom.level', { percent }));
+    },
+    [setStatus, t, locale],
+  );
 
   const baseActions = useMemo<PaletteAction[]>(
     () => [
@@ -487,6 +580,10 @@ export function App() {
         run: () => quick.color(null),
       },
       { id: 'inspector', label: t('palette.actions.inspector'), shortcut: 'mod+i', run: toggleInspector },
+      { id: 'sidebar', label: t('palette.actions.sidebar'), run: () => useUi.getState().toggleSidebar() },
+      { id: 'zoom-in', label: t('palette.actions.zoomIn'), shortcut: 'mod+=', run: () => zoomBy(1) },
+      { id: 'zoom-out', label: t('palette.actions.zoomOut'), shortcut: 'mod+-', run: () => zoomBy(-1) },
+      { id: 'zoom-reset', label: t('palette.actions.zoomReset'), shortcut: 'mod+0', run: () => zoomBy(0) },
       { id: 'undo', label: t('palette.actions.undo'), shortcut: 'mod+z', run: () => void runHistory('undo') },
       {
         id: 'redo',
@@ -559,6 +656,7 @@ export function App() {
       toggleInspector,
       setError,
       entryActions,
+      zoomBy,
     ],
   );
 
@@ -606,6 +704,8 @@ export function App() {
   const bindings = useMemo<ShortcutBinding[]>(
     () => [
       { keys: 'mod+k', run: () => setPaletteOpen(true) },
+      // Mod+Shift+= is Mod++ on a US layout: the same "zoom in".
+      { keys: 'mod+shift+=', run: () => zoomBy(1) },
       { keys: 'arrowleft', run: () => player.seekBars(-1) },
       { keys: 'arrowright', run: () => player.seekBars(1) },
       ...baseActions.flatMap((a) => {
@@ -623,7 +723,7 @@ export function App() {
         );
       }),
     ],
-    [baseActions, overrides, player, setPaletteOpen],
+    [baseActions, overrides, player, setPaletteOpen, zoomBy],
   );
   useShortcuts(bindings);
   useNativeMenu(actions);
@@ -666,51 +766,82 @@ export function App() {
     [],
   );
 
+  const sidebarDocked = sidebarOpen && !narrow.sidebar;
+  const inspectorDocked = inspectorOpen && !narrow.inspector;
+  const sidebarPeek = narrow.sidebar && peek === 'sidebar';
+  const inspectorPeek = narrow.inspector && peek === 'inspector';
+  const overlay = 'absolute inset-y-0 z-30 max-w-[calc(100%-2rem)] shadow-xl';
+
   return (
-    <div
-      className="grid h-full bg-bg text-fg"
-      style={{
-        gridTemplateRows: '44px minmax(0, 1fr) auto',
-        gridTemplateColumns: inspectorOpen ? '220px minmax(0, 1fr) 300px' : '220px minmax(0, 1fr)',
-      }}
-    >
-      <div className="col-span-full grid">
-        <Toolbar jobs={jobs} searchRef={searchRef} />
+    <div ref={rootRef} className="flex h-full flex-col bg-bg text-fg">
+      <Toolbar jobs={jobs} searchRef={searchRef} />
+      <div className="relative flex min-h-0 flex-1">
+        {sidebarDocked && (
+          <div id="shell-sidebar" className="shrink-0" style={{ width: `${SIDEBAR_REM}rem` }}>
+            <Sidebar />
+          </div>
+        )}
+        <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+          {status.error && <ErrorBar text={status.text} />}
+          <div className="h-11 shrink-0">
+            <StatusNotice />
+          </div>
+          <InlineNotice />
+          <div className={`min-h-0 flex-1 ${view === 'library' ? '' : 'overflow-auto'}`}>
+            {view === 'library' ? (
+              <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
+            ) : view === 'quickFixes' ? (
+              <QuickFixesView />
+            ) : view === 'home' ? (
+              <HealthView />
+            ) : view === 'genres' || view === 'artists' ? (
+              <CleanupView key={view} kind={view} />
+            ) : view === 'customTags' ? (
+              <CustomTagsView />
+            ) : view === 'duplicates' ? (
+              <DuplicatesView />
+            ) : view === 'broken' ? (
+              <BrokenView />
+            ) : view === 'sync' ? (
+              <SyncView />
+            ) : view === 'backups' ? (
+              <BackupsView />
+            ) : view === 'settings' ? (
+              <SettingsView actions={catalogActions} />
+            ) : (
+              <ComingSoon />
+            )}
+          </div>
+        </main>
+        {inspectorDocked && (
+          <div id="shell-inspector" className="shrink-0" style={{ width: `${INSPECTOR_REM}rem` }}>
+            <Inspector track={selected.track} count={selected.count} onEdited={onEdited} />
+          </div>
+        )}
+        {sidebarPeek && (
+          <div
+            id="shell-sidebar"
+            data-peek="sidebar"
+            {...peekHandlers('sidebar')}
+            className={`${overlay} left-0`}
+            style={{ width: `${SIDEBAR_REM}rem` }}
+          >
+            <Sidebar />
+          </div>
+        )}
+        {inspectorPeek && (
+          <div
+            id="shell-inspector"
+            data-peek="inspector"
+            {...peekHandlers('inspector')}
+            className={`${overlay} right-0`}
+            style={{ width: `${INSPECTOR_REM}rem` }}
+          >
+            <Inspector track={selected.track} count={selected.count} onEdited={onEdited} />
+          </div>
+        )}
       </div>
-      <Sidebar />
-      <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-col outline-none">
-        {status.error && <ErrorBar text={status.text} />}
-        <InlineNotice />
-        <div className="min-h-0 flex-1">
-          {view === 'library' ? (
-            <LibraryView onSelectTrack={onSelectTrack} refreshToken={refreshToken} />
-          ) : view === 'quickFixes' ? (
-            <QuickFixesView />
-          ) : view === 'home' ? (
-            <HealthView />
-          ) : view === 'genres' || view === 'artists' ? (
-            <CleanupView key={view} kind={view} />
-          ) : view === 'customTags' ? (
-            <CustomTagsView />
-          ) : view === 'duplicates' ? (
-            <DuplicatesView />
-          ) : view === 'broken' ? (
-            <BrokenView />
-          ) : view === 'sync' ? (
-            <SyncView />
-          ) : view === 'backups' ? (
-            <BackupsView />
-          ) : view === 'settings' ? (
-            <SettingsView actions={catalogActions} />
-          ) : (
-            <ComingSoon />
-          )}
-        </div>
-      </main>
-      {inspectorOpen && <Inspector track={selected.track} count={selected.count} onEdited={onEdited} />}
-      <div className="col-span-full grid">
-        <PlayerBar />
-      </div>
+      <PlayerBar />
       <CommandPalette actions={actions} />
       <RelocateDialog />
       <BulkEditDialog />
@@ -750,6 +881,63 @@ function ErrorBar({ text }: { text: string }) {
         onPress={() => {
           clearError();
           // The button goes away with the bar: give focus to the main view, not <body>.
+          const target =
+            document.querySelector<HTMLElement>('main [role="grid"]') ?? document.querySelector('main');
+          target?.focus();
+        }}
+        className="flex min-h-6 min-w-6 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+      >
+        <X aria-hidden="true" size={14} />
+      </Button>
+    </div>
+  );
+}
+
+/** Visible copy of the polite status messages (undo / redo / busy / conflict / zoom …): shown
+ *  for ~6 s, paused while hovered or focused (WCAG 2.2.1), then gone. Errors have their own bar. */
+const NOTICE_MS = 6000;
+function StatusNotice() {
+  const { t } = useTranslation();
+  const text = useUi((s) => s.status.text);
+  const nonce = useUi((s) => s.status.nonce);
+  const error = useUi((s) => s.status.error);
+  // A finished bulk action already shows this text in the inline notice (with Undo · Details).
+  const inlineText = useNotifications((s) => s.inline?.text ?? null);
+  const [shown, setShown] = useState<{ text: string; nonce: number } | null>(null);
+  const [paused, setPaused] = useState(false);
+  // A new message replaces the old one and restarts the timer; the nonce makes repeats count.
+  useEffect(() => {
+    setShown(text === '' || error ? null : { text, nonce });
+    setPaused(false);
+  }, [text, nonce, error]);
+  useEffect(() => {
+    if (shown === null || paused) {
+      return;
+    }
+    const id = window.setTimeout(() => setShown(null), NOTICE_MS);
+    return () => window.clearTimeout(id);
+  }, [shown, paused]);
+  if (shown === null || shown.text === inlineText) {
+    return null;
+  }
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: hover/focus only pause the auto-dismiss timer (WCAG 2.2.1)
+    // biome-ignore lint/a11y/useSemanticElements: a plain labelled group; <fieldset> would imply a form
+    <div
+      role="group"
+      aria-label={t('common.notice')}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      className="mx-3 mt-2 flex items-center gap-2 rounded-md border border-border-strong bg-surface px-3 py-1.5"
+    >
+      <Info aria-hidden="true" size={14} className="shrink-0 text-fg-muted" />
+      <p className="min-w-0 flex-1">{shown.text}</p>
+      <Button
+        aria-label={t('common.dismiss')}
+        onPress={() => {
+          setShown(null);
           const target =
             document.querySelector<HTMLElement>('main [role="grid"]') ?? document.querySelector('main');
           target?.focus();

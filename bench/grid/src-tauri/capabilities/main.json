@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Benchmark window: only the bench_report command.",
+  "windows": ["main"],
+  "permissions": ["allow-bench-report"]
+}

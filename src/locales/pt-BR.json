@@ -2,7 +2,8 @@
   "common": {
     "cancel": "Cancelar",
     "close": "Fechar",
-    "dismiss": "Dispensar"
+    "dismiss": "Dispensar",
+    "notice": "Aviso"
   },
   "app": {
     "name": "CrateForge",
@@ -31,6 +32,14 @@
     "backup_invalid": "Esse backup está danificado ou não é uma biblioteca do CrateForge. Sua biblioteca não foi alterada.",
     "backup_too_new": "Esse backup foi feito por uma versão mais nova do CrateForge. Atualize o app para restaurá-lo.",
     "restore_failed": "A restauração parou por causa de um erro. Sua biblioteca não foi alterada."
+  },
+  "shell": {
+    "sidebar": "Barra lateral",
+    "inspector": "Detalhes da faixa"
+  },
+  "zoom": {
+    "level": "Zoom {{percent}}",
+    "limit": "Zoom {{percent}} (limite)"
   },
   "nav": {
     "label": "Navegação",
@@ -101,6 +110,8 @@
   },
   "library": {
     "gridLabel": "Faixas",
+    "typeAheadFound": "\"{{prefix}}\": linha {{row}}",
+    "typeAheadNone": "Nenhuma linha carregada começa com \"{{prefix}}\"",
     "count_one": "{{formatted}} faixa",
     "count_other": "{{formatted}} faixas",
     "selected_one": "{{formatted}} selecionada",
@@ -219,6 +230,10 @@
     "actions": {
       "search": "Buscar na biblioteca",
       "inspector": "Mostrar ou ocultar detalhes da faixa",
+      "sidebar": "Mostrar ou ocultar a barra lateral",
+      "zoomIn": "Aumentar zoom",
+      "zoomOut": "Diminuir zoom",
+      "zoomReset": "Restaurar zoom",
       "undo": "Desfazer",
       "redo": "Refazer",
       "themeSystem": "Tema: seguir o sistema",
@@ -662,7 +677,9 @@
     "removed_other": "{{tag}} removida de {{formatted}} faixas.",
     "moveUp": "Mover {{name}} para cima",
     "moveDown": "Mover {{name}} para baixo",
-    "movedTo": "{{name}} movido para a posição {{position}} de {{total}}."
+    "movedTo": "{{name}} movido para a posição {{position}} de {{total}}.",
+    "categoriesList": "Categorias de tags",
+    "tagsList": "Tags em {{category}}"
   },
   "cues": {
     "hot": "Hot cue",
@@ -1816,7 +1833,14 @@
     "backup-now": "Fazer backup agora",
     "backups": "Mostrar backups",
     "diagnostics": "Salvar pacote de diagnóstico…",
-    "shortcuts-help": "Atalhos de teclado"
+    "shortcuts-help": "Atalhos de teclado",
+    "zoom-in": "Aumentar zoom",
+    "zoom-out": "Diminuir zoom",
+    "zoom-reset": "Tamanho real",
+    "reload-tags": "Recarregar tags do arquivo…",
+    "lock-fields": "Bloquear campos…",
+    "broken": "Encontrar faixas corrompidas",
+    "custom-tags": "Tags personalizadas"
   },
   "status": {
     "analyzed": "Analisada",

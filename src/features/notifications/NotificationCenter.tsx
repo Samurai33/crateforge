@@ -73,7 +73,7 @@ export function NotificationCenter({ buttonClass }: { buttonClass: string }) {
           </span>
         )}
       </Button>
-      <Popover className="w-96 rounded-md border border-border-strong bg-surface-raised p-3 shadow-lg">
+      <Popover className="max-w-[calc(100vw-1rem)] w-96 rounded-md border border-border-strong bg-surface-raised p-3 shadow-lg">
         <Dialog aria-label={t('notifications.title')} className="outline-none">
           <h2 className="mb-2 font-semibold">{t('notifications.title')}</h2>
           {history.isError ? (

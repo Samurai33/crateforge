@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_dupes_archive.sql"),
     include_str!("../migrations/0006_track_encoder.sql"),
     include_str!("../migrations/0007_library_depth.sql"),
+    include_str!("../migrations/0008_sort_indexes.sql"),
 ];
 
 /// The schema version this build writes (`PRAGMA user_version` of a fully migrated library).

@@ -93,6 +93,7 @@ const COMMANDS: &[&str] = &[
     "fields_set_locked",
     "library_query_explain",
     "tracks_duration",
+    "library_type_ahead",
     "history_details",
     "tag_categories_reorder",
     "tags_reorder",

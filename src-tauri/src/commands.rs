@@ -220,6 +220,10 @@ fn start_import(
                 if as_playlists {
                     folder_playlists(&db, &root, &cancelled)?;
                 }
+                // Fresh statistics after a big import keep the sort indexes in use (E04).
+                if let Err(e) = db.optimize() {
+                    tracing::warn!(error = %e, "optimize after import failed");
+                }
                 Ok(())
             },
         )

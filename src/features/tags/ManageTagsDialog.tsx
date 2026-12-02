@@ -1,17 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
   DialogTrigger,
+  DropIndicator,
   FieldError,
+  GridList,
+  GridListItem,
   Heading,
   Input,
+  type Key,
   Label,
   Modal,
   ModalOverlay,
   TextField,
+  useDragAndDrop,
 } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
@@ -87,6 +92,51 @@ function moved<T>(ids: T[], index: number, direction: -1 | 1): T[] {
   return next;
 }
 
+/**
+ * The ids after dropping `keys` before/after `target` (TAG-12 drag and drop). Unknown keys or a
+ * target that is itself being moved leave the order alone.
+ */
+function reordered(
+  ids: number[],
+  keys: Set<Key>,
+  target: Key,
+  position: 'before' | 'after' | 'on',
+): number[] {
+  const moving = ids.filter((id) => keys.has(id));
+  const rest = ids.filter((id) => !keys.has(id));
+  const at = rest.indexOf(Number(target));
+  if (moving.length === 0 || at < 0) {
+    return ids;
+  }
+  rest.splice(position === 'after' ? at + 1 : at, 0, ...moving);
+  return rest;
+}
+
+/** Drop indicator between two rows: a thick accent line while it is the current drop target. */
+function indicator(target: Parameters<typeof DropIndicator>[0]['target']) {
+  return (
+    <DropIndicator
+      target={target}
+      className={({ isDropTarget }) => (isDropTarget ? 'h-1 rounded bg-accent' : 'h-0')}
+    />
+  );
+}
+
+/** One row of a draggable list: a handle (mouse and keyboard drag, WCAG 2.5.7 has Move up/down too). */
+const dragRow =
+  'flex items-start gap-2 rounded-md outline-none data-[dragging]:opacity-50 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus';
+
+function DragHandle() {
+  return (
+    <Button
+      slot="drag"
+      className="mt-1 flex min-h-8 min-w-6 shrink-0 cursor-grab items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+    >
+      <GripVertical aria-hidden="true" size={14} />
+    </Button>
+  );
+}
+
 /** Create, rename, color and delete tag categories and tags (TAG-03). */
 export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
   const { t } = useTranslation();
@@ -150,6 +200,38 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
       },
     );
 
+  /** Saves a new category order; the status line names the new position (also for drag and drop). */
+  const saveCategoryOrder = (ids: number[], name: string, index: number) =>
+    void change(commands.tagCategoriesReorder(ids), {
+      done: t('tags.movedTo', { name, position: index + 1, total: ids.length }),
+    });
+  const saveTagOrder = (category: TagCategory, ids: number[], name: string, index: number) =>
+    void change(commands.tagsReorder(category.id ?? 0, ids), {
+      done: t('tags.movedTo', { name, position: index + 1, total: ids.length }),
+    });
+  const { dragAndDropHooks: categoryDnd } = useDragAndDrop({
+    getItems: (keys) =>
+      [...keys].map((k) => ({
+        'cf-tag-category': String(k),
+        'text/plain': tags.data?.find((c) => c.id === k)?.name ?? '',
+      })),
+    acceptedDragTypes: ['cf-tag-category'],
+    getAllowedDropOperations: () => ['move'],
+    renderDropIndicator: indicator,
+    onReorder: (e) => {
+      const all = (tags.data ?? []).map((c) => c.id ?? 0);
+      const ids = reordered(all, e.keys, e.target.key, e.target.dropPosition);
+      const first = [...e.keys][0];
+      if (ids.join() !== all.join() && first !== undefined) {
+        saveCategoryOrder(
+          ids,
+          tags.data?.find((c) => c.id === first)?.name ?? '',
+          ids.indexOf(Number(first)),
+        );
+      }
+    },
+  });
+
   return (
     <ModalOverlay
       isOpen={open}
@@ -163,58 +245,60 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
             {t('tags.manageTitle')}
           </Heading>
           <p className="text-fg-muted">{t('tags.manageIntro')}</p>
-          {(tags.data ?? []).map((c, i, all) => (
-            <CategoryEditor
-              key={c.id}
-              category={c}
-              change={change}
-              isFirst={i === 0}
-              isLast={i === all.length - 1}
-              moveCategory={(direction) => {
-                focusAfter.current = `cat${c.id}:${direction < 0 ? 'up' : 'down'}`;
-                void change(
-                  commands.tagCategoriesReorder(
-                    moved(
-                      all.map((x) => x.id),
-                      i,
-                      direction,
-                    ),
-                  ),
-                  {
-                    done: t('tags.movedTo', {
-                      name: c.name,
-                      position: i + direction + 1,
-                      total: all.length,
-                    }),
-                  },
-                );
-              }}
-              moveTag={(tagIndex, direction) => {
-                const tag = c.tags[tagIndex];
-                if (tag === undefined) {
-                  return;
-                }
-                focusAfter.current = `tag${tag.id}:${direction < 0 ? 'up' : 'down'}`;
-                void change(
-                  commands.tagsReorder(
-                    c.id,
-                    moved(
-                      c.tags.map((x) => x.id),
-                      tagIndex,
-                      direction,
-                    ),
-                  ),
-                  {
-                    done: t('tags.movedTo', {
-                      name: tag.name,
-                      position: tagIndex + direction + 1,
-                      total: c.tags.length,
-                    }),
-                  },
-                );
-              }}
-            />
-          ))}
+          <GridList
+            aria-label={t('tags.categoriesList')}
+            items={(tags.data ?? []).map((c) => ({ ...c, key: c.id ?? 0 }))}
+            selectionMode="none"
+            // Arrows move between rows; Tab and arrows inside the fields keep working in a row.
+            keyboardNavigationBehavior="tab"
+            dragAndDropHooks={categoryDnd}
+            className="flex flex-col gap-4"
+          >
+            {(c) => {
+              const all = tags.data ?? [];
+              const i = all.findIndex((x) => x.id === c.id);
+              return (
+                <GridListItem id={c.key} textValue={c.name} className={`${dragRow} p-0`}>
+                  <CategoryEditor
+                    category={c}
+                    change={change}
+                    isFirst={i === 0}
+                    isLast={i === all.length - 1}
+                    moveCategory={(direction) => {
+                      focusAfter.current = `cat${c.id}:${direction < 0 ? 'up' : 'down'}`;
+                      saveCategoryOrder(
+                        moved(
+                          all.map((x) => x.id ?? 0),
+                          i,
+                          direction,
+                        ),
+                        c.name,
+                        i + direction,
+                      );
+                    }}
+                    moveTag={(tagIndex, direction) => {
+                      const tag = c.tags[tagIndex];
+                      if (tag === undefined) {
+                        return;
+                      }
+                      focusAfter.current = `tag${tag.id}:${direction < 0 ? 'up' : 'down'}`;
+                      saveTagOrder(
+                        c,
+                        moved(
+                          c.tags.map((x) => x.id ?? 0),
+                          tagIndex,
+                          direction,
+                        ),
+                        tag.name,
+                        tagIndex + direction,
+                      );
+                    }}
+                    saveTagOrder={saveTagOrder}
+                  />
+                </GridListItem>
+              );
+            }}
+          </GridList>
           <form
             className="flex items-start gap-2"
             onSubmit={(e) => {
@@ -317,6 +401,7 @@ function CategoryEditor({
   isLast,
   moveCategory,
   moveTag,
+  saveTagOrder,
 }: {
   category: TagCategory;
   change: Change;
@@ -324,16 +409,39 @@ function CategoryEditor({
   isLast: boolean;
   moveCategory: Move;
   moveTag: (index: number, direction: -1 | 1) => void;
+  saveTagOrder: (category: TagCategory, ids: number[], name: string, index: number) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
   const [newTag, setNewTag] = useState('');
   const [newTagError, setNewTagError] = useState<string | null>(null);
   const id = category.id ?? 0;
+  // Tags reorder within their own category only: the drag type carries the category id.
+  const dragType = `cf-tag-${id}`;
+  const { dragAndDropHooks: tagDnd } = useDragAndDrop({
+    getItems: (keys) => [...keys].map((k) => ({ [dragType]: String(k) })),
+    acceptedDragTypes: [dragType],
+    getAllowedDropOperations: () => ['move'],
+    renderDropIndicator: indicator,
+    onReorder: (e) => {
+      const all = category.tags.map((x) => x.id ?? 0);
+      const ids = reordered(all, e.keys, e.target.key, e.target.dropPosition);
+      const first = [...e.keys][0];
+      if (ids.join() !== all.join() && first !== undefined) {
+        saveTagOrder(
+          category,
+          ids,
+          category.tags.find((x) => x.id === first)?.name ?? '',
+          ids.indexOf(Number(first)),
+        );
+      }
+    },
+  });
 
   return (
-    <section aria-label={category.name} className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <section className="flex min-w-0 flex-1 flex-col gap-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-start gap-2">
+        <DragHandle />
         <NameField
           value={category.name}
           label={t('tags.categoryName')}
@@ -367,18 +475,27 @@ function CategoryEditor({
           }
         />
       </div>
-      <ul className="flex flex-col gap-1">
-        {category.tags.map((tag, i) => (
-          <TagRow
-            key={tag.id}
-            tag={tag}
-            change={change}
-            isFirst={i === 0}
-            isLast={i === category.tags.length - 1}
-            move={(direction) => moveTag(i, direction)}
-          />
-        ))}
-      </ul>
+      <GridList
+        aria-label={t('tags.tagsList', { category: category.name })}
+        items={category.tags.map((tag) => ({ ...tag, key: tag.id ?? 0 }))}
+        selectionMode="none"
+        keyboardNavigationBehavior="tab"
+        dragAndDropHooks={tagDnd}
+        className="flex flex-col gap-1"
+      >
+        {(tag) => {
+          const i = category.tags.findIndex((x) => x.id === tag.id);
+          return (
+            <TagRow
+              tag={tag}
+              change={change}
+              isFirst={i === 0}
+              isLast={i === category.tags.length - 1}
+              move={(direction) => moveTag(i, direction)}
+            />
+          );
+        }}
+      </GridList>
       <form
         className="flex items-start gap-2"
         onSubmit={(e) => {
@@ -425,7 +542,7 @@ function TagRow({
   isLast,
   move,
 }: {
-  tag: TagCategory['tags'][number];
+  tag: TagCategory['tags'][number] & { key: number };
   change: Change;
   isFirst: boolean;
   isLast: boolean;
@@ -436,7 +553,8 @@ function TagRow({
   const id = tag.id ?? 0;
   const tracks = { count: tag.count, formatted: formatCount(tag.count, locale) };
   return (
-    <li className="flex items-start gap-2">
+    <GridListItem id={tag.key} textValue={tag.name} className={dragRow}>
+      <DragHandle />
       <NameField
         value={tag.name}
         label={t('tags.tagName')}
@@ -451,7 +569,7 @@ function TagRow({
         body={t('tags.confirmDeleteTagBody', tracks)}
         onConfirm={() => void change(commands.tagDelete(id), { done: t('tags.deleted', { name: tag.name }) })}
       />
-    </li>
+    </GridListItem>
   );
 }
 

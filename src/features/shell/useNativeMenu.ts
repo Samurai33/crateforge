@@ -34,6 +34,13 @@ const MENU_IDS = [
   'theme-system',
   'theme-dark',
   'theme-light',
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
+  'reload-tags',
+  'lock-fields',
+  'broken',
+  'custom-tags',
   'home',
   'library',
   'sync',
@@ -47,6 +54,9 @@ const MENU_IDS = [
 /** Menu items that stay available over an open modal dialog: they don't touch the library or
  *  the selection behind it (navigation, theme, settings, backups, diagnostics). */
 const DIALOG_SAFE = new Set<string>([
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
   'home',
   'library',
   'sync',
