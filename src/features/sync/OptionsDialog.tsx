@@ -115,7 +115,11 @@ function OptionsBody({ app, onClose }: { app: ExportApp; onClose: () => void }) 
             <Input className={field} maxLength={64} />
           </TextField>
           <p className="-mt-2 text-fg-muted text-xs">{t('sync.options.excludeHint')}</p>
-          <fieldset className="flex flex-col gap-1 rounded-md border border-border p-2">
+          {/* Serato export is merge-only (nothing is ever deleted), so Mirror does not apply. */}
+          <fieldset
+            hidden={app === 'serato'}
+            className="flex flex-col gap-1 rounded-md border border-border p-2"
+          >
             <legend className="px-1 font-semibold">{t('sync.options.dangerZone')}</legend>
             <Tick selected={draft.mirror} onChange={(v) => set({ mirror: v })}>
               {t('sync.options.mirror')}

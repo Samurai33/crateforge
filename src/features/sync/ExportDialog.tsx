@@ -262,7 +262,7 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
   const changes = planRows.reduce((a, [, v]) => a + v, 0);
   const removing = plan ? plan.tracksRemoved + plan.playlistsRemoved : 0;
   // Mirror mode deletes from the target: the button says so, with the number (UX.md section 1).
-  const destructive = options.data?.mirror === true && removing > 0;
+  const destructive = options.data?.mirror === true && app !== 'serato' && removing > 0;
 
   type Tone = 'info' | 'ok' | 'bad';
   const status: { text: string; tone: Tone } | null = (() => {
@@ -494,7 +494,9 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
               )}
             </section>
           )}
-          {options.data?.mirror && <p className="text-fg-muted text-xs">{t('sync.export.mirrorOn')}</p>}
+          {options.data?.mirror && app !== 'serato' && (
+            <p className="text-fg-muted text-xs">{t('sync.export.mirrorOn')}</p>
+          )}
           <p className="text-fg-muted text-xs">{t('sync.export.backupNote')}</p>
         </>
       )}
@@ -564,10 +566,15 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
                   </ol>
                 </section>
               )}
-              {report.otherDrive > 0 && (
+              {report.otherDrive > 0 && !report.rolledBack && (
                 <p className="flex items-start gap-2 break-words">
                   <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-fg-muted" />
-                  <span>{t('sync.export.otherDrive', { n: n(report.otherDrive) })}</span>
+                  <span>
+                    {t('sync.export.otherDrive', {
+                      count: report.otherDrive,
+                      formatted: n(report.otherDrive),
+                    })}
+                  </span>
                 </p>
               )}
               {report.removeInRekordbox.length > 0 && (
