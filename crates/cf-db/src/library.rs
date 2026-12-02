@@ -751,8 +751,13 @@ fn dense_search(conn: &Connection, scope: &Scope) -> Result<Option<Scope>> {
         return Ok(None);
     }
     let mut filter = scope.filter.clone();
-    ID_SET_SQL.clone_into(&mut filter.conditions[at]);
-    filter.params[param] = SqlValue::Blob(bits);
+    let (Some(slot_sql), Some(slot_arg)) =
+        (filter.conditions.get_mut(at), filter.params.get_mut(param))
+    else {
+        return Ok(None);
+    };
+    ID_SET_SQL.clone_into(slot_sql);
+    *slot_arg = SqlValue::Blob(bits);
     Ok(Some(Scope {
         from: scope.from,
         filter,
