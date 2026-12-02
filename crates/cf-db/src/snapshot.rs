@@ -15,7 +15,10 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{Db, DbError, Result};
+use crate::{
+    Db, DbError, Result,
+    history::{FieldSource, TrackField, is_locked, record_source},
+};
 
 /// Path prefix under which streaming references (LIB-26) are stored (`track.path` is NOT NULL).
 const STREAM_PREFIX: &str = "stream:";
@@ -233,6 +236,9 @@ fn fields(t: &SnapTrack) -> Vec<(&'static str, Value)> {
         ("composer", text(t.composer.as_deref())),
         ("grouping", text(t.grouping.as_deref())),
         ("comment", text(t.comment.as_deref())),
+        ("mix", text(t.mix.as_deref())),
+        ("producer", text(t.producer.as_deref())),
+        ("comment2", text(t.comment2.as_deref())),
         ("year", int(t.year.map(i64::from))),
         ("track_no", int(t.track_no.map(i64::from))),
         ("disc_no", int(t.disc_no.map(i64::from))),
@@ -458,8 +464,16 @@ fn update_fields(
     let key_ok = !opts.fill_empty_only || current.get(key_pos).is_none_or(is_empty_value);
     let mut sets = Vec::new();
     let mut args: Vec<Value> = Vec::new();
+    let mut written: Vec<TrackField> = Vec::new();
     for ((col, value), old) in new.into_iter().zip(&current) {
         if matches!(value, Value::Null) || value == *old {
+            continue;
+        }
+        // A locked field keeps its value (SAFE-08).
+        let field = TrackField::from_column(col);
+        if let Some(f) = field
+            && is_locked(tx, id, f)?
+        {
             continue;
         }
         let allowed = if col.starts_with("key_") {
@@ -470,6 +484,7 @@ fn update_fields(
         if allowed {
             args.push(value);
             sets.push(format!("{col} = ?{}", args.len() + 2));
+            written.extend(field);
         }
     }
     if sets.is_empty() {
@@ -482,6 +497,9 @@ fn update_fields(
     let mut all = vec![Value::Integer(id), Value::Integer(now_ms)];
     all.extend(args);
     tx.prepare_cached(&sql)?.execute(params_from_iter(all))?;
+    for f in written {
+        record_source(tx, id, f, FieldSource::Import, now_ms)?;
+    }
     Ok(true)
 }
 
@@ -1093,11 +1111,14 @@ fn fill_links(conn: &Connection, tracks: &mut [SnapTrack], app: DjApp) -> Result
     Ok(())
 }
 
+// reason: `..Default::default()` keeps a field added to SnapTrack later from breaking this build.
+#[allow(clippy::needless_update)]
 fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
     let mut track = conn.prepare(
         "SELECT path, title, artist, remixer, album, album_artist, label, genre, composer,
                 grouping, comment, year, track_no, disc_no, bpm, key_camelot, key_musical, rating,
-                color, play_count, date_added, duration_ms, bitrate, sample_rate, file_size, format, encoder
+                color, play_count, date_added, duration_ms, bitrate, sample_rate, file_size, format, encoder,
+                mix, producer, comment2
          FROM track WHERE id = ?1",
     )?;
     let mut cues = conn.prepare(
@@ -1133,7 +1154,9 @@ fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
                 composer: r.get(8)?,
                 grouping: r.get(9)?,
                 comment: r.get(10)?,
-                mix: None,
+                mix: r.get(27)?,
+                producer: r.get(28)?,
+                comment2: r.get(29)?,
                 year: r.get(11)?,
                 track_no: r.get(12)?,
                 disc_no: r.get(13)?,
@@ -1153,6 +1176,7 @@ fn load_tracks(conn: &Connection, ids: &[i64]) -> Result<Vec<SnapTrack>> {
                 encoder: r.get(26)?,
                 cues: Vec::new(),
                 grid: Vec::new(),
+                ..Default::default()
             })
         });
         let mut t = match found {

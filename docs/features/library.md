@@ -104,3 +104,89 @@ Rolling: before every mutating job + daily; keep last 20 + 1/week for 3 months. 
   and one undo step, playlist removals included.
 > NOTE: saving and sharing recipes is FIX-03 (B2); here a recipe lives only in the dialog. Cue and grid
 > recipe steps are TAG-11 (B2). Copy/move/merge can read number fields but only write text fields.
+
+## E25 — Library depth (LIB-17/18/19/20/25, TAG-12, SAFE-08)
+Schema: `crates/cf-db/migrations/0007_library_depth.sql` (source of truth).
+
+### LIB-17 Extra fields
+- Text: **Mix, Producer, Lyricist, Publisher, Comment 2, Extra 1, Extra 2**. Scores: **Danceability, Popularity,
+  Happiness** on the Energy scale (1–10, empty = unknown). **Date Archived** (V5) becomes a visible column.
+- Every extra field is a browser column, an inspector field, a bulk-edit / find & replace / recipe field, a query
+  field (`mix:`, `producer:`, `lyricist:`, `publisher:`, `comment2:`, `extra1:`, `extra2:`, `danceability:`,
+  `popularity:`, `happiness:`, `archived:` date) and a smartlist field. Free text (FTS) also covers Mix.
+- Read from files: Mix ← subtitle (ID3 `TIT3`, Vorbis/APE `SUBTITLE`, MP4 equivalent); Producer ← lofty
+  `Producer`; Lyricist ← lofty `Lyricist`; Publisher ← lofty `Publisher` **only when the file also has a
+  Label**, because Label already falls back to Publisher (one frame never fills two fields). Comment 2, Extra 1/2
+  and the three scores have no file source in B1 (user, DJ-app import, later lookups TAG-05).
+- DJ apps: each adapter maps an extra field only to a native attribute its format documents (`docs/formats/`);
+  anything else stays in our library and is reported in the field compatibility matrix (SYNC-16).
+
+### SAFE-08 Field provenance + locks
+- `field_meta(track_id, field, source, locked, at)`: `source` ∈ unknown · user · file · import · fix · analyzer ·
+  mik · lookup. Every writer records its source: direct edits, bulk edit, find & replace, recipes, cleanup
+  screens, duplicate merge = `user`; Smart Fixes = `fix`; scanner and Reload tags = `file`; DJ-app import =
+  `import`; `analyzer`/`mik`/`lookup` are reserved for B2/V1 writers.
+- **A locked field is changed only by a direct edit** (inspector, in-cell F2, rating/color keys — the user typed
+  that value for those tracks) **and by undo/redo**. Every other writer skips locked fields and reports how many
+  it skipped; previews (bulk edit, find & replace, recipes, Smart Fixes, cleanup screens) show the skip count
+  before apply, so nothing is silently dropped.
+- Lock / unlock: inspector lock toggle per field and "Lock fields…" for the selection (palette); one undo step.
+- Search: `locked:genre` (that field locked), `is:locked` (any field locked). Inspector shows each field's source.
+> NOTE: rescans (import of known files) and DJ-app imports never overwrite a locked field; a rescan also keeps
+> fields whose source is `user` only when they are locked — unlocked fields follow the file, as before.
+
+### LIB-19 Reload tags from file
+- "Reload tags from file…" (palette, inspector, track context) on the selection: pick fields (or All); a write
+  job re-reads the files (through the approved roots + drive remap), rechecks existence (`missing`) and duration,
+  and writes the chosen fields from the file. **One undo step per field** (batch label names the field), plus
+  one for existence/duration. Locked fields are skipped and counted. Unreadable files are reported, not fatal.
+
+### LIB-20 Find broken tracks
+- Utilities → "Find broken tracks": a read job decodes every file (selection, current list or whole library)
+  with symphonia, discarding samples, 30 s budget per file, `catch_unwind`, rayon bounded. Result per track in
+  `track_check`: ok · corrupt (decoder errors beyond a small tolerance) · truncated (decoded length < 97 % of the
+  container's declared length) · unreadable · timeout. Unchanged files (same size + mtime, previously ok) are
+  skipped unless "Check again" is ticked.
+- Report view: counts per status and a list (title, artist, status as icon + text, detail), actions: show in
+  library (`is:broken`), archive, copy report (CSV). Search: `is:broken`, `check:<status>`.
+
+### LIB-25 Notification center
+- Every action that writes an undo batch posts a notification: label, time, count, **Undo** (only on the newest
+  batch that is not undone — undo is a stack) and **Details** (what changed: per track field old → new, paged,
+  from `edit_log`; non-track entities summarized by kind and count). The status bar message of a finished bulk
+  action carries the same Undo · Details buttons.
+- Toolbar bell (Lucide `Bell`, labelled) opens the center: the last 100 batches from the database (so it
+  survives restarts), newest first; failed jobs stay in the job tray.
+
+### LIB-18 Browser extras
+- Status icon columns: **Analysis** (analyzed / not analyzed per the LIB-15 rule) and **File** (ok · missing ·
+  broken · archived), icon + accessible text, sortable.
+- Match highlighting: free-text search terms are highlighted in text cells (`<mark>`, token colors, diacritics- and
+  case-insensitive), not only by color (mark also underlines).
+- Active-filters bar under the search box: one chip per parsed term (backend `query_explain`, same parser as the
+  search), remove one, clear all, "Save as smartlist" (PL-11).
+- Status bar: list name · n selected / total · total duration of the list (and of the selection when > 1).
+- Per-list view memory: sort, search, scroll position and focused row per list (library, each playlist,
+  Incoming, Archive…), UI state persisted locally.
+- Compatible-key highlight: while a track is loaded in the player, key cells of compatible tracks show a pill
+  with an icon (not color alone). Rule from Settings (SYS-11): harmonic = same key, ±1 on the wheel, relative
+  major/minor; fuzzy = harmonic + ±2 and +7 (energy boost) and the parallel key.
+
+### TAG-12 Custom tags extras
+- Reorder categories and tags (drag with keyboard alternative: Move up / Move down); order is `sort_index`.
+- **T** opens a type-to-filter tag popup for the selection: typing filters tags, the first nine are numbered,
+  1–9 or Enter toggles the tag on the selected tracks (one undo step each), Escape closes.
+- Custom Tags page (sidebar): pick tags → the track list shows tracks with any picked tag of a category (OR) and
+  matching every category with picks (AND); it builds a normal search (`tag:a,b tag:c`) so the filters bar and
+  "Save as smartlist" work on it.
+
+> NOTE (E25, as built): only tag metadata can be locked — location, flags, dates, play count and duration belong to
+> other features. A fresh import writes no `field_meta` rows (source reads "unknown") so a 50k import stays within
+> budget; rescans and DJ-app imports record their source only for fields they change. Reload tags writes text fields
+> as the file has them (an empty tag clears the field) but numbers (BPM, key, year, track/disc, rating) only when the
+> file has a value, so values from DJ apps are not wiped by a bare file. Totals use SQLite `total()` (float) so a
+> hostile duration can't overflow the list query. Tag reorder is Move up / Move down (in Manage tags); drag-and-drop
+> and reorder undo are not built. Reload tags is in the palette only (no inspector or row menu entry yet).
+> Incoming/Archive have no list source of their own yet, so view memory covers the library and playlists.
+>
+> NOTE (E25): the plain `T` shortcut opens the tag picker from the track grid (Lexicon parity); it does not fire from the playlist tree (RAC type-ahead owns plain keys there). Grid type-ahead (UX.md §2, not built yet) must not start on a key bound to a plain-letter shortcut, and both are remappable. In the picker, plain 1–9 toggle only from the results (or with an empty search box); Alt+1–9 toggle from anywhere.

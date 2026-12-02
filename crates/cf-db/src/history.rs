@@ -56,9 +56,46 @@ pub enum TrackField {
     DateArchived,
     /// Summed by a duplicate merge (DD-08).
     PlayCount,
+    /// LIB-17 extra field.
+    Mix,
+    /// LIB-17 extra field.
+    Producer,
+    /// LIB-17 extra field.
+    Lyricist,
+    /// LIB-17 extra field.
+    Publisher,
+    /// LIB-17 extra field.
+    Comment2,
+    /// LIB-17 extra field.
+    Extra1,
+    /// LIB-17 extra field.
+    Extra2,
+    /// LIB-17 extra field (1..=10).
+    Danceability,
+    /// LIB-17 extra field (1..=10).
+    Popularity,
+    /// LIB-17 extra field (1..=10).
+    Happiness,
+    /// File duration, re-read by Reload tags (LIB-19).
+    DurationMs,
 }
 
 impl TrackField {
+    /// Whether the user can lock this field (SAFE-08): tag metadata only. Location, flags,
+    /// dates, play count and duration belong to other features (relocate, archive, merge, rescan).
+    pub fn is_lockable(self) -> bool {
+        !matches!(
+            self,
+            Self::Path
+                | Self::Missing
+                | Self::Incoming
+                | Self::DateAdded
+                | Self::DateArchived
+                | Self::PlayCount
+                | Self::DurationMs
+        )
+    }
+
     /// The SQL column. `&'static str` from a closed set: safe to interpolate.
     pub fn column(self) -> &'static str {
         match self {
@@ -88,12 +125,139 @@ impl TrackField {
             Self::DateAdded => "date_added",
             Self::DateArchived => "date_archived",
             Self::PlayCount => "play_count",
+            Self::Mix => "mix",
+            Self::Producer => "producer",
+            Self::Lyricist => "lyricist",
+            Self::Publisher => "publisher",
+            Self::Comment2 => "comment2",
+            Self::Extra1 => "extra1",
+            Self::Extra2 => "extra2",
+            Self::Danceability => "danceability",
+            Self::Popularity => "popularity",
+            Self::Happiness => "happiness",
+            Self::DurationMs => "duration_ms",
         }
     }
 
-    fn from_column(column: &str) -> Option<Self> {
+    /// The field for a column name (`None` = not a tracked column).
+    pub fn from_column(column: &str) -> Option<Self> {
         ALL_FIELDS.iter().copied().find(|f| f.column() == column)
     }
+
+    /// The field whose lock governs this one: the three key notations share one lock.
+    #[must_use]
+    pub fn lock_key(self) -> Self {
+        match self {
+            Self::KeyOpen | Self::KeyMusical => Self::KeyCamelot,
+            other => other,
+        }
+    }
+
+    /// Whether provenance and locks apply (not file location, flags or the missing marker).
+    fn has_provenance(self) -> bool {
+        !matches!(self, Self::Path | Self::Missing | Self::Incoming)
+    }
+}
+
+/// Who wrote a field (SAFE-08). Stored as the lowercase string of the `field_meta` CHECK.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FieldSource {
+    #[default]
+    Unknown,
+    User,
+    File,
+    Import,
+    Fix,
+    Analyzer,
+    Mik,
+    Lookup,
+}
+
+impl FieldSource {
+    /// The stored string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::User => "user",
+            Self::File => "file",
+            Self::Import => "import",
+            Self::Fix => "fix",
+            Self::Analyzer => "analyzer",
+            Self::Mik => "mik",
+            Self::Lookup => "lookup",
+        }
+    }
+
+    /// Parses a stored string (`None` for anything outside the closed set).
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "unknown" => Self::Unknown,
+            "user" => Self::User,
+            "file" => Self::File,
+            "import" => Self::Import,
+            "fix" => Self::Fix,
+            "analyzer" => Self::Analyzer,
+            "mik" => Self::Mik,
+            "lookup" => Self::Lookup,
+            _ => return None,
+        })
+    }
+}
+
+/// Whether a batch skips locked fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockPolicy {
+    /// Locked fields are skipped and reported ([`Written::Locked`]).
+    Respect,
+    /// A direct edit of the user: locked fields are written.
+    Override,
+}
+
+/// Outcome of [`Batch::set_track_field`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Changed,
+    /// The value was already there.
+    Unchanged,
+    /// Skipped because the field is locked.
+    Locked,
+}
+
+/// Is `field` of the track locked? (Key notations share the lock of the Camelot field.)
+pub(crate) fn is_locked(tx: &Transaction<'_>, track_id: i64, field: TrackField) -> Result<bool> {
+    if !field.has_provenance() {
+        return Ok(false);
+    }
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM field_meta WHERE track_id = ?1 AND field = ?2 AND locked = 1",
+        )?
+        .exists(params![track_id, field.lock_key().column()])?)
+}
+
+/// Records `source` as the last writer of a field, keeping its lock.
+pub(crate) fn record_source(
+    tx: &Transaction<'_>,
+    track_id: i64,
+    field: TrackField,
+    source: FieldSource,
+    now_ms: i64,
+) -> Result<()> {
+    if !field.has_provenance() {
+        return Ok(());
+    }
+    tx.prepare_cached(
+        "INSERT INTO field_meta (track_id, field, source, locked, at) VALUES (?1, ?2, ?3, 0, ?4)
+         ON CONFLICT(track_id, field) DO UPDATE SET source = excluded.source, at = excluded.at",
+    )?
+    .execute(params![
+        track_id,
+        field.lock_key().column(),
+        source.as_str(),
+        now_ms
+    ])?;
+    Ok(())
 }
 
 const ALL_FIELDS: &[TrackField] = &[
@@ -123,6 +287,17 @@ const ALL_FIELDS: &[TrackField] = &[
     TrackField::DateAdded,
     TrackField::DateArchived,
     TrackField::PlayCount,
+    TrackField::Mix,
+    TrackField::Producer,
+    TrackField::Lyricist,
+    TrackField::Publisher,
+    TrackField::Comment2,
+    TrackField::Extra1,
+    TrackField::Extra2,
+    TrackField::Danceability,
+    TrackField::Popularity,
+    TrackField::Happiness,
+    TrackField::DurationMs,
 ];
 
 /// One entry of the History panel.
@@ -143,11 +318,24 @@ pub struct BatchSummary {
 #[derive(Debug, Clone, Copy)]
 pub struct Batch {
     id: i64,
+    source: FieldSource,
+    policy: LockPolicy,
 }
 
 impl Batch {
-    /// Opens a batch and clears the redo stack.
+    /// Opens a batch of the user's (source `user`, locks respected) and clears the redo stack.
     pub fn begin(tx: &Transaction<'_>, label: &str, now_ms: i64) -> Result<Self> {
+        Self::begin_as(tx, label, now_ms, FieldSource::User, LockPolicy::Respect)
+    }
+
+    /// Opens a batch whose field writes are attributed to `source`.
+    pub fn begin_as(
+        tx: &Transaction<'_>,
+        label: &str,
+        now_ms: i64,
+        source: FieldSource,
+        policy: LockPolicy,
+    ) -> Result<Self> {
         tx.execute("DELETE FROM edit_batch WHERE undone = 1", [])?;
         tx.execute(
             "INSERT INTO edit_batch (label, at) VALUES (?1, ?2)",
@@ -155,6 +343,8 @@ impl Batch {
         )?;
         Ok(Self {
             id: tx.last_insert_rowid(),
+            source,
+            policy,
         })
     }
 
@@ -162,7 +352,8 @@ impl Batch {
         self.id
     }
 
-    /// Sets one track field and records the change. No-op if the value is unchanged.
+    /// Sets one track field and records the change. Unchanged values are not written; a locked
+    /// field is skipped when the batch respects locks.
     pub fn set_track_field(
         self,
         tx: &Transaction<'_>,
@@ -170,7 +361,7 @@ impl Batch {
         field: TrackField,
         new: &Json,
         now_ms: i64,
-    ) -> Result<()> {
+    ) -> Result<Written> {
         let undone: bool = tx.query_row(
             "SELECT undone FROM edit_batch WHERE id = ?1",
             [self.id],
@@ -192,7 +383,10 @@ impl Batch {
             .ok_or(DbError::Invalid("track not found"))?;
         let old = sql_to_json(old);
         if &old == new {
-            return Ok(());
+            return Ok(Written::Unchanged);
+        }
+        if self.policy == LockPolicy::Respect && is_locked(tx, track_id, field)? {
+            return Ok(Written::Locked);
         }
         write_field(tx, track_id, field, new, now_ms)?;
         tx.execute(
@@ -200,7 +394,8 @@ impl Batch {
              VALUES (?1, 'track', ?2, ?3, ?4, ?5)",
             params![self.id, track_id, column, old.to_string(), new.to_string()],
         )?;
-        Ok(())
+        record_source(tx, track_id, field, self.source, now_ms)?;
+        Ok(Written::Changed)
     }
 }
 
@@ -258,6 +453,59 @@ impl Batch {
             ],
         )?;
         Ok(())
+    }
+}
+
+/// `edit_log.entity` of a field lock (`entity_id` = track, `field` = column, values `true`/`false`).
+pub(crate) const FIELD_LOCK: &str = "field_lock";
+
+fn write_lock(
+    tx: &Transaction<'_>,
+    track_id: i64,
+    field: TrackField,
+    locked: bool,
+    now_ms: i64,
+) -> Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO field_meta (track_id, field, source, locked, at)
+         VALUES (?1, ?2, 'unknown', ?3, ?4)
+         ON CONFLICT(track_id, field) DO UPDATE SET locked = excluded.locked",
+    )?
+    .execute(params![track_id, field.lock_key().column(), locked, now_ms])
+    .map_err(|e| match e {
+        rusqlite::Error::SqliteFailure(f, _)
+            if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            DbError::Conflict("a track in this action no longer exists")
+        }
+        other => other.into(),
+    })?;
+    Ok(())
+}
+
+impl Batch {
+    /// Locks or unlocks one field of a track and records it. Returns whether anything changed.
+    pub(crate) fn set_field_lock(
+        self,
+        tx: &Transaction<'_>,
+        track_id: i64,
+        field: TrackField,
+        locked: bool,
+        now_ms: i64,
+    ) -> Result<bool> {
+        if is_locked(tx, track_id, field)? == locked {
+            return Ok(false);
+        }
+        write_lock(tx, track_id, field, locked, now_ms)?;
+        self.log_raw(
+            tx,
+            FIELD_LOCK,
+            track_id,
+            field.lock_key().column(),
+            &Json::Bool(!locked),
+            &Json::Bool(locked),
+        )?;
+        Ok(true)
     }
 }
 
@@ -412,7 +660,7 @@ impl Db {
                  FROM edit_batch b LEFT JOIN edit_log l ON l.batch_id = b.id
                  GROUP BY b.id ORDER BY b.id DESC LIMIT ?1",
             )?;
-            let rows = stmt.query_map([limit], row_to_summary)?;
+            let rows = stmt.query_map([limit.min(500)], row_to_summary)?;
             rows.collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(Into::into)
         })
@@ -467,6 +715,19 @@ fn replay(tx: &Transaction<'_>, batch_id: i64, dir: Direction, now_ms: i64) -> R
                 Direction::Redo => (&old, &new),
             },
         )? {
+            continue;
+        }
+        if entity == FIELD_LOCK {
+            let (expected, value) = match dir {
+                Direction::Undo => (new == "true", old == "true"),
+                Direction::Redo => (old == "true", new == "true"),
+            };
+            let field =
+                TrackField::from_column(&column).ok_or(DbError::Invalid("unknown field in log"))?;
+            if is_locked(tx, track_id, field)? != expected {
+                return Err(DbError::Conflict("a lock was changed after this action"));
+            }
+            write_lock(tx, track_id, field, value, now_ms)?;
             continue;
         }
         if entity == TRACK_TAG {

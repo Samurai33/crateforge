@@ -6,7 +6,9 @@
 
 pub mod activity;
 pub mod bulk;
+pub mod checks;
 pub mod cleanup;
+pub mod details;
 pub mod dupes;
 pub mod edit;
 pub mod files;
@@ -15,11 +17,13 @@ pub mod health;
 pub mod history;
 pub mod import;
 pub mod library;
+pub mod locks;
 mod migrate;
 pub mod playlists;
 mod pool;
 pub mod query;
 pub mod recipe;
+pub mod reload;
 pub mod smart;
 pub mod snapshot;
 pub mod tags;

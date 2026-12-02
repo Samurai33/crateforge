@@ -143,7 +143,33 @@ pub(crate) async fn cleanup_rename(
         db.rename_values(&fields, &from, to.as_deref(), now_ms())
     })
     .await
-    .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+    .map(|r| r.changes)
+}
+
+/// How many of the field values a rename/merge would change are locked and will be skipped
+/// (SAFE-08), shown before the user applies it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn cleanup_locked_count(
+    state: State<'_, AppState>,
+    field: EditField,
+    also: Vec<EditField>,
+    from: Vec<String>,
+) -> Result<u32, ApiError> {
+    check_field(field)?;
+    check_values(&from)?;
+    if also.len() > 5 {
+        return Err(ApiError::new(ErrorCode::InvalidInput, "too many fields"));
+    }
+    let mut fields = vec![field];
+    for f in also {
+        check_field(f)?;
+        if !fields.contains(&f) {
+            fields.push(f);
+        }
+    }
+    let db = std::sync::Arc::clone(&state.db);
+    blocking(move || db.rename_locked_count(&fields, &from)).await
 }
 
 #[tauri::command]

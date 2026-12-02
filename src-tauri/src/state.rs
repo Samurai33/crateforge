@@ -34,6 +34,8 @@ pub(crate) struct AppState {
     pub(crate) backup_dir: PathBuf,
     /// The last Find Duplicates scan (DD-01).
     pub(crate) dupe_scan: crate::dupes::DupeScanCell,
+    /// The last Reload tags result (LIB-19), read by the UI when the job is done.
+    pub(crate) reload_report: crate::depth::ReloadCell,
     /// Opened DJ library, chosen export targets and the last export report (E10).
     pub(crate) sync: crate::sync::SyncCell,
 }
@@ -94,6 +96,7 @@ impl AppState {
             fix_scan: Arc::default(),
             backup_dir: backups,
             dupe_scan: Arc::default(),
+            reload_report: Arc::default(),
             sync: Arc::default(),
         })
     }

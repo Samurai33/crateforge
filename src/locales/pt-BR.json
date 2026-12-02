@@ -36,6 +36,7 @@
     "label": "Navegação",
     "library": "Biblioteca",
     "incoming": "Novas faixas",
+    "customTags": "Tags personalizadas",
     "tools": "Ferramentas",
     "quickFixes": "Correções rápidas",
     "duplicates": "Encontrar duplicatas",
@@ -51,7 +52,8 @@
     "fixesBadge_other": "{{formatted}} sugestões",
     "backups": "Backups",
     "settings": "Configurações",
-    "app": "Aplicativo"
+    "app": "Aplicativo",
+    "broken": "Encontrar faixas com defeito"
   },
   "search": {
     "label": "Buscar na biblioteca",
@@ -87,7 +89,9 @@
     "narrower": "Estreitar {{column}}",
     "wider": "Alargar {{column}}",
     "moved": "{{column}} movida para a posição {{position}} de {{total}}.",
-    "resized": "{{column}} tem {{width}} px de largura."
+    "resized": "{{column}} tem {{width}} px de largura.",
+    "analysis": "Análise",
+    "fileStatus": "Arquivo"
   },
   "rating": {
     "stars_one": "{{count}} estrela",
@@ -105,7 +109,11 @@
     "emptyHint": "Importe uma pasta com suas músicas. A importação do Rekordbox, Serato e Traktor chega nas próximas atualizações.",
     "noResults": "Nenhuma faixa corresponde à busca",
     "noResultsHint": "Tente menos palavras ou confira os nomes dos campos (artist:, bpm:, key:, is:missing…).",
-    "missing": "Arquivo ausente"
+    "missing": "Arquivo ausente",
+    "compatibleKey": "tom compatível",
+    "statusSelection": "{{selected}} selecionadas / {{total}}",
+    "listDuration": "Total {{value}}",
+    "selectionDuration": "Seleção {{value}}"
   },
   "grid": {
     "sorted_one": "Ordenado por {{levels}}. {{formatted}} faixa",
@@ -143,7 +151,8 @@
     "historyMeta": "{{date}} · {{action}}",
     "historyMetaUndone": "{{date}} · {{action}} · desfeito",
     "field": "{{field}}",
-    "recipe": "Receita de edição…"
+    "recipe": "Receita de edição…",
+    "extra": "Extras"
   },
   "player": {
     "label": "Player",
@@ -197,7 +206,9 @@
     "syncRead": "Lendo um arquivo de app de DJ",
     "syncImport": "Importando de um app de DJ",
     "syncExport": "Exportando para um app de DJ",
-    "restoreBackup": "Restaurando um backup"
+    "restoreBackup": "Restaurando um backup",
+    "reloadTags": "Recarregando tags dos arquivos",
+    "brokenScan": "Verificando arquivos em busca de defeitos"
   },
   "palette": {
     "open": "Comandos",
@@ -244,6 +255,8 @@
       "removeFromPlaylist": "Remover seleção da playlist",
       "moveEntriesUp": "Subir seleção na playlist",
       "moveEntriesDown": "Descer seleção na playlist",
+      "customTags": "Ir para Tags personalizadas",
+      "tagPicker": "Filtrar tags na seleção…",
       "home": "Ir para o Início (saúde da biblioteca)",
       "genres": "Organizar gêneros",
       "artists": "Organizar artistas",
@@ -275,7 +288,11 @@
       "backupNow": "Fazer backup agora",
       "settings": "Abrir Configurações",
       "shortcutsHelp": "Atalhos de teclado",
-      "diagnostics": "Salvar pacote de diagnóstico…"
+      "diagnostics": "Salvar pacote de diagnóstico…",
+      "lockFields": "Bloquear campos da seleção…",
+      "unlockFields": "Desbloquear campos da seleção…",
+      "reloadTags": "Recarregar tags do arquivo…",
+      "broken": "Ir para Encontrar faixas com defeito"
     }
   },
   "history": {
@@ -290,7 +307,153 @@
     "cleanup": "Organizar valores",
     "recipe": "Receita de edição",
     "archive": "Arquivar faixas",
-    "mergeDuplicates": "Mesclar duplicatas"
+    "mergeDuplicates": "Mesclar duplicatas",
+    "merge": "Mesclar faixas duplicadas",
+    "playlist": "Alterar playlists",
+    "reloadTags": "Recarregar {{field}} dos arquivos",
+    "reloadFile": "Recarregar estado e duração dos arquivos",
+    "lockFields": "Bloquear campos",
+    "unlockFields": "Desbloquear campos"
+  },
+  "notifications": {
+    "button": "Notificações",
+    "buttonNew_one": "Notificações, {{formatted}} nova",
+    "buttonNew_other": "Notificações, {{formatted}} novas",
+    "title": "Alterações recentes",
+    "none": "Nenhuma alteração ainda. Edições, correções, mesclagens e importações aparecem aqui.",
+    "loadFailed": "Não foi possível carregar a lista de alterações.",
+    "changes_one": "{{formatted}} alteração",
+    "changes_other": "{{formatted}} alterações",
+    "undone": "Desfeita",
+    "undo": "Desfazer",
+    "undoLabel": "Desfazer: {{action}}",
+    "details": "Detalhes",
+    "detailsLabel": "Detalhes de: {{action}}",
+    "detailsTitle": "O que mudou: {{action}}",
+    "detailsGrid": "Alterações",
+    "detailsNoFields": "Nenhum valor de faixa mudou nesta ação.",
+    "detailsFailed": "Não foi possível carregar os detalhes.",
+    "empty": "(vazio)",
+    "untitled": "Sem título",
+    "col": {
+      "track": "Faixa",
+      "field": "Campo",
+      "old": "Antes",
+      "new": "Depois"
+    },
+    "field": {
+      "missing": "Arquivo ausente",
+      "incoming": "Em Incoming"
+    },
+    "other": {
+      "track_tag_one": "{{formatted}} atribuição de tag",
+      "track_tag_other": "{{formatted}} atribuições de tag",
+      "playlist_one": "{{formatted}} item de playlist",
+      "playlist_other": "{{formatted}} itens de playlist",
+      "playlist_track_one": "{{formatted}} item de playlist",
+      "playlist_track_other": "{{formatted}} itens de playlist",
+      "field_lock_one": "{{formatted}} bloqueio de campo",
+      "field_lock_other": "{{formatted}} bloqueios de campo",
+      "cue_one": "{{formatted}} cue",
+      "cue_other": "{{formatted}} cues",
+      "unknown_one": "{{formatted}} outra alteração ({{entity}})",
+      "unknown_other": "{{formatted}} outras alterações ({{entity}})"
+    },
+    "many": "{{formatted}}+",
+    "trackArtist": "{{title}} — {{artist}}",
+    "detailsTotal_one": "{{formatted}} alteração.",
+    "detailsTotal_other": "{{formatted}} alterações."
+  },
+  "reload": {
+    "title": "Recarregar tags do arquivo",
+    "intro_one": "Reler os arquivos de {{formatted}} faixa selecionada.",
+    "intro_other": "Reler os arquivos de {{formatted}} faixas selecionadas.",
+    "explain": "Escolha os campos a buscar de novo nos arquivos. Cada campo é uma etapa de desfazer separada, campos bloqueados são ignorados e arquivos ilegíveis são informados, sem interromper o processo.",
+    "all": "Todos os campos",
+    "fields": "Campos a recarregar",
+    "run_one": "Recarregar {{formatted}} campo",
+    "run_other": "Recarregar {{formatted}} campos",
+    "started_one": "Recarregando as tags de {{formatted}} faixa…",
+    "started_other": "Recarregando as tags de {{formatted}} faixas…",
+    "loadFailed": "Não foi possível carregar a lista de campos.",
+    "done": "Tags recarregadas.",
+    "changed_one": "{{formatted}} valor recarregado.",
+    "changed_other": "{{formatted}} valores recarregados.",
+    "locked_one": "{{formatted}} valor bloqueado ignorado.",
+    "locked_other": "{{formatted}} valores bloqueados ignorados.",
+    "missing_one": "{{formatted}} arquivo ausente.",
+    "missing_other": "{{formatted}} arquivos ausentes."
+  },
+  "broken": {
+    "title": "Encontrar faixas com defeito",
+    "intro": "Decodifica cada arquivo sem tocá-lo, para achar áudio danificado ou cortado antes que isso aconteça numa apresentação.",
+    "scope": "Verificar",
+    "scopeLibrary": "A biblioteca inteira",
+    "scopeSelection_one": "A {{formatted}} faixa selecionada",
+    "scopeSelection_other": "As {{formatted}} faixas selecionadas",
+    "recheck": "Verificar de novo os arquivos já considerados OK",
+    "start": "Iniciar verificação",
+    "running": "Verificando…",
+    "started": "Verificando arquivos em busca de defeitos. O andamento está em Tarefas em segundo plano.",
+    "scanDone": "Verificação de arquivos concluída.",
+    "counts": "Faixas por resultado",
+    "status": {
+      "ok": "OK",
+      "corrupt": "Corrompido",
+      "truncated": "Cortado",
+      "unreadable": "Ilegível",
+      "timeout": "Tempo esgotado"
+    },
+    "detail": {
+      "open_failed": "Não foi possível abrir",
+      "unsupported": "Formato não suportado",
+      "budget_exceeded": "Demorou demais",
+      "io_error": "Erro de leitura",
+      "decode_errors": "Erros de decodificação",
+      "decoder_failed": "O decodificador falhou",
+      "decoder_panic": "O decodificador travou",
+      "short_stream": "Menor que o declarado",
+      "no_audio": "Nenhum áudio encontrado"
+    },
+    "explain": {
+      "open_failed": "O arquivo não existe ou não pôde ser aberto.",
+      "unsupported": "Nenhum decodificador entende este formato ou codec.",
+      "budget_exceeded": "A verificação do arquivo levou mais de 30 segundos.",
+      "io_error": "O disco devolveu um erro durante a leitura.",
+      "decode_errors": "O decodificador achou mais quadros ruins do que um arquivo saudável tem.",
+      "decoder_failed": "O decodificador parou com um erro no meio do arquivo.",
+      "decoder_panic": "O decodificador travou neste arquivo; trate-o como danificado.",
+      "short_stream": "O áudio é mais curto do que o arquivo informa: provavelmente foi cortado.",
+      "no_audio": "O arquivo não tem faixa de áudio."
+    },
+    "detailsHelp": "O que significam os detalhes",
+    "col": {
+      "status": "Resultado",
+      "detail": "Detalhe"
+    },
+    "show": "Mostrar na biblioteca",
+    "archive_one": "Arquivar {{formatted}} faixa marcada",
+    "archive_other": "Arquivar {{formatted}} faixas marcadas",
+    "showing_one": "{{formatted}} faixa precisa de atenção.",
+    "showing_other": "{{formatted}} faixas precisam de atenção.",
+    "capped": "Mostrando as primeiras {{shown}} de {{total}} faixas. Use Mostrar na biblioteca para ver o resto.",
+    "gridLabel": "Faixas com defeito",
+    "none": "Nenhuma faixa com defeito encontrada.",
+    "neverScanned": "Nenhuma verificação ainda. Escolha o que verificar e use Iniciar verificação; os resultados ficam aqui entre as sessões.",
+    "loadFailed": "Não foi possível carregar o relatório.",
+    "csv": {
+      "title": "Título",
+      "artist": "Artista",
+      "status": "Resultado",
+      "detail": "Detalhe",
+      "copy": "Copiar relatório",
+      "copied_one": "Relatório de {{formatted}} faixa copiado.",
+      "copied_other": "Relatório de {{formatted}} faixas copiado.",
+      "failed": "Não foi possível copiar o relatório."
+    },
+    "scopeList_one": "A {{formatted}} faixa da lista atual",
+    "scopeList_other": "As {{formatted}} faixas da lista atual",
+    "listEmpty": "A lista atual está vazia."
   },
   "comingSoon": {
     "title": "Em breve",
@@ -361,7 +524,18 @@
     "keyMusical": "Tom musical",
     "path": "Local",
     "energy": "Energia",
-    "color": "Cor"
+    "color": "Cor",
+    "mix": "Mix",
+    "producer": "Produtor",
+    "lyricist": "Letrista",
+    "publisher": "Editora",
+    "comment2": "Comentário 2",
+    "extra1": "Extra 1",
+    "extra2": "Extra 2",
+    "danceability": "Dançabilidade",
+    "popularity": "Popularidade",
+    "happiness": "Alegria",
+    "dateArchived": "Data de arquivamento"
   },
   "edit": {
     "saved": "{{field}} salvo. Dá para desfazer.",
@@ -434,6 +608,24 @@
     "purple": "Roxo"
   },
   "tags": {
+    "page": {
+      "title": "Tags personalizadas",
+      "intro": "Escolha tags para achar faixas: qualquer tag dentro de uma categoria, todas as categorias escolhidas.",
+      "clear": "Limpar escolhas",
+      "show": "Mostrar faixas",
+      "showing_one": "Mostrando faixas de {{formatted}} tag escolhida.",
+      "showing_other": "Mostrando faixas de {{formatted}} tags escolhidas.",
+      "unsupportedName": "O nome desta tag tem vírgula ou aspas, que a busca de tags não consegue expressar."
+    },
+    "picker": {
+      "title": "Aplicar tags às faixas selecionadas",
+      "search": "Filtrar tags",
+      "placeholder": "Digite para filtrar tags…",
+      "results": "Tags encontradas",
+      "empty": "Nenhuma tag encontrada.",
+      "applied": "Na primeira faixa selecionada",
+      "hint": "Digite para filtrar. Enter alterna a tag destacada; 1–9 alternam uma tag numerada quando a lista tem o foco ou a caixa está vazia; Alt+1–9 alternam de qualquer lugar. Esc fecha."
+    },
     "title": "Tags",
     "manage": "Gerenciar tags",
     "empty": "Nenhuma tag ainda. Crie categorias e tags em Gerenciar tags.",
@@ -467,7 +659,10 @@
     "added_one": "{{tag}} adicionada a {{formatted}} faixa.",
     "added_other": "{{tag}} adicionada a {{formatted}} faixas.",
     "removed_one": "{{tag}} removida de {{formatted}} faixa.",
-    "removed_other": "{{tag}} removida de {{formatted}} faixas."
+    "removed_other": "{{tag}} removida de {{formatted}} faixas.",
+    "moveUp": "Mover {{name}} para cima",
+    "moveDown": "Mover {{name}} para baixo",
+    "movedTo": "{{name}} movido para a posição {{position}} de {{total}}."
   },
   "cues": {
     "hot": "Hot cue",
@@ -1622,5 +1817,54 @@
     "backups": "Mostrar backups",
     "diagnostics": "Salvar pacote de diagnóstico…",
     "shortcuts-help": "Atalhos de teclado"
+  },
+  "status": {
+    "analyzed": "Analisada",
+    "notAnalyzed": "Não analisada",
+    "file": {
+      "ok": "Arquivo OK",
+      "missing": "Arquivo ausente",
+      "archived": "Arquivada",
+      "broken": "Arquivo com defeito (falhou na checagem de decodificação)"
+    }
+  },
+  "filters": {
+    "label": "Filtros ativos",
+    "remove": "Remover filtro {{term}}",
+    "clear": "Limpar tudo",
+    "saveSmartlist": "Salvar como smartlist"
+  },
+  "locks": {
+    "lockField": "Bloquear {{field}}",
+    "lockedField": "{{field}} bloqueado.",
+    "unlockedField": "{{field}} desbloqueado.",
+    "sourceShort": "· {{source}}",
+    "source": {
+      "unknown": "desconhecida",
+      "user": "editado por você",
+      "file": "do arquivo",
+      "import": "importado",
+      "fix": "Correção inteligente",
+      "analyzer": "analisador",
+      "mik": "Mixed In Key",
+      "lookup": "busca online"
+    },
+    "skipped_one": "{{formatted}} valor bloqueado será ignorado.",
+    "skipped_other": "{{formatted}} valores bloqueados serão ignorados.",
+    "lockTitle_one": "Bloquear campos de {{formatted}} faixa",
+    "lockTitle_other": "Bloquear campos de {{formatted}} faixas",
+    "unlockTitle_one": "Desbloquear campos de {{formatted}} faixa",
+    "unlockTitle_other": "Desbloquear campos de {{formatted}} faixas",
+    "lockIntro": "Marque os campos a proteger. Campos bloqueados só mudam quando você os edita diretamente ou desfaz; importações, correções inteligentes e receitas os ignoram.",
+    "unlockIntro": "Marque os campos a liberar. Campos desbloqueados voltam a poder ser alterados por importações, correções inteligentes e receitas.",
+    "fields": "Campos",
+    "applyLock": "Bloquear",
+    "applyUnlock": "Desbloquear",
+    "doneLock_one": "Campos bloqueados em {{formatted}} faixa. Você pode desfazer.",
+    "doneLock_other": "Campos bloqueados em {{formatted}} faixas. Você pode desfazer.",
+    "doneUnlock_one": "Campos desbloqueados em {{formatted}} faixa. Você pode desfazer.",
+    "doneUnlock_other": "Campos desbloqueados em {{formatted}} faixas. Você pode desfazer.",
+    "lockTitleLoading": "Bloquear campos da seleção",
+    "unlockTitleLoading": "Desbloquear campos da seleção"
   }
 }

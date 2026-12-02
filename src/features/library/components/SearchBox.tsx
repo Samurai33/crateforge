@@ -69,6 +69,7 @@ export function SearchBox({ inputRef }: { inputRef: React.RefObject<HTMLInputEle
       >
         <Input
           ref={inputRef}
+          data-search-input=""
           // Escape with the suggestions closed clears the query (as the plain search field did);
           // with them open, the ComboBox closes them first.
           onKeyDown={(e) => {

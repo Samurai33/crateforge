@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -31,6 +31,61 @@ const fieldError = 'text-danger text-xs';
  * `inline`: the caller shows the error next to its field, so the dialog-level message stays quiet.
  */
 type Change = (p: Promise<unknown>, opts?: { done?: string; inline?: boolean }) => Promise<string | null>;
+/** Moves an item one place up (-1) or down (1) in its list (TAG-12; the keyboard path to reordering). */
+type Move = (direction: -1 | 1) => void;
+
+const iconBtn =
+  'flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-40';
+
+/** Move up / Move down buttons of one category or tag. `moveKey` lets focus follow the item. */
+function MoveButtons({
+  moveKey,
+  name,
+  isFirst,
+  isLast,
+  move,
+}: {
+  moveKey: string;
+  name: string;
+  isFirst: boolean;
+  isLast: boolean;
+  move: Move;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Button
+        data-move={`${moveKey}:up`}
+        aria-label={t('tags.moveUp', { name })}
+        isDisabled={isFirst}
+        onPress={() => move(-1)}
+        className={iconBtn}
+      >
+        <ArrowUp aria-hidden="true" size={14} />
+      </Button>
+      <Button
+        data-move={`${moveKey}:down`}
+        aria-label={t('tags.moveDown', { name })}
+        isDisabled={isLast}
+        onPress={() => move(1)}
+        className={iconBtn}
+      >
+        <ArrowDown aria-hidden="true" size={14} />
+      </Button>
+    </>
+  );
+}
+
+/** The ids with the item at `index` swapped one place in `direction`. */
+function moved<T>(ids: T[], index: number, direction: -1 | 1): T[] {
+  const next = [...ids];
+  const to = index + direction;
+  const [item] = next.splice(index, 1);
+  if (item !== undefined && to >= 0 && to <= next.length) {
+    next.splice(to, 0, item);
+  }
+  return next;
+}
 
 /** Create, rename, color and delete tag categories and tags (TAG-03). */
 export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
@@ -51,6 +106,26 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
       setNewCategoryError(null);
     }
   }, [open]);
+
+  // After a move the list re-renders: put focus back on the button that was used (or its twin
+  // when the item reached the end of the list and that button is now disabled).
+  const focusAfter = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the refetched list lands
+  useEffect(() => {
+    const key = focusAfter.current;
+    if (key === null) {
+      return;
+    }
+    focusAfter.current = null;
+    const twin = key.endsWith(':up') ? key.replace(/:up$/, ':down') : key.replace(/:down$/, ':up');
+    for (const k of [key, twin]) {
+      const el = document.querySelector<HTMLButtonElement>(`[data-move="${CSS.escape(k)}"]`);
+      if (el && !el.disabled) {
+        el.focus();
+        return;
+      }
+    }
+  }, [tags.data]);
 
   const change: Change = (p, opts = {}) =>
     p.then(
@@ -88,8 +163,57 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
             {t('tags.manageTitle')}
           </Heading>
           <p className="text-fg-muted">{t('tags.manageIntro')}</p>
-          {(tags.data ?? []).map((c) => (
-            <CategoryEditor key={c.id} category={c} change={change} />
+          {(tags.data ?? []).map((c, i, all) => (
+            <CategoryEditor
+              key={c.id}
+              category={c}
+              change={change}
+              isFirst={i === 0}
+              isLast={i === all.length - 1}
+              moveCategory={(direction) => {
+                focusAfter.current = `cat${c.id}:${direction < 0 ? 'up' : 'down'}`;
+                void change(
+                  commands.tagCategoriesReorder(
+                    moved(
+                      all.map((x) => x.id),
+                      i,
+                      direction,
+                    ),
+                  ),
+                  {
+                    done: t('tags.movedTo', {
+                      name: c.name,
+                      position: i + direction + 1,
+                      total: all.length,
+                    }),
+                  },
+                );
+              }}
+              moveTag={(tagIndex, direction) => {
+                const tag = c.tags[tagIndex];
+                if (tag === undefined) {
+                  return;
+                }
+                focusAfter.current = `tag${tag.id}:${direction < 0 ? 'up' : 'down'}`;
+                void change(
+                  commands.tagsReorder(
+                    c.id,
+                    moved(
+                      c.tags.map((x) => x.id),
+                      tagIndex,
+                      direction,
+                    ),
+                  ),
+                  {
+                    done: t('tags.movedTo', {
+                      name: tag.name,
+                      position: tagIndex + direction + 1,
+                      total: c.tags.length,
+                    }),
+                  },
+                );
+              }}
+            />
           ))}
           <form
             className="flex items-start gap-2"
@@ -186,7 +310,21 @@ function NameField({
   );
 }
 
-function CategoryEditor({ category, change }: { category: TagCategory; change: Change }) {
+function CategoryEditor({
+  category,
+  change,
+  isFirst,
+  isLast,
+  moveCategory,
+  moveTag,
+}: {
+  category: TagCategory;
+  change: Change;
+  isFirst: boolean;
+  isLast: boolean;
+  moveCategory: Move;
+  moveTag: (index: number, direction: -1 | 1) => void;
+}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
   const [newTag, setNewTag] = useState('');
@@ -208,6 +346,15 @@ function CategoryEditor({ category, change }: { category: TagCategory; change: C
             onChange={(c) => void change(commands.tagCategoryUpdate(id, category.name, c))}
           />
         </div>
+        <div className="mt-5 flex">
+          <MoveButtons
+            moveKey={`cat${category.id}`}
+            name={category.name}
+            isFirst={isFirst}
+            isLast={isLast}
+            move={moveCategory}
+          />
+        </div>
         <ConfirmDelete
           label={t('tags.deleteCategory', { name: category.name })}
           title={t('tags.confirmDeleteCategoryTitle', { name: category.name })}
@@ -221,8 +368,15 @@ function CategoryEditor({ category, change }: { category: TagCategory; change: C
         />
       </div>
       <ul className="flex flex-col gap-1">
-        {category.tags.map((tag) => (
-          <TagRow key={tag.id} tag={tag} change={change} />
+        {category.tags.map((tag, i) => (
+          <TagRow
+            key={tag.id}
+            tag={tag}
+            change={change}
+            isFirst={i === 0}
+            isLast={i === category.tags.length - 1}
+            move={(direction) => moveTag(i, direction)}
+          />
         ))}
       </ul>
       <form
@@ -264,7 +418,19 @@ function CategoryEditor({ category, change }: { category: TagCategory; change: C
   );
 }
 
-function TagRow({ tag, change }: { tag: TagCategory['tags'][number]; change: Change }) {
+function TagRow({
+  tag,
+  change,
+  isFirst,
+  isLast,
+  move,
+}: {
+  tag: TagCategory['tags'][number];
+  change: Change;
+  isFirst: boolean;
+  isLast: boolean;
+  move: Move;
+}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
   const id = tag.id ?? 0;
@@ -278,6 +444,7 @@ function TagRow({ tag, change }: { tag: TagCategory['tags'][number]; change: Cha
         save={(name) => change(commands.tagRename(id, name), { inline: true })}
       />
       <span className="mt-2 shrink-0 text-fg-muted text-xs tabular-nums">{t('tags.count', tracks)}</span>
+      <MoveButtons moveKey={`tag${tag.id}`} name={tag.name} isFirst={isFirst} isLast={isLast} move={move} />
       <ConfirmDelete
         label={t('tags.deleteTag', { name: tag.name })}
         title={t('tags.confirmDeleteTagTitle', { name: tag.name })}

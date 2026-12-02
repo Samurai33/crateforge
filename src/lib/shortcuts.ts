@@ -22,6 +22,8 @@ export type ShortcutId =
   | 'shift+arrowleft'
   | 'shift+arrowright'
   | 'f2'
+  /** Type-to-filter tag popup for the selection (TAG-12). */
+  | 't'
   /** Primary action of the open dialog (Import, Export). */
   | 'mod+enter'
   /** Rate the selection 0–5 stars. */
@@ -131,7 +133,7 @@ function isPlain(combo: string): boolean {
 const OWNS_SPACE =
   'input:not([type="range"]), textarea, select, button, a[href], [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"]';
 const OWNS_PLAIN_KEYS =
-  'input, textarea, select, button, a[href], [contenteditable="true"], [role="slider"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"]';
+  'input, textarea, select, button, a[href], [contenteditable="true"], [role="slider"], [role="menu"], [role="listbox"], [role="dialog"], [role="columnheader"], [role="treegrid"]';
 
 const KEY_LABEL: Record<string, [mac: string, other: string]> = {
   mod: ['⌘', 'Ctrl'],

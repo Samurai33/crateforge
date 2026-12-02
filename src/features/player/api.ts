@@ -96,6 +96,7 @@ export function usePlayerActions(): PlayerActions {
           title: row.title,
           artist: row.artist,
           bpm: row.bpm,
+          key: row.key,
           art: row.art,
         });
         commands.playerLoad(row.id, true).catch(report);

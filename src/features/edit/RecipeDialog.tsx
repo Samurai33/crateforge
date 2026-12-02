@@ -29,7 +29,7 @@ import {
 } from '../../bindings';
 import { toApiError } from '../../lib/api';
 import { formatCount, formatDate } from '../../lib/format';
-import { FIELD_LABEL, targetIds } from './shared';
+import { FIELD_LABEL, LockedNote, targetIds } from './shared';
 
 const btn =
   'flex min-h-8 items-center gap-1.5 rounded-md border border-border-strong px-3 outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
@@ -652,6 +652,7 @@ function Preview({ preview }: { preview: RecipePreview }) {
           ))}
         </ul>
       )}
+      <LockedNote count={preview.lockedSkipped} />
       {preview.changes > preview.sample.length && (
         <p className="text-fg-muted text-xs">
           {t('edit.preview.more', {

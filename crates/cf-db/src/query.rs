@@ -21,12 +21,24 @@ pub enum Field {
     Composer,
     Grouping,
     Comment,
+    Mix,
+    Producer,
+    Lyricist,
+    Publisher,
+    Comment2,
+    Extra1,
+    Extra2,
     Format,
     Path,
     Year,
     Bpm,
     Rating,
     Energy,
+    Danceability,
+    Popularity,
+    Happiness,
+    /// Date archived: `YYYY-MM-DD` (that whole day, UTC), `a..b` range, or epoch ms.
+    Archived,
     Bitrate,
     /// Seconds (or `m:ss`) in queries, milliseconds in the table.
     Duration,
@@ -48,12 +60,23 @@ pub const FIELD_NAMES: &[(&str, Field)] = &[
     ("composer", Field::Composer),
     ("grouping", Field::Grouping),
     ("comment", Field::Comment),
+    ("mix", Field::Mix),
+    ("producer", Field::Producer),
+    ("lyricist", Field::Lyricist),
+    ("publisher", Field::Publisher),
+    ("comment2", Field::Comment2),
+    ("extra1", Field::Extra1),
+    ("extra2", Field::Extra2),
     ("format", Field::Format),
     ("path", Field::Path),
     ("year", Field::Year),
     ("bpm", Field::Bpm),
     ("rating", Field::Rating),
     ("energy", Field::Energy),
+    ("danceability", Field::Danceability),
+    ("popularity", Field::Popularity),
+    ("happiness", Field::Happiness),
+    ("archived", Field::Archived),
     ("bitrate", Field::Bitrate),
     ("duration", Field::Duration),
     ("time", Field::Duration),
@@ -75,6 +98,17 @@ impl Field {
             Self::Composer => "t.composer",
             Self::Grouping => "t.grouping",
             Self::Comment => "t.comment",
+            Self::Mix => "t.mix",
+            Self::Producer => "t.producer",
+            Self::Lyricist => "t.lyricist",
+            Self::Publisher => "t.publisher",
+            Self::Comment2 => "t.comment2",
+            Self::Extra1 => "t.extra1",
+            Self::Extra2 => "t.extra2",
+            Self::Danceability => "t.danceability",
+            Self::Popularity => "t.popularity",
+            Self::Happiness => "t.happiness",
+            Self::Archived => "t.date_archived",
             Self::Format => "t.format",
             Self::Path => "t.path",
             Self::Year => "t.year",
@@ -91,7 +125,16 @@ impl Field {
     pub fn is_numeric(self) -> bool {
         matches!(
             self,
-            Self::Year | Self::Bpm | Self::Rating | Self::Energy | Self::Bitrate | Self::Duration
+            Self::Year
+                | Self::Bpm
+                | Self::Rating
+                | Self::Energy
+                | Self::Danceability
+                | Self::Popularity
+                | Self::Happiness
+                | Self::Archived
+                | Self::Bitrate
+                | Self::Duration
         )
     }
 
@@ -105,8 +148,11 @@ impl Field {
 
 /// `is:` / `has:` / `no:` values.
 pub const FLAG_NAMES: &[&str] = &[
-    "missing", "incoming", "art", "cues", "color", "analyzed", "archived",
+    "missing", "incoming", "art", "cues", "color", "analyzed", "archived", "locked", "broken",
 ];
+
+/// `check:` values (the `track_check.status` set, LIB-20).
+pub const CHECK_STATUSES: &[&str] = &["ok", "corrupt", "truncated", "unreadable", "timeout"];
 
 /// Condition that hides archived tracks (LIB-16); added unless the search asks for them.
 pub(crate) const LIVE_SQL: &str = "t.date_archived IS NULL";
@@ -196,10 +242,75 @@ pub(crate) fn parse_rule(input: &str) -> Filter {
     filter
 }
 
+/// One parsed term of a search, for the active-filters bar (LIB-18).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryTerm {
+    /// The term exactly as typed, quotes and leading `-` included: the UI removes a filter by
+    /// deleting this text from the search string.
+    pub raw: String,
+    /// Byte offsets of `raw` in the query string (UTF-8; JS strings are UTF-16, so prefer `raw`).
+    pub start: u32,
+    pub end: u32,
+    /// Lowercased field / `is` / `has` / `no` / `tag` / `locked` / `check` name for a structured
+    /// term, `None` for free text.
+    pub field: Option<String>,
+    pub negated: bool,
+    pub free_text: bool,
+}
+
+/// The terms [`parse`] understands in `input` (same tokenizer and limits). Terms that don't
+/// filter anything are left out.
+pub fn query_explain(input: &str) -> Vec<QueryTerm> {
+    let mut out = Vec::new();
+    for token in tokenize(input).into_iter().take(MAX_TERMS) {
+        let (negated, body) = match token.text.strip_prefix('-') {
+            Some(rest) if !token.quoted && !rest.is_empty() => (true, rest),
+            _ => (false, token.text.as_str()),
+        };
+        let structured_hit = if token.quoted {
+            None
+        } else {
+            structured(body, &mut Vec::new()).map(|_| term_name(body))
+        };
+        let free_text = structured_hit.is_none();
+        if free_text && fts_term(body, token.quoted).is_none() {
+            continue;
+        }
+        out.push(QueryTerm {
+            raw: input
+                .get(token.start..token.end)
+                .unwrap_or_default()
+                .to_owned(),
+            start: u32::try_from(token.start).unwrap_or(u32::MAX),
+            end: u32::try_from(token.end).unwrap_or(u32::MAX),
+            field: structured_hit,
+            negated,
+            free_text,
+        });
+    }
+    out
+}
+
+/// Name before the operator of a structured term.
+fn term_name(body: &str) -> String {
+    for op in [">=", "<=", ">", "<"] {
+        if let Some((name, _)) = body.split_once(op) {
+            return name.to_ascii_lowercase();
+        }
+    }
+    body.split_once(':')
+        .map(|(n, _)| n.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
 #[derive(Debug)]
 struct Token {
     text: String,
     quoted: bool,
+    /// Byte range of the token in the input, quotes included.
+    start: usize,
+    end: usize,
 }
 
 /// Splits on whitespace; `"…"` keeps spaces (also as a value: `artist:"daft punk"`).
@@ -208,7 +319,13 @@ fn tokenize(input: &str) -> Vec<Token> {
     let mut cur = String::new();
     let mut in_quotes = false;
     let mut whole_quoted = false;
-    for c in input.chars() {
+    let mut start = 0;
+    let mut began = false;
+    for (i, c) in input.char_indices() {
+        if !began && (in_quotes || !c.is_whitespace()) {
+            began = true;
+            start = i;
+        }
         match c {
             '"' => {
                 if !in_quotes && cur.is_empty() {
@@ -221,9 +338,12 @@ fn tokenize(input: &str) -> Vec<Token> {
                     out.push(Token {
                         text: std::mem::take(&mut cur),
                         quoted: whole_quoted,
+                        start,
+                        end: i,
                     });
                 }
                 whole_quoted = false;
+                began = false;
             }
             c => cur.push(c),
         }
@@ -232,6 +352,8 @@ fn tokenize(input: &str) -> Vec<Token> {
         out.push(Token {
             text: cur,
             quoted: whole_quoted,
+            start,
+            end: input.len(),
         });
     }
     out
@@ -254,13 +376,50 @@ fn structured(body: &str, params: &mut Vec<SqlValue>) -> Option<String> {
     match name.to_ascii_lowercase().as_str() {
         "is" | "has" => flag(value, true),
         "no" => flag(value, false),
+        "locked" => {
+            let columns: Vec<&str> = value
+                .split(',')
+                .filter_map(|v| Field::by_name(v).map(|f| f.column().trim_start_matches("t.")))
+                .take(24)
+                .collect();
+            if columns.is_empty() {
+                return None;
+            }
+            let mut parts = Vec::with_capacity(columns.len());
+            for c in columns {
+                params.push(SqlValue::Text(c.to_owned()));
+                parts.push(
+                    "EXISTS (SELECT 1 FROM field_meta m WHERE m.track_id = t.id AND m.locked = 1 \
+                     AND m.field = ?)",
+                );
+            }
+            Some(format!("({})", parts.join(" OR ")))
+        }
+        "check" => {
+            let status = CHECK_STATUSES
+                .iter()
+                .find(|c| c.eq_ignore_ascii_case(value))?;
+            params.push(SqlValue::Text((*status).to_owned()));
+            Some("t.id IN (SELECT track_id FROM track_check WHERE status = ?)".into())
+        }
         "tag" => {
-            params.push(SqlValue::Text(value.to_owned()));
-            Some(
-                "t.id IN (SELECT tt.track_id FROM track_tag tt JOIN tag g ON g.id = tt.tag_id \
-                 WHERE g.name = ? COLLATE NOCASE)"
-                    .into(),
-            )
+            // `tag:a,b` = any of the listed tags (a quoted name may hold spaces).
+            let names: Vec<&str> = value
+                .split(',')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .take(24)
+                .collect();
+            if names.is_empty() {
+                return None;
+            }
+            for n in &names {
+                params.push(SqlValue::Text((*n).to_owned()));
+            }
+            Some(format!(
+                "t.id IN (SELECT tt.track_id FROM track_tag tt JOIN tag g ON g.id = tt.tag_id                  WHERE g.name COLLATE NOCASE IN ({}))",
+                vec!["?"; names.len()].join(", ")
+            ))
         }
         _ => {
             let field = Field::by_name(name)?;
@@ -278,6 +437,10 @@ fn flag(value: &str, present: bool) -> Option<String> {
         "color" => "t.color IS NOT NULL",
         "analyzed" => crate::health::ANALYZED_SQL,
         "archived" => "t.date_archived IS NOT NULL",
+        "locked" => "EXISTS (SELECT 1 FROM field_meta m WHERE m.track_id = t.id AND m.locked = 1)",
+        "broken" => {
+            "EXISTS (SELECT 1 FROM track_check k WHERE k.track_id = t.id AND k.status != 'ok')"
+        }
         _ => return None,
     };
     Some(if present {
@@ -320,6 +483,17 @@ fn single(field: Field, value: &str, params: &mut Vec<SqlValue>) -> Option<Strin
         params.push(SqlValue::Text(key.camelot.to_owned()));
         return Some(format!("{col} = ?"));
     }
+    if field == Field::Archived {
+        if let Some((a, b)) = value.split_once("..") {
+            params.push(SqlValue::Integer(date_or_ms(a)?));
+            params.push(SqlValue::Integer(date_or_ms(b)? + day_len(b)));
+            return Some(format!("{col} BETWEEN ? AND ?"));
+        }
+        let lo = date_or_ms(value)?;
+        params.push(SqlValue::Integer(lo));
+        params.push(SqlValue::Integer(lo + day_len(value)));
+        return Some(format!("{col} BETWEEN ? AND ?"));
+    }
     if field.is_numeric() {
         // Range `a-b` (a `-` that isn't a leading sign).
         if let Some((a, b)) = value
@@ -358,9 +532,45 @@ fn single(field: Field, value: &str, params: &mut Vec<SqlValue>) -> Option<Strin
     Some(format!("{col} LIKE ? ESCAPE '\\'"))
 }
 
+const DAY_MS: i64 = 86_400_000;
+
+/// `YYYY-MM-DD` → epoch ms of that day's start (UTC), or a plain integer (epoch ms).
+fn date_or_ms(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if !text.contains('-') {
+        return text.parse::<i64>().ok().filter(|v| v.abs() < i64::MAX / 4);
+    }
+    let mut it = text.split('-');
+    let y: i64 = it.next()?.parse().ok()?;
+    let m: i64 = it.next()?.parse().ok()?;
+    let d: i64 = it.next()?.parse().ok()?;
+    if it.next().is_some()
+        || !(1970..=2999).contains(&y)
+        || !(1..=12).contains(&m)
+        || !(1..=31).contains(&d)
+    {
+        return None;
+    }
+    // Days since the epoch (proleptic Gregorian, Hinnant's algorithm).
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146_097 + doe - 719_468) * DAY_MS)
+}
+
+/// How far a `date_or_ms` value extends: a day for a date, nothing for epoch ms.
+fn day_len(text: &str) -> i64 {
+    if text.contains('-') { DAY_MS - 1 } else { 0 }
+}
+
 /// Number in the field's stored unit: durations accept `m:ss` or seconds.
 fn number(field: Field, text: &str) -> Option<SqlValue> {
     let text = text.trim();
+    if field == Field::Archived {
+        return date_or_ms(text).map(SqlValue::Integer);
+    }
     if field == Field::Duration {
         let secs = match text.split_once(':') {
             Some((m, s)) => m.parse::<f64>().ok()? * 60.0 + s.parse::<f64>().ok()?,
@@ -417,7 +627,7 @@ pub struct Suggestion {
 }
 
 const MAX_SUGGESTIONS: usize = 8;
-const PREFIXES: &[&str] = &["is", "has", "no", "tag"];
+const PREFIXES: &[&str] = &["is", "has", "no", "tag", "locked", "check"];
 
 impl crate::Db {
     /// Completions for the last word of `input` (LIB-13): field names, `is:`/`no:` flags, tag
@@ -463,6 +673,18 @@ impl crate::Db {
         let starts = |v: &str| v.to_lowercase().starts_with(&partial.to_lowercase());
         let values: Vec<String> = match name_lc.as_str() {
             "is" | "has" | "no" => FLAG_NAMES.iter().filter(|f| starts(f)).map(|f| (*f).to_owned()).collect(),
+            "check" => CHECK_STATUSES
+                .iter()
+                .filter(|c| starts(c))
+                .map(|c| (*c).to_owned())
+                .collect(),
+            "locked" => FIELD_NAMES
+                .iter()
+                .map(|(n, _)| *n)
+                .filter(|n| starts(n))
+                .take(MAX_SUGGESTIONS)
+                .map(str::to_owned)
+                .collect(),
             "tag" => self.read(|c| {
                 distinct(c, "SELECT name FROM tag WHERE name LIKE ? ESCAPE '\\' GROUP BY name ORDER BY name LIMIT 8", partial)
             })?,
@@ -583,5 +805,13 @@ mod tests {
             "WHERE t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?) AND t.date_archived IS NULL"
         );
         assert_eq!(sql("  ").0, "WHERE t.date_archived IS NULL");
+    }
+
+    #[test]
+    fn tag_lists_are_any_of() {
+        let (w, p) = sql("tag:\"deep house\",vocal -tag:a,b tag:x");
+        assert!(w.contains("IN (?, ?))") && w.contains("NOT (t.id IN"));
+        assert_eq!(p[0], SqlValue::Text("deep house".into()));
+        assert_eq!(p.len(), 5);
     }
 }

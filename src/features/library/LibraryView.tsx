@@ -9,25 +9,29 @@ import {
   ListPlus,
   Minus,
   SlidersHorizontal,
-  Zap,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from '../../bindings';
 import { Grid, type GridSort } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
-import { formatCount } from '../../lib/format';
+import { formatCount, formatTotalDuration } from '../../lib/format';
+import { freeTextTerms } from '../../lib/highlight';
+import { useSettings } from '../../lib/settings';
 import { isModKey } from '../../lib/shortcuts';
-import { toRanges } from '../edit/shared';
+import { listKeyOf, useViewMemory, type ViewMemory } from '../../lib/viewMemory';
+import { targetIds, toRanges } from '../edit/shared';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
-import { searchRules, useListAction, useLists } from '../playlists/api';
+import { usePlayer } from '../player/store';
+import { useListAction, useLists } from '../playlists/api';
 import { TRACKS_TYPE } from '../playlists/components/PlaylistTree';
 import { useListUi } from '../playlists/store';
 import { resolvedLayout, useColumnCatalog, visibleColumns } from './columns';
 import { ColumnsMenu } from './components/ColumnsMenu';
+import { FiltersBar } from './components/FiltersBar';
 import { useImportFolder } from './useImport';
 import { sourceOf, useTrackWindow } from './useTrackWindow';
 
@@ -79,7 +83,12 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     onSelectTrack(activeTrack, selection.size);
   }, [activeTrack, selection.size, onSelectTrack]);
 
-  const catalog = useColumnCatalog();
+  // Cell extras: search matches (LIB-18) and the key loaded in the player (compatible-key pill).
+  const terms = useMemo(() => freeTextTerms(search), [search]);
+  const playingKey = usePlayer((s) => s.nowPlaying?.key ?? null);
+  const mixing = useSettings().data?.mixing ?? 'harmonic';
+  const cellContext = useMemo(() => ({ terms, playingKey, mixing }), [terms, playingKey, mixing]);
+  const catalog = useColumnCatalog(cellContext);
   const layout = useUi((s) => s.columns);
   const setColumns = useUi((s) => s.setColumns);
   const columns = useMemo(() => visibleColumns(catalog, layout), [catalog, layout]);
@@ -157,10 +166,80 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     },
     [catalog, getRow, queryClient, refresh, setStatus, t],
   );
-  const onSelectionChange = useCallback((next: Set<number>, index: number) => {
-    setSelection(next);
-    setActiveIndex(index);
-  }, []);
+  // ---- per-list view memory (LIB-18): scroll offset and focused row; search/sort live in the store ----
+  const remember = useViewMemory((s) => s.remember);
+  const listKey = listKeyOf(listId);
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  const [toRestore, setToRestore] = useState<ViewMemory | null>(null);
+  const [restore, setRestore] = useState<{ top: number; active: number; nonce: number } | undefined>(
+    undefined,
+  );
+  // The list changed (or the view mounted): fetch what we remembered of it.
+  useEffect(() => {
+    const m = useViewMemory.getState().entries[listKey];
+    setToRestore(m && (m.scrollTop > 0 || m.focusedId !== null) ? m : null);
+  }, [listKey]);
+  const total1 = data.total;
+  const wantedIndex =
+    toRestore && total1 !== undefined && total1 > 0
+      ? Math.min(toRestore.focusedIndex, total1 - 1)
+      : undefined;
+  const wantedRow = wantedIndex === undefined ? undefined : getRow(wantedIndex);
+  const { onRangeChange } = data;
+  useEffect(() => {
+    if (!toRestore || wantedIndex === undefined) {
+      return;
+    }
+    if (toRestore.focusedId !== null && wantedRow === undefined) {
+      onRangeChange(wantedIndex, wantedIndex); // fetch that window first, then decide
+      return;
+    }
+    const sameRow = toRestore.focusedId !== null && wantedRow?.id === toRestore.focusedId;
+    setRestore((r) => ({
+      top: toRestore.scrollTop,
+      active: sameRow ? wantedIndex : -1,
+      nonce: (r?.nonce ?? 0) + 1,
+    }));
+    setToRestore(null);
+  }, [onRangeChange, toRestore, wantedIndex, wantedRow]);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onScrollTop = useCallback(
+    (top: number) => {
+      if (toRestore) {
+        return; // still restoring: don't overwrite what we are about to apply
+      }
+      const key = listKeyRef.current;
+      clearTimeout(scrollTimer.current);
+      scrollTimer.current = setTimeout(() => remember(key, { scrollTop: Math.round(top) }), 150);
+    },
+    [remember, toRestore],
+  );
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
+  const onActiveRemember = useCallback(
+    (index: number) => {
+      const row = getRow(index);
+      if (row?.id != null) {
+        remember(listKeyRef.current, { focusedId: row.id, focusedIndex: index });
+      }
+    },
+    [getRow, remember],
+  );
+  const onSelectionChange = useCallback(
+    (next: Set<number>, index: number) => {
+      setSelection(next);
+      setActiveIndex(index);
+      onActiveRemember(index);
+    },
+    [onActiveRemember],
+  );
+  const onActiveChange = useCallback(
+    (index: number) => {
+      setActiveIndex(index);
+      onActiveRemember(index);
+    },
+    [onActiveRemember],
+  );
 
   // Enter / double-click plays the row (UX.md §2: Enter opens/plays).
   const onActivate = useCallback(
@@ -296,11 +375,6 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
         <h1 id="library-heading" className="font-semibold text-base">
           {current?.name ?? t('nav.library')}
         </h1>
-        <p className="text-fg-muted" aria-live="polite">
-          {data.total === undefined
-            ? t('app.loading')
-            : t('library.count', { count: total, formatted: formatCount(total, locale) })}
-        </p>
         <span className="flex-1" />
         {isPlaylist && (
           <>
@@ -354,23 +428,6 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
             {t('smart.edit')}
           </Button>
         )}
-        {search.trim() !== '' && (
-          <Button
-            onPress={() =>
-              openListDialog({
-                kind: 'rules',
-                id: null,
-                name: search.trim().slice(0, 128),
-                parent: null,
-                rules: searchRules(search, listId),
-              })
-            }
-            className={headerBtn}
-          >
-            <Zap aria-hidden="true" size={14} />
-            {t('lists.saveSearch')}
-          </Button>
-        )}
         <Button onPress={() => openListDialog({ kind: 'addTo' })} className={headerBtn}>
           <ListPlus aria-hidden="true" size={14} />
           {t('lists.addTo')}
@@ -383,13 +440,8 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           <Bookmark aria-hidden="true" size={14} />
           {t('views.save')}
         </Button>
-        {/* not live: the grid already announces selection changes per row */}
-        {selection.size > 1 && (
-          <p className="text-fg-muted">
-            {t('library.selected', { count: selection.size, formatted: formatCount(selection.size, locale) })}
-          </p>
-        )}
       </header>
+      <FiltersBar />
       {data.missing > 0 && <MissingBanner count={data.missing} />}
       {data.error && (
         <p role="alert" className="mx-3 mb-2 rounded-md border border-danger px-3 py-2 text-danger">
@@ -414,7 +466,9 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onCellEdit={onCellEdit}
           selection={selection}
           onSelectionChange={onSelectionChange}
-          onActiveChange={setActiveIndex}
+          onActiveChange={onActiveChange}
+          restore={restore}
+          onScrollTop={onScrollTop}
           onActivate={onActivate}
           onRowDragStart={onRowDragStart}
           focusRow={focusRow}
@@ -429,7 +483,76 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           }
         />
       </div>
+      <StatusBar
+        name={current?.name ?? t('nav.library')}
+        total={data.total}
+        durationMs={data.totalDurationMs}
+        selected={selection.size}
+      />
     </section>
+  );
+}
+
+/**
+ * List name · n selected / total · total duration (and the selection's when more than one is
+ * selected). The count is the only live part; the selection is announced by the grid itself.
+ */
+function StatusBar({
+  name,
+  total,
+  durationMs,
+  selected,
+}: {
+  name: string;
+  total: number | undefined;
+  durationMs: number | null;
+  selected: number;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? 'en';
+  const selection = useUi((s) => s.selection);
+  const [selectedMs, setSelectedMs] = useState<number | null>(null);
+  // Debounced, and only when the selection changes: ids of a big selection are not free.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `selection` (the store's copy) is the trigger
+  useEffect(() => {
+    if (selected < 2) {
+      setSelectedMs(null);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => {
+      targetIds(false)
+        .then((ids) => (ids.length > 0 ? commands.tracksDuration(ids) : null))
+        .then(
+          (ms) => !stale && setSelectedMs(ms),
+          () => !stale && setSelectedMs(null),
+        );
+    }, 150);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [selection, selected]);
+  const fmt = (n: number) => formatCount(n, locale);
+  return (
+    <footer className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-border border-t px-3 py-1 text-fg-muted text-xs">
+      <span className="truncate font-semibold">{name}</span>
+      <span>
+        {total === undefined
+          ? t('app.loading')
+          : t('library.statusSelection', { selected: fmt(selected), total: fmt(total) })}
+      </span>
+      {/* only the list size is live; the grid announces selection changes per row */}
+      <span aria-live="polite" className="sr-only">
+        {total === undefined ? '' : t('library.count', { count: total, formatted: fmt(total) })}
+      </span>
+      {durationMs !== null && (
+        <span>{t('library.listDuration', { value: formatTotalDuration(durationMs, locale) })}</span>
+      )}
+      {selected > 1 && selectedMs !== null && (
+        <span>{t('library.selectionDuration', { value: formatTotalDuration(selectedMs, locale) })}</span>
+      )}
+    </footer>
   );
 }
 

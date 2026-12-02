@@ -36,6 +36,9 @@
   --cf-selection: oklch(0.38 0.09 250);
   --cf-selection-fg: oklch(0.98 0.005 260);
   --cf-scrim: oklch(0 0 0 / 0.5);
+  /* Search-match highlight (LIB-18): paired bg/fg; <mark> also underlines, so never color alone. */
+  --cf-match: oklch(0.8 0.14 90);
+  --cf-match-fg: oklch(0.2 0.02 90);
   /* Waveform bands (ANA-01); decorative — position is also given as text and by the slider. */
   --cf-wave-low: oklch(0.62 0.16 255);
   --cf-wave-mid: oklch(0.78 0.14 70);
@@ -60,6 +63,8 @@
     --cf-selection: oklch(0.88 0.05 250);
     --cf-selection-fg: oklch(0.2 0.03 260);
     --cf-scrim: oklch(0 0 0 / 0.35);
+    --cf-match: oklch(0.88 0.13 95);
+    --cf-match-fg: oklch(0.2 0.02 90);
     --cf-wave-low: oklch(0.5 0.17 255);
     --cf-wave-mid: oklch(0.65 0.15 60);
     --cf-wave-high: oklch(0.3 0.02 260);
@@ -81,6 +86,8 @@
   --cf-selection: oklch(0.88 0.05 250);
   --cf-selection-fg: oklch(0.2 0.03 260);
   --cf-scrim: oklch(0 0 0 / 0.35);
+  --cf-match: oklch(0.88 0.13 95);
+  --cf-match-fg: oklch(0.2 0.02 90);
   --cf-wave-low: oklch(0.5 0.17 255);
   --cf-wave-mid: oklch(0.65 0.15 60);
   --cf-wave-high: oklch(0.3 0.02 260);

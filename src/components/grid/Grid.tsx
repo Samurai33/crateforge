@@ -80,6 +80,11 @@ export interface GridProps<R> {
   focusRow?: { index: number; nonce: number };
   /** Changing this (e.g. the query) resets focus to the top and scrolls to the start. */
   resetKey?: string;
+  /** Put the grid back where the user left it (per-list view memory): scroll offset and active row
+   *  (`-1` = leave focus alone). Applied once per `nonce`, as soon as there are rows. */
+  restore?: { top: number; active: number; nonce: number } | undefined;
+  /** The vertical scroll offset changed (raw, unthrottled). */
+  onScrollTop?: (top: number) => void;
   /** Shown instead of rows when `rowCount` is 0. */
   empty?: ReactNode;
   /** Text shown in loading rows (translated). */
@@ -138,6 +143,8 @@ export function Grid<R>({
   onRowDragStart,
   focusRow,
   resetKey,
+  restore,
+  onScrollTop,
   empty,
   loadingLabel,
   rowHeight = 24,
@@ -206,6 +213,22 @@ export function Grid<R>({
     touched.current = false;
     scrollRef.current?.scrollTo({ top: 0 });
   }, [resetKey]);
+
+  const restored = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per nonce, when rows exist
+  useEffect(() => {
+    if (!restore || restore.nonce === restored.current || rowCount === 0) {
+      return;
+    }
+    restored.current = restore.nonce;
+    if (restore.active >= 0) {
+      const next = Math.min(restore.active, rowCount - 1);
+      touched.current = true;
+      anchor.current = next;
+      setActive(next);
+    }
+    scrollRef.current?.scrollTo({ top: restore.top });
+  }, [restore?.nonce, rowCount]);
 
   useEffect(() => {
     if (active >= rowCount && active !== HEADER) {
@@ -546,6 +569,7 @@ export function Grid<R>({
       aria-activedescendant={editing ? undefined : activeDescendant}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onScroll={onScrollTop ? (e) => onScrollTop(e.currentTarget.scrollTop) : undefined}
       className="cf-grid group/grid relative h-full overflow-auto bg-surface outline-none focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
     >
       <div role="rowgroup" className="sticky top-0 z-10 bg-surface-raised" style={{ width: totalWidth }}>

@@ -73,3 +73,11 @@ Proprietary DB (YapDatabase-like on mac). Lexicon supports it; research later. F
 >   `CUE_V2 TYPE=4 NAME="AutoGrid"`; playlist UUIDs are a deterministic hash; a fresh minimal NML (no
 >   VOLUMEID/MUSICBRAINZ) must be confirmed to load. Fields we hold as empty don't clear Traktor's value.
 >   BITRATE is stored in kbps (NML bps / 1000).
+
+> NOTE (E25, LIB-17 extra fields): only attributes a format natively has are mapped; everything else stays in our library
+> (field compatibility matrix, SYNC-16). Rekordbox XML: `Mix` read/write (already), nothing else (no Producer/Lyricist/
+> Publisher/Comment 2/Extra/score attributes). Traktor NML: `INFO MIX` and `INFO PRODUCER` read/write (`SnapTrack.mix`,
+> new `SnapTrack.producer`) and Comment 2 ↔ `INFO RATING` (Traktor's free-text "Comment 2" column; stars are `RANKING`;
+> VERIFY on a live collection); Lyricist, Publisher, Extra 1/2 and the scores are not mapped (no attribute we can
+> confirm). Apple Music XML, M3U and Serato (`docs/formats/serato.md` frame list): no native field, not mapped.
+> Only `mix`, `producer` and `comment2` exist on `SnapTrack`; the other extra fields are never exported.

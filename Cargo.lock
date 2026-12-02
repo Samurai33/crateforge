@@ -869,6 +869,7 @@ dependencies = [
  "cf-scan",
  "cf-tags",
  "dirs",
+ "rayon",
  "serde",
  "serde_json",
  "specta",

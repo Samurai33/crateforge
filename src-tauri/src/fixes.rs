@@ -60,6 +60,8 @@ pub(crate) struct FixPreview {
     pub total: u32,
     /// The first [`PREVIEW_ROWS`] of them.
     pub rows: Vec<FixPreviewRow>,
+    /// Field changes the apply will skip because the field is locked (SAFE-08).
+    pub locked_skipped: u32,
 }
 
 fn input(s: &FixSource) -> FixInput {
@@ -186,12 +188,14 @@ pub(crate) async fn fixes_preview(
         let skip = ignores(&db)?.remove(&fix_key(fix)).unwrap_or_default();
         let mut total = 0u32;
         let mut rows = Vec::new();
+        let mut pairs = Vec::new();
         for s in sources.iter().filter(|s| !skip.contains(&s.id)) {
             let changes = suggest(fix, &input(s));
             if changes.is_empty() {
                 continue;
             }
             total = total.saturating_add(1);
+            pairs.extend(changes.iter().map(|c| (s.id, edit_field(c.field))));
             if rows.len() < PREVIEW_ROWS {
                 #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
                 rows.push(FixPreviewRow {
@@ -202,7 +206,12 @@ pub(crate) async fn fixes_preview(
                 });
             }
         }
-        Ok(FixPreview { total, rows })
+        let locked_skipped = db.locked_count(&pairs)?;
+        Ok(FixPreview {
+            total,
+            rows,
+            locked_skipped,
+        })
     })
     .await
 }
@@ -257,13 +266,17 @@ pub(crate) fn fixes_apply(
                     })
                     .collect();
                 ctx.checkpoint()?;
-                let changed = db
+                let applied = db
                     .apply_fix_values(&values, now_ms(), &|| ctx.checkpoint().is_err())
                     .map_err(|e| match e {
                         cf_db::DbError::Cancelled => cf_jobs::JobError::Cancelled,
                         other => failed(other),
                     })?;
-                tracing::info!(changed, "smart fix applied");
+                tracing::info!(
+                    changed = applied.changes,
+                    locked_skipped = applied.locked_skipped,
+                    "smart fix applied"
+                );
                 // Counts are stale now; the UI rescans after the job.
                 cell.lock()
                     .unwrap_or_else(PoisonError::into_inner)

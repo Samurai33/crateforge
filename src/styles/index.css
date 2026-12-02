@@ -17,6 +17,8 @@
   --color-selection: var(--cf-selection);
   --color-selection-fg: var(--cf-selection-fg);
   --color-scrim: var(--cf-scrim);
+  --color-match: var(--cf-match);
+  --color-match-fg: var(--cf-match-fg);
   --color-label-pink: var(--cf-label-pink);
   --color-label-red: var(--cf-label-red);
   --color-label-orange: var(--cf-label-orange);

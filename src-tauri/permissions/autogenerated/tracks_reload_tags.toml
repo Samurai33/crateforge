@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tracks-reload-tags"
+description = "Enables the tracks_reload_tags command without any pre-configured scope."
+commands.allow = ["tracks_reload_tags"]
+
+[[permission]]
+identifier = "deny-tracks-reload-tags"
+description = "Denies the tracks_reload_tags command without any pre-configured scope."
+commands.deny = ["tracks_reload_tags"]

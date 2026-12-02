@@ -15,6 +15,8 @@ export interface TrackWindow {
   total: number | undefined;
   /** Tracks in the whole library whose file is missing (LIB-08). */
   missing: number;
+  /** Total duration of the rows matching the query, in ms (status bar). */
+  totalDurationMs: number | null;
   getRow: (index: number) => TrackRow | undefined;
   onRangeChange: (start: number, end: number) => void;
   error: string | undefined;
@@ -32,6 +34,7 @@ export function useTrackWindow(search: string, sort: SortSpec[], listId: number 
   const generation = useRef(0);
   const [total, setTotal] = useState<number | undefined>(undefined);
   const [missing, setMissing] = useState(0);
+  const [totalDurationMs, setTotalDurationMs] = useState<number | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const [, setVersion] = useState(0);
   const [epoch, setEpoch] = useState(0);
@@ -64,6 +67,7 @@ export function useTrackWindow(search: string, sort: SortSpec[], listId: number 
         }
         setTotal(result.total);
         setMissing(result.missing);
+        setTotalDurationMs(result.totalDurationMs);
         setError(undefined);
         setVersion((v) => v + 1);
       } catch (e) {
@@ -109,7 +113,7 @@ export function useTrackWindow(search: string, sort: SortSpec[], listId: number 
 
   const refresh = useCallback(() => setEpoch((e) => e + 1), []);
 
-  return { total, missing, getRow, onRangeChange, error, refresh };
+  return { total, missing, totalDurationMs, getRow, onRangeChange, error, refresh };
 }
 
 /** The query source for a list id (`null` = whole library). */

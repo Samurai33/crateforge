@@ -36,6 +36,8 @@ pub(crate) struct Source {
     pub(crate) rate: u32,
     pub(crate) channels: usize,
     pub(crate) duration_ms: Option<f64>,
+    /// Container-declared length in frames, when known (LIB-20).
+    pub(crate) declared_frames: Option<u64>,
 }
 
 impl std::fmt::Debug for Source {
@@ -44,6 +46,7 @@ impl std::fmt::Debug for Source {
             .field("rate", &self.rate)
             .field("channels", &self.channels)
             .field("duration_ms", &self.duration_ms)
+            .field("declared_frames", &self.declared_frames)
             .finish_non_exhaustive()
     }
 }
@@ -54,6 +57,20 @@ pub(crate) enum Next {
     Audio,
     /// The packet was corrupt or belonged to another track; keep going.
     Skip,
+    End,
+}
+
+/// Outcome of one integrity-scan step.
+pub(crate) enum Step {
+    Frames(u64),
+    /// Packet of another track.
+    Other,
+    /// Packet or frame the decoder rejected.
+    Bad,
+    /// IO error mid-stream.
+    Io,
+    /// Decoder can't continue.
+    Fatal,
     End,
 }
 
@@ -100,6 +117,7 @@ impl Source {
             _ => None,
         };
         let track_id = track.id;
+        let declared_frames = track.num_frames;
         Ok(Self {
             format,
             decoder,
@@ -108,6 +126,7 @@ impl Source {
             rate,
             channels,
             duration_ms,
+            declared_frames,
         })
     }
 
@@ -132,6 +151,29 @@ impl Source {
             }
             Err(SymError::DecodeError(_)) => Next::Skip,
             Err(_) => Next::End,
+        }
+    }
+
+    /// One step of the LIB-20 integrity scan: decodes a packet and discards the samples.
+    pub(crate) fn check_next(&mut self) -> Step {
+        let packet = match self.format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => return Step::End,
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                return Step::End;
+            }
+            Err(SymError::IoError(_)) => return Step::Io,
+            // Demuxer-level damage (bad framing, reset required): count it and go on.
+            Err(_) => return Step::Bad,
+        };
+        if packet.track_id != self.track_id {
+            return Step::Other;
+        }
+        match self.decoder.decode(&packet) {
+            Ok(buf) => Step::Frames(buf.frames() as u64),
+            Err(SymError::DecodeError(_)) => Step::Bad,
+            Err(SymError::IoError(_)) => Step::Io,
+            Err(_) => Step::Fatal,
         }
     }
 

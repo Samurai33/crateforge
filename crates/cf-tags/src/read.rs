@@ -35,6 +35,12 @@ pub struct TrackTags {
     pub label: Option<String>,
     pub genre: Option<String>,
     pub composer: Option<String>,
+    /// LIB-17: subtitle frame (ID3 TIT3, Vorbis/APE SUBTITLE).
+    pub mix: Option<String>,
+    pub producer: Option<String>,
+    pub lyricist: Option<String>,
+    /// Only set when the file also has a Label (Label falls back to Publisher).
+    pub publisher: Option<String>,
     pub grouping: Option<String>,
     pub comment: Option<String>,
     pub year: Option<i64>,
@@ -132,7 +138,13 @@ fn fill(out: &mut TrackTags, tag: &Tag) {
     out.remixer = text(ItemKey::Remixer);
     out.album = text(ItemKey::AlbumTitle);
     out.album_artist = text(ItemKey::AlbumArtist);
-    out.label = text(ItemKey::Label).or_else(|| text(ItemKey::Publisher));
+    let label = text(ItemKey::Label);
+    // One frame never fills two fields: Publisher is its own field only next to a real Label.
+    out.publisher = label.as_ref().and_then(|_| text(ItemKey::Publisher));
+    out.label = label.or_else(|| text(ItemKey::Publisher));
+    out.mix = text(ItemKey::TrackSubtitle);
+    out.producer = text(ItemKey::Producer);
+    out.lyricist = text(ItemKey::Lyricist);
     out.genre = text(ItemKey::Genre);
     out.composer = text(ItemKey::Composer);
     out.grouping = text(ItemKey::ContentGroup);

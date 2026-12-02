@@ -7,6 +7,7 @@ import { formatCount } from '../../lib/format';
 import { ariaShortcut, formatShortcut } from '../../lib/shortcuts';
 import { SearchBox } from '../library/components/SearchBox';
 import { useImportFolder } from '../library/useImport';
+import { NotificationCenter } from '../notifications/NotificationCenter';
 
 /** Top bar: search, job tray, command palette (UX.md §4). */
 export function Toolbar({
@@ -33,6 +34,7 @@ export function Toolbar({
         <FolderInput aria-hidden="true" size={14} />
         {t('import.button')}
       </Button>
+      <NotificationCenter buttonClass={btn} />
       <DialogTrigger>
         <Button className={btn}>
           {running.length > 0 ? <Loader2 aria-hidden="true" size={14} className="animate-spin" /> : null}

@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 use crate::{
     Db, DbError, Result,
     edit::{EditField, parse_value},
-    history::Batch,
+    history::{Batch, Written},
     tags::TAG_LABEL,
 };
 
@@ -21,6 +21,16 @@ const LOCKS_KEY: &str = "cleanup_locks";
 /// Cap on the stored lock list (all fields together).
 const MAX_LOCKS_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TAG_NAME: usize = 64;
+
+/// Result of [`Db::rename_values`].
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameApplied {
+    /// Track fields changed.
+    pub changes: u32,
+    /// Track fields skipped because the field is locked on that track (SAFE-08).
+    pub locked_skipped: u32,
+}
 
 /// Fields the cleanup screens work on (closed: the column name comes from [`EditField`]).
 pub fn is_cleanup_field(field: EditField) -> bool {
@@ -86,14 +96,14 @@ impl Db {
 
     /// Sets every track whose value in one of `fields` is exactly one of `from` to `to` (`None` =
     /// clear) — rename, merge and delete — as one undoable action. Locked values (of the first
-    /// field) can't be renamed. Returns how many track fields changed.
+    /// field) can't be renamed; track fields locked by SAFE-08 are skipped and counted.
     pub fn rename_values(
         &self,
         fields: &[EditField],
         from: &[String],
         to: Option<&str>,
         now_ms: i64,
-    ) -> Result<usize> {
+    ) -> Result<RenameApplied> {
         if from.is_empty() || from.len() > MAX_VALUES || fields.is_empty() || fields.len() > 6 {
             return Err(DbError::Invalid("value count out of range"));
         }
@@ -108,11 +118,16 @@ impl Db {
         let json = serde_json::to_string(from)?;
         self.write(|tx| {
             let batch = Batch::begin(tx, CLEANUP_LABEL, now_ms)?;
+            let mut locked_skipped = 0u32;
             for (field, col) in &cols {
                 let parsed = parse_value(*field, to)?;
                 for (id, _) in Self::tracks_with(tx, col, &json)? {
                     for (track_field, value) in &parsed {
-                        batch.set_track_field(tx, id, *track_field, value, now_ms)?;
+                        if batch.set_track_field(tx, id, *track_field, value, now_ms)?
+                            == Written::Locked
+                        {
+                            locked_skipped += 1;
+                        }
                     }
                 }
             }
@@ -124,8 +139,37 @@ impl Db {
             if changes == 0 {
                 tx.execute("DELETE FROM edit_batch WHERE id = ?1", [batch.id()])?;
             }
-            Ok(usize::try_from(changes).unwrap_or(0))
+            Ok(RenameApplied {
+                changes: u32::try_from(changes).unwrap_or(u32::MAX),
+                locked_skipped,
+            })
         })
+    }
+
+    /// How many track fields a rename of `from` would skip because they are locked (SAFE-08),
+    /// for the preview.
+    pub fn rename_locked_count(&self, fields: &[EditField], from: &[String]) -> Result<u32> {
+        if from.is_empty() || from.len() > MAX_VALUES || fields.is_empty() || fields.len() > 6 {
+            return Err(DbError::Invalid("value count out of range"));
+        }
+        let json = serde_json::to_string(from)?;
+        let mut total = 0u32;
+        for field in fields {
+            let col = check_field(*field)?;
+            let lock = field.track_field().lock_key().column();
+            let sql = format!(
+                "SELECT count(*) FROM track t WHERE t.{col} IN (SELECT value FROM json_each(?1))
+                 AND EXISTS (SELECT 1 FROM field_meta m
+                             WHERE m.track_id = t.id AND m.field = ?2 AND m.locked = 1)"
+            );
+            let n: i64 = self.read(|conn| {
+                Ok(conn
+                    .prepare_cached(&sql)?
+                    .query_row(rusqlite::params![json, lock], |r| r.get(0))?)
+            })?;
+            total = total.saturating_add(u32::try_from(n).unwrap_or(u32::MAX));
+        }
+        Ok(total)
     }
 
     /// Locked values of `field`: never suggested for merging, never renamed.

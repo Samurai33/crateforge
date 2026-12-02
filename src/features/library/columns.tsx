@@ -1,11 +1,21 @@
-import { AlertTriangle, Star } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  AudioWaveform,
+  CircleCheck,
+  CircleDashed,
+  FileWarning,
+  Link2,
+  Star,
+} from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColumnLayout, EditField, TrackRow_Serialize as TrackRow } from '../../bindings';
 import type { GridColumn } from '../../components/grid/Grid';
 import { ColorLabel } from '../../lib/colors';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
-import { formatKey } from '../../lib/keys';
+import { highlight, NO_TERMS } from '../../lib/highlight';
+import { formatKey, isCompatibleKey } from '../../lib/keys';
 import { TagChips } from '../tags/TagChips';
 
 /** A grid column plus what the library needs to know about it. */
@@ -18,10 +28,21 @@ export interface LibraryColumn extends GridColumn<TrackRow> {
 
 const str = (v: number | null) => (v === null ? '' : String(v));
 
+/** What cells show beyond the row itself: search matches (LIB-18) and the loaded track's key. */
+export interface CellContext {
+  /** Folded free-text search terms to mark in text cells. */
+  terms: readonly string[];
+  /** Camelot key of the track loaded in the player, if any. */
+  playingKey: string | null;
+  mixing: 'harmonic' | 'fuzzy';
+}
+const NO_CONTEXT: CellContext = { terms: NO_TERMS, playingKey: null, mixing: 'harmonic' };
+
 /** Every column the track grid offers (LIB-02), in default order. Ids match `TrackColumn`. */
-export function useColumnCatalog(): LibraryColumn[] {
+export function useColumnCatalog(ctx: CellContext = NO_CONTEXT): LibraryColumn[] {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
+  const { terms, playingKey, mixing } = ctx;
   return useMemo<LibraryColumn[]>(() => {
     const text = (
       id: string,
@@ -35,7 +56,7 @@ export function useColumnCatalog(): LibraryColumn[] {
       header: t(label),
       width,
       sortable: true,
-      cell: (r) => get(r),
+      cell: (r) => highlight(get(r), terms),
       ...(editField ? { editField, edit: (r: TrackRow) => get(r) ?? '' } : {}),
       ...(hiddenByDefault ? { hiddenByDefault } : {}),
     });
@@ -45,6 +66,17 @@ export function useColumnCatalog(): LibraryColumn[] {
         : new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(
             bytes / 1_000_000,
           );
+    const score = (id: string, label: string, get: (r: TrackRow) => number | null): LibraryColumn => ({
+      id,
+      header: t(label),
+      width: 80,
+      align: 'end',
+      sortable: true,
+      hiddenByDefault: true,
+      editField: id as EditField,
+      edit: (r) => str(get(r)),
+      cell: (r) => get(r),
+    });
     return [
       {
         id: 'title',
@@ -62,10 +94,10 @@ export function useColumnCatalog(): LibraryColumn[] {
                 size={12}
                 className="shrink-0 text-danger"
               />
-              {r.title}
+              {highlight(r.title, terms)}
             </span>
           ) : (
-            r.title
+            highlight(r.title, terms)
           ),
       },
       text('artist', 'columns.artist', 200, (r) => r.artist, 'artist'),
@@ -79,7 +111,24 @@ export function useColumnCatalog(): LibraryColumn[] {
         edit: (r) => str(r.bpm),
         cell: (r) => formatBpm(r.bpm, locale),
       },
-      text('key', 'columns.key', 56, (r) => formatKey(r.key), 'key'),
+      {
+        id: 'key',
+        header: t('columns.key'),
+        width: 72,
+        sortable: true,
+        editField: 'key',
+        edit: (r) => formatKey(r.key),
+        cell: (r) =>
+          playingKey !== null && isCompatibleKey(playingKey, r.key, mixing) ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border-strong px-1.5">
+              <Link2 aria-hidden="true" size={10} className="shrink-0" />
+              {formatKey(r.key)}
+              <span className="sr-only">{t('library.compatibleKey')}</span>
+            </span>
+          ) : (
+            formatKey(r.key)
+          ),
+      },
       {
         id: 'duration',
         header: t('columns.time'),
@@ -217,6 +266,52 @@ export function useColumnCatalog(): LibraryColumn[] {
         hiddenByDefault: true,
         cell: (r) => formatDate(r.dateModified, locale),
       },
+      text('mix', 'fields.mix', 140, (r) => r.mix, 'mix', true),
+      text('producer', 'fields.producer', 150, (r) => r.producer, 'producer', true),
+      text('lyricist', 'fields.lyricist', 150, (r) => r.lyricist, 'lyricist', true),
+      text('publisher', 'fields.publisher', 150, (r) => r.publisher, 'publisher', true),
+      text('comment2', 'fields.comment2', 200, (r) => r.comment2, 'comment2', true),
+      text('extra1', 'fields.extra1', 140, (r) => r.extra1, 'extra1', true),
+      text('extra2', 'fields.extra2', 140, (r) => r.extra2, 'extra2', true),
+      score('danceability', 'fields.danceability', (r) => r.danceability),
+      score('popularity', 'fields.popularity', (r) => r.popularity),
+      score('happiness', 'fields.happiness', (r) => r.happiness),
+      {
+        id: 'date_archived',
+        header: t('fields.dateArchived'),
+        width: 120,
+        sortable: true,
+        hiddenByDefault: true,
+        cell: (r) => formatDate(r.dateArchived, locale),
+      },
+      {
+        id: 'analyzed',
+        header: t('columns.analysis'),
+        width: 72,
+        sortable: true,
+        cell: (r) => {
+          const label = t(r.analyzed ? 'status.analyzed' : 'status.notAnalyzed');
+          const Icon = r.analyzed ? AudioWaveform : CircleDashed;
+          return <StatusIcon icon={Icon} label={label} />;
+        },
+      },
+      {
+        id: 'file_status',
+        header: t('columns.fileStatus'),
+        width: 72,
+        sortable: true,
+        cell: (r) => {
+          const state = fileState(r);
+          const Icon = FILE_ICON[state];
+          return (
+            <StatusIcon
+              icon={Icon}
+              label={t(`status.file.${state}`)}
+              className={state === 'missing' || state === 'broken' ? 'text-danger' : undefined}
+            />
+          );
+        },
+      },
       {
         id: 'play_count',
         header: t('columns.plays'),
@@ -235,7 +330,7 @@ export function useColumnCatalog(): LibraryColumn[] {
         cell: (r) => formatDate(r.lastPlayed, locale),
       },
     ];
-  }, [t, locale]);
+  }, [t, locale, terms, playingKey, mixing]);
 }
 
 /** The layout's order (unknown ids dropped, new columns appended) and hidden set. */
@@ -278,6 +373,46 @@ function Stars({ count, label }: { count: number; label: string }) {
         // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length decorative icons
         <Star key={i} aria-hidden="true" size={11} className="fill-current" />
       ))}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+type FileState = 'ok' | 'missing' | 'archived' | 'broken';
+const FILE_ICON = {
+  ok: CircleCheck,
+  missing: AlertTriangle,
+  archived: Archive,
+  broken: FileWarning,
+} as const;
+
+/** Worst state first: missing, then archived, then a failed decode check (LIB-18). */
+function fileState(r: TrackRow): FileState {
+  if (r.missing) {
+    return 'missing';
+  }
+  if (r.dateArchived !== null) {
+    return 'archived';
+  }
+  if (r.checkStatus !== null && r.checkStatus !== 'ok') {
+    return 'broken';
+  }
+  return 'ok';
+}
+
+/** An icon plus its text (visually hidden, and the tooltip): the icon is never the only signal. */
+function StatusIcon({
+  icon: Icon,
+  label,
+  className,
+}: {
+  icon: typeof Star;
+  label: string;
+  className?: string | undefined;
+}) {
+  return (
+    <span title={label} className={`inline-flex items-center ${className ?? ''}`}>
+      <Icon aria-hidden="true" size={14} />
       <span className="sr-only">{label}</span>
     </span>
   );

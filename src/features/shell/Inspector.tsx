@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Lock, LockOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   Button,
@@ -9,14 +10,17 @@ import {
   TabList,
   TabPanel,
   Tabs,
+  Text,
   TextArea,
   TextField,
+  ToggleButton,
 } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { type InspectorTab, useUi } from '../../app/store';
 import {
   commands,
   type EditField,
+  type FieldMetaInfo,
   type TrackColor,
   type TrackDetails_Serialize as TrackDetails,
   type TrackRow_Serialize as TrackRow,
@@ -25,6 +29,8 @@ import { toApiError } from '../../lib/api';
 import { useArtUrl } from '../../lib/art';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 import { ColorPicker, RatingPicker } from '../edit/quickTags';
+import { trackFieldOf } from '../edit/shared';
+import { announceBatch } from '../notifications/api';
 import { TagPanel } from '../tags/TagPanel';
 
 const INSPECTOR_TABS: InspectorTab[] = ['tags', 'file', 'cues', 'playlists', 'history', 'sync'];
@@ -33,7 +39,14 @@ const INSPECTOR_TABS: InspectorTab[] = ['tags', 'file', 'cues', 'playlists', 'hi
 export const FIRST_FIELD_ID = 'inspector-field-title';
 
 /** Editable fields, in display order, with the label key and current value. */
-const FIELDS: { field: EditField; label: string; value: (d: TrackDetails) => string; wide?: boolean }[] = [
+interface FieldDef {
+  field: EditField;
+  label: string;
+  value: (d: TrackDetails) => string;
+  wide?: boolean;
+}
+
+const FIELDS: FieldDef[] = [
   { field: 'title', label: 'columns.title', value: (d) => d.title ?? '' },
   { field: 'artist', label: 'columns.artist', value: (d) => d.artist ?? '' },
   { field: 'remixer', label: 'fields.remixer', value: (d) => d.remixer ?? '' },
@@ -49,6 +62,22 @@ const FIELDS: { field: EditField; label: string; value: (d: TrackDetails) => str
   { field: 'bpm', label: 'columns.bpm', value: (d) => (d.bpm === null ? '' : String(d.bpm)) },
   { field: 'key', label: 'columns.key', value: (d) => d.key ?? '' },
   { field: 'comment', label: 'fields.comment', value: (d) => d.comment ?? '', wide: true },
+];
+
+const score = (n: number | null) => (n === null ? '' : String(n));
+
+/** LIB-17 extra fields, shown under their own heading. */
+const EXTRA_FIELDS: FieldDef[] = [
+  { field: 'mix', label: 'fields.mix', value: (d) => d.mix ?? '' },
+  { field: 'producer', label: 'fields.producer', value: (d) => d.producer ?? '' },
+  { field: 'lyricist', label: 'fields.lyricist', value: (d) => d.lyricist ?? '' },
+  { field: 'publisher', label: 'fields.publisher', value: (d) => d.publisher ?? '' },
+  { field: 'comment2', label: 'fields.comment2', value: (d) => d.comment2 ?? '', wide: true },
+  { field: 'extra1', label: 'fields.extra1', value: (d) => d.extra1 ?? '' },
+  { field: 'extra2', label: 'fields.extra2', value: (d) => d.extra2 ?? '' },
+  { field: 'danceability', label: 'fields.danceability', value: (d) => score(d.danceability) },
+  { field: 'popularity', label: 'fields.popularity', value: (d) => score(d.popularity) },
+  { field: 'happiness', label: 'fields.happiness', value: (d) => score(d.happiness) },
 ];
 
 /**
@@ -126,6 +155,22 @@ export function Inspector({
                       label={t(f.label)}
                       value={f.value(d)}
                       multiline={f.wide === true}
+                      meta={d.fieldMeta.find((m) => m.field === trackFieldOf(f.field))}
+                      onEdited={onEdited}
+                    />
+                  ))}
+                  <h3 className="mt-2 border-border border-t pt-2 font-semibold text-fg-muted text-xs">
+                    {t('inspector.extra')}
+                  </h3>
+                  {EXTRA_FIELDS.map((f) => (
+                    <EditableField
+                      key={`${d.id}-${f.field}`}
+                      trackId={d.id}
+                      field={f.field}
+                      label={t(f.label)}
+                      value={f.value(d)}
+                      multiline={f.wide === true}
+                      meta={d.fieldMeta.find((m) => m.field === trackFieldOf(f.field))}
                       onEdited={onEdited}
                     />
                   ))}
@@ -162,6 +207,7 @@ function EditableField({
   label,
   value,
   multiline,
+  meta,
   onEdited,
 }: {
   trackId: number | null;
@@ -169,6 +215,7 @@ function EditableField({
   label: string;
   value: string;
   multiline: boolean;
+  meta: FieldMetaInfo | undefined;
   onEdited: () => void;
 }) {
   const { t } = useTranslation();
@@ -241,7 +288,16 @@ function EditableField({
       isInvalid={error !== undefined}
       className="flex flex-col gap-0.5"
     >
-      <Label className="text-fg-muted text-xs">{label}</Label>
+      <div className="flex items-center gap-1">
+        <Label className="text-fg-muted text-xs">{label}</Label>
+        {meta && meta.source !== 'unknown' && (
+          <Text slot="description" className="text-fg-muted text-xs opacity-80">
+            {t('locks.sourceShort', { source: t(`locks.source.${meta.source}`) })}
+          </Text>
+        )}
+        <span className="flex-1" />
+        <LockToggle trackId={trackId} field={field} label={label} locked={meta?.locked === true} />
+      </div>
       {multiline ? (
         <TextArea rows={3} className={inputClass} />
       ) : (
@@ -249,6 +305,46 @@ function EditableField({
       )}
       <FieldError className="text-danger text-xs">{error}</FieldError>
     </TextField>
+  );
+}
+
+/** SAFE-08: a locked field changes only by a direct edit (or undo); pressed = locked. */
+function LockToggle({
+  trackId,
+  field,
+  label,
+  locked,
+}: {
+  trackId: number | null;
+  field: EditField;
+  label: string;
+  locked: boolean;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const setError = useUi((s) => s.setError);
+  return (
+    <ToggleButton
+      aria-label={t('locks.lockField', { field: label })}
+      isSelected={locked}
+      isDisabled={trackId === null}
+      onChange={(next) => {
+        if (trackId === null) {
+          return;
+        }
+        commands.fieldsSetLocked([trackId], [trackFieldOf(field)], next).then(
+          () => {
+            void queryClient.invalidateQueries({ queryKey: ['track', trackId] });
+            void queryClient.invalidateQueries({ queryKey: ['library'] });
+            void announceBatch(t(next ? 'locks.lockedField' : 'locks.unlockedField', { field: label }));
+          },
+          (e) => setError(t(`errors.${toApiError(e).code}`)),
+        );
+      }}
+      className="flex min-h-6 min-w-6 items-center justify-center rounded text-fg-muted outline-none data-[hovered]:text-fg data-[selected]:text-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+    >
+      {locked ? <Lock aria-hidden="true" size={12} /> : <LockOpen aria-hidden="true" size={12} />}
+    </ToggleButton>
   );
 }
 
@@ -271,6 +367,7 @@ function FileFacts({ d, locale }: { d: TrackDetails; locale: string }) {
     ['fields.keyOpen', d.keyOpen],
     ['fields.keyMusical', d.keyMusical],
     ['columns.added', formatDate(d.dateAdded, locale)],
+    ['fields.dateArchived', formatDate(d.dateArchived, locale)],
     ['fields.path', d.path],
   ];
   return (

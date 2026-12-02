@@ -1,6 +1,12 @@
+import { Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
-import { type BulkPreview_Serialize as BulkPreview, commands, type EditField } from '../../bindings';
+import {
+  type BulkPreview_Serialize as BulkPreview,
+  commands,
+  type EditField,
+  type TrackField,
+} from '../../bindings';
 import { formatCount } from '../../lib/format';
 import { sourceOf } from '../library/useTrackWindow';
 
@@ -24,6 +30,16 @@ export const FIELD_LABEL: Record<EditField, string> = {
   rating: 'columns.rating',
   energy: 'fields.energy',
   color: 'fields.color',
+  mix: 'fields.mix',
+  producer: 'fields.producer',
+  lyricist: 'fields.lyricist',
+  publisher: 'fields.publisher',
+  comment2: 'fields.comment2',
+  extra1: 'fields.extra1',
+  extra2: 'fields.extra2',
+  danceability: 'fields.danceability',
+  popularity: 'fields.popularity',
+  happiness: 'fields.happiness',
 };
 
 /** Text fields (support prepend / append / find & replace). */
@@ -38,7 +54,59 @@ export const TEXT_FIELDS: EditField[] = [
   'composer',
   'grouping',
   'comment',
+  'mix',
+  'producer',
+  'lyricist',
+  'publisher',
+  'comment2',
+  'extra1',
+  'extra2',
 ];
+
+/** Every field a lock can cover, in display order (the "Lock fields…" dialog). */
+export const LOCKABLE_FIELDS: EditField[] = [
+  'title',
+  'artist',
+  'remixer',
+  'album',
+  'album_artist',
+  'label',
+  'genre',
+  'composer',
+  'grouping',
+  'comment',
+  'year',
+  'track_no',
+  'disc_no',
+  'bpm',
+  'key',
+  'rating',
+  'energy',
+  'color',
+  ...TEXT_FIELDS.slice(10),
+  'danceability',
+  'popularity',
+  'happiness',
+];
+
+/** The `track` column that holds an editable field's lock (SAFE-08). */
+export function trackFieldOf(field: EditField): TrackField {
+  return field === 'key' ? 'key_camelot' : field;
+}
+
+/** "n locked values will be skipped" with a lock icon; nothing when `count` is 0 (SAFE-08). */
+export function LockedNote({ count }: { count: number }) {
+  const { t, i18n } = useTranslation();
+  if (count <= 0) {
+    return null;
+  }
+  return (
+    <p className="flex items-center gap-1.5 text-fg-muted text-xs">
+      <Lock aria-hidden="true" size={12} className="shrink-0" />
+      {t('locks.skipped', { count, formatted: formatCount(count, i18n.resolvedLanguage ?? 'en') })}
+    </p>
+  );
+}
 
 /** Sorted positions → `[start, end)` ranges (a select-all of 100k rows is one range). */
 export function toRanges(positions: number[]): [number, number][] {
@@ -125,6 +193,7 @@ export function PreviewList({ preview }: { preview: BulkPreview }) {
           ))}
         </ul>
       )}
+      <LockedNote count={preview.lockedSkipped} />
       {preview.changes > preview.sample.length && (
         <p className="text-fg-muted text-xs">
           {t('edit.preview.more', {

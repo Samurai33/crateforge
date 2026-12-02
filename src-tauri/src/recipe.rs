@@ -148,10 +148,14 @@ pub(crate) fn recipe_apply(
                 };
                 let ops = plan(&db, &ids, &steps).map_err(failed)?;
                 ctx.checkpoint()?;
-                let changed = db
+                let applied = db
                     .apply_recipe(&ops, now_ms(), &|| ctx.checkpoint().is_err())
                     .map_err(failed)?;
-                tracing::info!(changed, "recipe applied");
+                tracing::info!(
+                    changed = applied.changes,
+                    locked_skipped = applied.locked_skipped,
+                    "recipe applied"
+                );
                 Ok(())
             },
         )
