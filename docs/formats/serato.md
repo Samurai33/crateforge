@@ -557,6 +557,24 @@ Findings that change the plan:
 **Conclusion**: family B (§10.6) is proven on 5.1.0.25 for crates, nested crates, a smart crate (bpm ≥), crate order, track
 colour and title. Still to prove before B1 ships: deleting a `.crate`, other smart-crate fields/operators, 4.x (202), a drive store.
 
+### 10.10 End-to-end in the app (2026-12-01, CrateForge dev build + Serato 5.1.0.25) [LOCAL]
+Fixture (not committed): `fixtures-private/serato-5.1.0.25-win/{before-app-test,after-app-export}/`.
+1. **Import** (Sync → Serato DJ → Import, `Music\_Serato_`): preview 97 tracks / 5 lists / version 203 supported / 104
+   entries; imported 97 tracks, paths resolved on `C:/` correctly, tree = Icarus folder (own list + Crate 1), CF Test folder
+   (own list + CF Child), CF Smart (static, empty).
+2. **Export** of one new playlist "CF Export" (3 tracks): preview 0 added / 0 updated / 1 list added; wrote exactly
+   `Subcrates/CF Export.crate` (new) + `neworder.pref` (one line appended), every other file byte-identical; verify OK;
+   backup in `<app data>/backups/serato/<ms>-_Serato_/`; no temp files left.
+3. **Serato** opened once: `IMPORT_REQUIRED` → `Sync: Updated 0 assets … Added/Updated 3 container entries`; `CF Export`
+   container with the 3 tracks in order; nothing else changed. A later Serato export left all files in sync.
+Learned:
+- The generic export diff counted all 97 tracks as "updated" (Serato stores fewer fields than our snapshot). The Serato
+  preview now uses the writer's own counts (exact). A whole-library export of a library imported from Serato would add the
+  import folder ("Serato DJ") as a crate holding copies of every crate, and a static copy of each smart crate: the
+  round-trip folder problem, shared by every adapter (open decision).
+- Serato's own `.scrate` export writes `rurt` as `trft, urkt, urpt` (we wrote `urkt, trft, urpt`; both import) and a snapshot of
+  the matching tracks as `otrk` (61 here). `neworder.pref` lists smart crates too, as `[crate]<name>`, first.
+
 Sources (2026-12): https://github.com/BadMask121/ai-agents/pull/25 ; https://github.com/BadMask121/ai-agents/blob/main/docs/dj-sync/44-serato-library.md ;
 https://discuss.lexicondj.com/t/urgent-smart-crate-sync-failure-lexicon-1-12-3-serato-dj-pro-5-1-0/3709 ;
 https://github.com/mookiejones/crateCraft/issues/379 ; https://github.com/mookiejones/serato-library-manager/pull/152 ;

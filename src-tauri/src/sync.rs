@@ -656,7 +656,10 @@ pub(crate) async fn sync_export_preview(
     tauri::async_runtime::spawn_blocking(move || {
         let ours = ours(&db, app, lists.as_deref(), &opts).map_err(crate::commands::db_error)?;
         let theirs = theirs(app, &path);
-        let (converted, plan) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
+        let (converted, mut plan) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
+        if app == DjApp::Serato {
+            serato_counts(&converted, &path, &mut plan);
+        }
         Ok(ExportPreview {
             plan,
             blockers: cf_formats::sync::sanity(&converted),
@@ -714,6 +717,23 @@ fn write_target(
         }
         .map_err(std::io::Error::other)
     })
+}
+
+/// Serato's preview counts come from the files the export would really write: the generic diff
+/// counts every field Serato doesn't store as an update. Merge only: nothing is removed.
+fn serato_counts(converted: &Snapshot, dir: &Path, plan: &mut PlanSummary) {
+    let Some(p) = read_serato(dir)
+        .ok()
+        .and_then(|r| cf_formats::serato::write(converted, &r.files, &r.root).ok())
+    else {
+        return;
+    };
+    plan.tracks_added = p.tracks_added;
+    plan.tracks_updated = p.tracks_updated;
+    plan.tracks_removed = 0;
+    plan.playlists_added = p.crates_added;
+    plan.playlists_updated = p.crates_updated;
+    plan.playlists_removed = 0;
 }
 
 fn job_fail(key: &'static str) -> impl Fn(&dyn std::fmt::Display) -> cf_jobs::JobError {

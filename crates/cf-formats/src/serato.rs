@@ -604,6 +604,11 @@ pub struct WritePlan {
     pub files: Vec<(String, Vec<u8>)>,
     /// Our tracks on another drive than this `_Serato_` (Serato can't list them here, §1.1).
     pub other_drive: Vec<String>,
+    /// What the files above change, for the preview (exact: counted while writing).
+    pub tracks_added: u32,
+    pub tracks_updated: u32,
+    pub crates_added: u32,
+    pub crates_updated: u32,
 }
 
 /// Serato's file type for a path: the extension, `wave` for WAV (`wav` makes Serato drop the
@@ -796,6 +801,7 @@ fn write_database(
     snap: &Snapshot,
     original: &Files,
     rel_by_id: &HashMap<&str, String>,
+    plan: &mut WritePlan,
 ) -> Result<Option<Vec<u8>>> {
     let mut top = match &original.database {
         Some(db) => parse(db, limits::MAX_TRACKS + 64)?,
@@ -817,6 +823,7 @@ fn write_database(
             if apply_fields(&mut fields, t) {
                 top[i].data = encode(&fields)?;
                 changed = true;
+                plan.tracks_updated += 1;
             }
         } else {
             if top.len() >= limits::MAX_TRACKS {
@@ -825,6 +832,7 @@ fn write_database(
             index.insert(path_key(rel), top.len());
             top.push(Rec::new(b"otrk", encode(&new_track(rel, t))?));
             changed = true;
+            plan.tracks_added += 1;
         }
     }
     if changed {
@@ -853,7 +861,7 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
         }
     }
 
-    if let Some(db) = write_database(snap, original, &rel_by_id)? {
+    if let Some(db) = write_database(snap, original, &rel_by_id, &mut plan)? {
         plan.files.push((DB_FILE.into(), db));
     }
 
@@ -899,10 +907,13 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
             None => default_header.clone(),
         };
         let bytes = crate_bytes(&header, entries)?;
-        if existing.get(name.as_str()).is_none_or(|b| **b != bytes) {
-            plan.files
-                .push((format!("{CRATES_DIR}/{name}.crate"), bytes));
+        match existing.get(name.as_str()) {
+            None => plan.crates_added += 1,
+            Some(b) if **b != bytes => plan.crates_updated += 1,
+            Some(_) => continue,
         }
+        plan.files
+            .push((format!("{CRATES_DIR}/{name}.crate"), bytes));
     }
 
     // neworder.pref: keep Serato's order, append our new crates (parent before child).
