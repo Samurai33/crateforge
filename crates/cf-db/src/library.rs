@@ -3,6 +3,8 @@
 //! Sorting uses a closed [`TrackColumn`] enum and search goes through [`crate::query`] (closed
 //! field set, bound values, sanitized FTS5 terms), so no user input is ever interpolated into SQL.
 
+use std::sync::atomic::Ordering;
+
 use rusqlite::{Connection, OptionalExtension, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -157,11 +159,21 @@ pub(crate) struct Scope {
 
 impl Scope {
     /// `ORDER BY` for the grid: a playlist with no sort keeps its manual order.
+    ///
+    /// A single-column sort of the library breaks ties by id in the *same direction*, so one
+    /// index `(column, id)` serves both directions (migration 0008) and a page at a deep offset
+    /// is an index walk instead of a sort. Playlists and multi-column sorts break ties ascending.
     pub(crate) fn order(&self, sort: &[SortSpec]) -> String {
         match (self.playlist, sort.is_empty()) {
             (true, true) => "pt.position".to_owned(),
             (true, false) => format!("{}, pt.position", order_by(sort)),
-            (false, _) => order_by(sort),
+            (false, _) => match sort {
+                [only] => {
+                    let dir = if only.descending { "DESC" } else { "ASC" };
+                    format!("{} {dir}, t.id {dir}", only.column.sql())
+                }
+                _ => order_by(sort),
+            },
         }
     }
 }
@@ -457,7 +469,7 @@ impl Db {
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
         self.read(|conn| {
             let scope = scope(conn, q)?;
-            let (total, total_duration_ms) = count(conn, &scope)?;
+            let (total, total_duration_ms) = self.count_cached(conn, &scope)?;
             let rows = rows(conn, q, &scope)?;
             let missing: i64 = conn
                 .prepare_cached(
@@ -481,7 +493,7 @@ impl Db {
         }
         let json = serde_json::to_string(ids)?;
         self.read(|conn| {
-            // `total()` is always REAL (never overflows, unlike `sum()`).
+            // `total()` is always REAL (and never overflows): read it as f64.
             let ms: f64 = conn
                 .prepare_cached(
                     "SELECT total(duration_ms) FROM track
@@ -516,14 +528,72 @@ pub(crate) fn order_by(sort: &[SortSpec]) -> String {
     parts.join(", ")
 }
 
+/// The last grid query's totals: every window of one scroll asks the same count, which for a
+/// broad search or smartlist is the slowest part of a page.
+#[derive(Debug, Default)]
+pub(crate) struct CountCache {
+    /// `Db::generation` the totals were read at, and the query they belong to.
+    entry: Option<(u64, String, (u32, f64))>,
+}
+
+impl Db {
+    /// [`count`], reused while no write has committed since and the query text and values match.
+    /// Queries that depend on the clock (smartlist "this week", "added in the last N days") are
+    /// never cached.
+    fn count_cached(&self, conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
+        let key = format!(
+            "{}|{}|{:?}",
+            scope.from,
+            scope.filter.where_clause(),
+            scope.filter.params
+        );
+        if key.contains("'now'") || key.contains("unixepoch()") {
+            return count(conn, scope);
+        }
+        // Read the generation before the query: a commit that lands meanwhile makes the stored
+        // stamp older than the data, which only invalidates sooner.
+        let generation = self.generation.load(Ordering::SeqCst);
+        {
+            let cache = self
+                .count_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((g, k, totals)) = &cache.entry
+                && *g == generation
+                && *k == key
+            {
+                return Ok(*totals);
+            }
+        }
+        let totals = count(conn, scope)?;
+        *self
+            .count_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = CountCache {
+            entry: Some((generation, key, totals)),
+        };
+        Ok(totals)
+    }
+}
+
 /// Rows matching the scope and their total duration (ms), in one query.
 fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
-    let sql = format!(
-        "SELECT count(*), total(t.duration_ms) FROM {} {}",
-        scope.from,
-        scope.filter.where_clause()
-    );
-    // `total()` is always REAL (never overflows, unlike `sum()`).
+    // The unfiltered library (the common page): count the live tracks from a covering index
+    // instead of scanning the table (the planner doesn't pick it on its own).
+    let plain = scope.from == "track t"
+        && scope.filter.conditions.len() == 1
+        && scope.filter.conditions[0] == crate::query::LIVE_SQL;
+    let sql = if plain {
+        "SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration          WHERE t.date_archived IS NULL"
+            .to_owned()
+    } else {
+        format!(
+            "SELECT count(*), total(t.duration_ms) FROM {} {}",
+            scope.from,
+            scope.filter.where_clause()
+        )
+    };
+    // `total()` is always REAL (and never overflows): read it as f64.
     let (n, ms): (i64, f64) = conn
         .prepare_cached(&sql)?
         .query_row(params_from_iter(scope.filter.params.iter()), |r| {
@@ -532,30 +602,54 @@ fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
     Ok((u32::try_from(n).unwrap_or(u32::MAX), ms))
 }
 
+/// The grid window: ids (and playlist positions) first, from the narrowest index that gives the
+/// order, then the full rows of just those ids. `OFFSET` therefore skips index entries, not rows
+/// with their tag/check sub-selects.
 fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow>> {
     let order = scope.order(&q.sort);
     let filter = &scope.filter;
     let sql = format!(
-        "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
-                t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
-                nullif(t.art_sha, ''), t.color, {chips}, t.remixer, t.album_artist, t.composer,
-                t.grouping, t.comment, t.track_no, t.energy, t.sample_rate, t.file_size, t.path,
-                t.date_modified, t.play_count, t.last_played, {entry}, t.mix, t.producer, t.lyricist,
-                t.publisher, t.comment2, t.extra1, t.extra2, t.danceability, t.popularity,
-                t.happiness, t.date_archived,
-                (SELECT k.status FROM track_check k WHERE k.track_id = t.id), {analyzed}
-         FROM {from} {} ORDER BY {order} LIMIT ? OFFSET ?",
+        "SELECT t.id, {entry} FROM {from} {} ORDER BY {order} LIMIT ? OFFSET ?",
         filter.where_clause(),
-        chips = crate::tags::CHIPS_SQL,
         entry = scope.entry,
-        analyzed = crate::health::ANALYZED_SQL,
         from = scope.from,
     );
     let mut params: Vec<SqlValue> = filter.params.clone();
     params.push(SqlValue::Integer(i64::from(q.limit.min(MAX_PAGE))));
     params.push(SqlValue::Integer(i64::from(q.offset)));
+    let page: Vec<(i64, Option<i64>)> = conn
+        .prepare_cached(&sql)?
+        .query_map(params_from_iter(params), |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    if page.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(&page.iter().map(|p| p.0).collect::<Vec<_>>())?;
+    let mut rows = rows_of(conn, &ids)?;
+    // One row per id in the window (a playlist may repeat a track): same order as `page`.
+    for (row, (_, entry)) in rows.iter_mut().zip(&page) {
+        row.entry = entry.and_then(|v| u32::try_from(v).ok());
+    }
+    Ok(rows)
+}
+
+/// Full rows for a JSON array of ids, in array order (repeats repeat).
+fn rows_of(conn: &Connection, ids: &str) -> Result<Vec<TrackRow>> {
+    let sql = format!(
+        "SELECT t.id, t.title, t.artist, t.album, t.genre, t.label, t.bpm, t.key_camelot,
+                t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
+                nullif(t.art_sha, ''), t.color, {chips}, t.remixer, t.album_artist, t.composer,
+                t.grouping, t.comment, t.track_no, t.energy, t.sample_rate, t.file_size, t.path,
+                t.date_modified, t.play_count, t.last_played, NULL, t.mix, t.producer, t.lyricist,
+                t.publisher, t.comment2, t.extra1, t.extra2, t.danceability, t.popularity,
+                t.happiness, t.date_archived,
+                (SELECT k.status FROM track_check k WHERE k.track_id = t.id), {analyzed}
+         FROM json_each(?1) j CROSS JOIN track t ON t.id = j.value ORDER BY j.key",
+        chips = crate::tags::CHIPS_SQL,
+        analyzed = crate::health::ANALYZED_SQL,
+    );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params_from_iter(params), |r| {
+    let rows = stmt.query_map([ids], |r| {
         let opt_u32 = |i: usize| -> rusqlite::Result<Option<u32>> {
             Ok(r.get::<_, Option<i64>>(i)?
                 .and_then(|v| u32::try_from(v).ok()))

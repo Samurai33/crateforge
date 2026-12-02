@@ -31,7 +31,10 @@ pub mod views;
 
 use std::{
     path::Path,
-    sync::{Mutex, MutexGuard},
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use rusqlite::{Connection, OpenFlags, Transaction};
@@ -75,6 +78,10 @@ const READERS: usize = 4;
 pub struct Db {
     writer: Mutex<Connection>,
     readers: pool::Pool,
+    /// Bumped after every committed write (and restore); stamps cached query results.
+    generation: AtomicU64,
+    /// Row count + total duration of the last grid query, reused while scrolling its windows.
+    count_cache: Mutex<library::CountCache>,
 }
 
 impl Db {
@@ -83,6 +90,8 @@ impl Db {
         let mut writer = Connection::open(path)?;
         configure(&writer, false)?;
         migrate::run(&mut writer, path)?;
+        // Fresh planner statistics for the sort indexes (cheap: only stale tables are analyzed).
+        optimize(&writer)?;
         let readers = (0..READERS)
             .map(|_| {
                 let conn = Connection::open_with_flags(
@@ -96,7 +105,15 @@ impl Db {
         Ok(Self {
             writer: Mutex::new(writer),
             readers: pool::Pool::new(readers),
+            generation: AtomicU64::new(0),
+            count_cache: Mutex::default(),
         })
+    }
+
+    /// Refreshes the query planner's statistics (`PRAGMA optimize`). Call it after a big import
+    /// or bulk edit so the track grid keeps choosing the sort indexes.
+    pub fn optimize(&self) -> Result<()> {
+        optimize(&self.lock_writer())
     }
 
     /// Runs `f` on a read-only connection.
@@ -115,6 +132,7 @@ impl Db {
         let tx = conn.transaction()?;
         let out = f(&tx)?;
         tx.commit()?;
+        self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(out)
     }
 
@@ -190,7 +208,9 @@ impl Db {
         let mut conn = self.lock_writer();
         {
             let backup = rusqlite::backup::Backup::new(&source, &mut conn)?;
-            backup.run_to_completion(256, std::time::Duration::ZERO, None)?;
+            let done = backup.run_to_completion(256, std::time::Duration::ZERO, None);
+            self.generation.fetch_add(1, Ordering::SeqCst);
+            done?;
         }
         // The page-for-page copy carries the source's journal mode; ours is WAL.
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
@@ -199,6 +219,7 @@ impl Db {
             .map(std::path::PathBuf::from)
             .ok_or(DbError::Invalid("library path unavailable"))?;
         migrate::run(&mut conn, &path)?;
+        self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -221,6 +242,12 @@ fn open_untrusted(file: &Path) -> Result<Connection> {
     conn.execute_batch("PRAGMA trusted_schema = OFF;")?;
     conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     Ok(conn)
+}
+
+fn optimize(conn: &Connection) -> Result<()> {
+    // A bounded sample keeps this fast on 100k+ tracks.
+    conn.execute_batch("PRAGMA analysis_limit = 1000; PRAGMA optimize;")?;
+    Ok(())
 }
 
 fn configure(conn: &Connection, read_only: bool) -> Result<()> {
