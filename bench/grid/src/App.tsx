@@ -44,6 +44,7 @@ export interface BenchReport {
   viewport: string;
   user_agent: string;
   total_s: number;
+  variants?: Record<string, { fps: number; p95_ms: number; fling_fps: number; keyboard_fps: number }>;
 }
 
 interface TauriInternals {
@@ -148,8 +149,13 @@ async function runScenarios(): Promise<BenchReport> {
   };
 }
 
+/** Style variants measured in the same run (diagnostics); the bar applies to `base`. */
+const VARIANTS = ['base', 'nohints'] as const;
+type Variant = (typeof VARIANTS)[number];
+
 export function App() {
   const data = useBenchWindow();
+  const [variant, setVariant] = useState<Variant>('base');
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [result, setResult] = useState<string | null>(null);
   const started = useRef(false);
@@ -168,7 +174,26 @@ export function App() {
         for (let i = 0; i < 200 && data.getRow(0) === undefined; i++) {
           await sleep(25);
         }
-        report = await runScenarios();
+        const runs: Partial<Record<Variant, BenchReport>> = {};
+        for (const v of VARIANTS) {
+          setVariant(v);
+          await sleep(300);
+          await nextFrame();
+          runs[v] = await runScenarios();
+        }
+        const base = runs.base;
+        if (base === undefined) {
+          throw new Error('base variant missing');
+        }
+        report = {
+          ...base,
+          variants: Object.fromEntries(
+            Object.entries(runs).map(([k, r]) => [
+              k,
+              { fps: r.fps, p95_ms: r.p95_ms, fling_fps: r.fling_fps, keyboard_fps: r.keyboard_fps },
+            ]),
+          ),
+        };
       } catch (e) {
         report = { error: String(e) };
       }
@@ -182,7 +207,7 @@ export function App() {
   }, [data]);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col" data-variant={variant}>
       <div className="min-h-0 flex-1">
         <Grid<TrackRow>
           label={LABEL}

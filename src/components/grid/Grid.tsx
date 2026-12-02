@@ -116,8 +116,9 @@ const OVERSCAN = 6;
 /** Columns rendered beyond the viewport, and the count above which columns are virtualized. */
 const COL_OVERSCAN = 1;
 const COL_VIRTUALIZE_ABOVE = 12;
-/** Vertical speed (px/ms) above which rows render as placeholders until scrolling settles. */
-const FLING_SPEED = 3;
+/** Vertical speed (px/ms) above which rows render as placeholders until scrolling settles: a
+ *  scrollbar drag or wheel fling (≥ ~20 rows per frame), never a steady trackpad swipe (~7 px/ms). */
+const FLING_SPEED = 30;
 const FLING_IDLE_MS = 100;
 /** A type-ahead sequence ends after this much silence. */
 const TYPE_AHEAD_MS = 700;

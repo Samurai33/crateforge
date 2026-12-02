@@ -15,3 +15,11 @@ body {
   color: var(--cf-text);
   font: 13px / 1.5 var(--font-sans);
 }
+
+/* Diagnostic variant: rows without per-row layer hints (will-change / containment). */
+[data-variant="nohints"] [role="row"] {
+  /* biome-ignore lint/complexity/noImportantStyles: only !important beats the grid's inline row styles */
+  will-change: auto !important;
+  /* biome-ignore lint/complexity/noImportantStyles: only !important beats the grid's inline row styles */
+  contain: none !important;
+}
