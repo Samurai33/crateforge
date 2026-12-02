@@ -233,13 +233,30 @@ pub(crate) fn parse_rule(input: &str) -> Filter {
             }
         }
     }
+    // Pushed last, with its parameter last: [`free_text_slot`] relies on it.
     if !free.is_empty() {
-        filter
-            .conditions
-            .push("t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?)".into());
+        filter.conditions.push(FTS_MATCH_SQL.into());
         filter.params.push(SqlValue::Text(free.join(" ")));
     }
     filter
+}
+
+/// The positive free-text condition of a search (all free words, one FTS5 query).
+pub(crate) const FTS_MATCH_SQL: &str =
+    "t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?)";
+
+/// Where [`parse`] put the free-text condition: (index in `conditions`, index of its FTS5 query
+/// in `params`). `None` when the search has no free text.
+pub(crate) fn free_text_slot(filter: &Filter) -> Option<(usize, usize)> {
+    let cond = filter.conditions.iter().position(|c| c == FTS_MATCH_SQL)?;
+    let param = filter.params.len().checked_sub(1)?;
+    // `parse_rule` pushes it last with its parameter last, and `parse` only adds the
+    // parameterless archive condition after it; check rather than trust.
+    let before: usize = filter.conditions[..cond]
+        .iter()
+        .map(|c| c.matches('?').count())
+        .sum();
+    (before == param && matches!(filter.params[param], SqlValue::Text(_))).then_some((cond, param))
 }
 
 /// One parsed term of a search, for the active-filters bar (LIB-18).

@@ -260,6 +260,7 @@ fn configure(conn: &Connection, read_only: bool) -> Result<()> {
          PRAGMA cache_size = -64000;",
     )?;
     crate::smart::register_regexp(conn)?;
+    crate::library::register_id_set(conn)?;
     if read_only {
         conn.execute_batch("PRAGMA query_only = ON;")?;
     } else {
