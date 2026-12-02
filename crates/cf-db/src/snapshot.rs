@@ -625,6 +625,15 @@ fn import_playlists(
         cancelled,
     };
     let top = lists.child(None, opts.folder_name.trim(), "folder")?.0;
+    // Remember which folder holds this app's lists: exporting back to the same app unwraps it,
+    // so the app's own crates/playlists match instead of coming back nested (and duplicated).
+    if let Some(app) = snap.app {
+        tx.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![import_folder_key(app), top.to_string()],
+        )?;
+    }
     for node in &snap.playlists {
         lists.node(Some(top), node, report)?;
     }
@@ -712,6 +721,26 @@ impl Lists<'_> {
 
 // --------------------------------------------------------------- export
 
+/// `setting` key of the folder the last import from `app` went into.
+fn import_folder_key(app: DjApp) -> String {
+    format!("import_folder.{}", app.key())
+}
+
+/// The folder to unwrap when exporting to `target` (see [`import_playlists`]).
+fn import_folder(conn: &Connection, target: Option<DjApp>) -> Result<Option<i64>> {
+    let Some(app) = target else {
+        return Ok(None);
+    };
+    let value: Option<String> = conn
+        .query_row(
+            "SELECT value FROM setting WHERE key = ?1",
+            [import_folder_key(app)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(value.and_then(|v| v.trim().parse().ok()))
+}
+
 struct ListRow {
     parent: Option<i64>,
     name: String,
@@ -779,24 +808,27 @@ fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Re
     let mut seen_tracks = std::collections::HashSet::new();
     let mut entries_stmt = conn
         .prepare("SELECT track_id FROM playlist_track WHERE playlist_id = ?1 ORDER BY position")?;
-    let mut build = |id: i64| -> Result<SnapNode> {
-        build_node(id, 1, &rows, &children, &mut |pl| {
-            let ids = entries_stmt
-                .query_map([pl], |r| r.get::<_, i64>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut out = Vec::with_capacity(ids.len());
-            for t in ids.into_iter().filter(|t| !archived.contains(t)) {
-                if seen_tracks.insert(t) {
-                    wanted.push(t);
-                }
-                out.push(t.to_string());
-            }
-            Ok(out)
-        })
+    let tree = Tree {
+        rows: &rows,
+        children: &children,
+        unwrap: import_folder(conn, target)?,
     };
     let mut playlists = Vec::with_capacity(roots.len());
+    let mut entries = |pl: i64| -> Result<Vec<String>> {
+        let ids = entries_stmt
+            .query_map([pl], |r| r.get::<_, i64>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut list = Vec::with_capacity(ids.len());
+        for t in ids.into_iter().filter(|t| !archived.contains(t)) {
+            if seen_tracks.insert(t) {
+                wanted.push(t);
+            }
+            list.push(t.to_string());
+        }
+        Ok(list)
+    };
     for id in roots {
-        playlists.push(build(id)?);
+        build_node(id, 1, &tree, &mut entries, &mut playlists)?;
     }
 
     if lists.is_none() {
@@ -818,32 +850,45 @@ fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Re
     })
 }
 
+/// The tree under `id` for export, pushed onto `out`. The `unwrap` folder (where the target app's
+/// own lists were imported) is replaced by its children, so they land where the app keeps them.
 fn build_node(
     id: i64,
     depth: usize,
-    rows: &HashMap<i64, ListRow>,
-    children: &HashMap<Option<i64>, Vec<i64>>,
+    tree: &Tree<'_>,
     entries: &mut dyn FnMut(i64) -> Result<Vec<String>>,
-) -> Result<SnapNode> {
-    let row = rows.get(&id).ok_or(DbError::Invalid("list not found"))?;
-    if row.kind == "folder" {
-        if depth > limits::MAX_DEPTH {
-            return invalid("playlists nested too deeply");
-        }
-        let mut kids = Vec::new();
-        for c in children.get(&Some(id)).into_iter().flatten() {
-            kids.push(build_node(*c, depth + 1, rows, children, entries)?);
-        }
-        Ok(SnapNode::Folder {
-            name: row.name.clone(),
-            children: kids,
-        })
-    } else {
-        Ok(SnapNode::Playlist {
+    out: &mut Vec<SnapNode>,
+) -> Result<()> {
+    let row = tree.rows.get(&id).ok_or(DbError::Invalid("list not found"))?;
+    if row.kind != "folder" {
+        out.push(SnapNode::Playlist {
             name: row.name.clone(),
             entries: entries(id)?,
-        })
+        });
+        return Ok(());
     }
+    if depth > limits::MAX_DEPTH {
+        return invalid("playlists nested too deeply");
+    }
+    let mut kids = Vec::new();
+    for c in tree.children.get(&Some(id)).into_iter().flatten() {
+        build_node(*c, depth + 1, tree, entries, &mut kids)?;
+    }
+    if tree.unwrap == Some(id) {
+        out.extend(kids);
+    } else {
+        out.push(SnapNode::Folder {
+            name: row.name.clone(),
+            children: kids,
+        });
+    }
+    Ok(())
+}
+
+struct Tree<'a> {
+    rows: &'a HashMap<i64, ListRow>,
+    children: &'a HashMap<Option<i64>, Vec<i64>>,
+    unwrap: Option<i64>,
 }
 
 /// SAFE-12: the app's id for each track from a previous sync (`external_id` = our track id).

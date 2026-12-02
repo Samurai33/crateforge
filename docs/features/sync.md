@@ -39,6 +39,11 @@ pub trait DjAdapter: Send + Sync {
 > own id collides gets a `cf:` prefix. Sources without ids of their own (M3U, folders) import by path only and
 > write no `app_link`.
 
+> NOTE (E26): importing from an app records the folder its lists went into (`setting` `import_folder.<app>` = playlist
+> id). Exporting to the **same** app unwraps that folder (its children take its place, wherever it sits), so the app's
+> own playlists/crates match on the way back instead of returning nested under "Serato DJ" / "Rekordbox" as duplicates.
+> The last import wins; deleting or renaming the folder keeps the id (a deleted folder is simply not exported).
+
 ## 4. Field mapping (SYNC-08) — per target, saved in settings
 - Each of our fields → target field or `none`. Defaults sane per app.
 - Custom tags → `comment` (format `#Vibe:Dark #Situation:Peak`, configurable prefix/separator) or `grouping` / `genre` append.
