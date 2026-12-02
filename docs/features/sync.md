@@ -43,6 +43,10 @@ pub trait DjAdapter: Send + Sync {
 > id). Exporting to the **same** app unwraps that folder (its children take its place, wherever it sits), so the app's
 > own playlists/crates match on the way back instead of returning nested under "Serato DJ" / "Rekordbox" as duplicates.
 > The last import wins; deleting or renaming the folder keeps the id (a deleted folder is simply not exported).
+> The other direction: a verified export records which of our lists became top-level lists in the app (`setting`
+> `exported_lists.<app>` = JSON ids, not those under the import folder). Importing that app again puts a top-level
+> list with the same name and kind back into **that** list (its entries replaced by the app's, like any imported list)
+> instead of a copy under the import folder. Renamed or deleted lists fall back to the import folder.
 
 ## 4. Field mapping (SYNC-08) — per target, saved in settings
 - Each of our fields → target field or `none`. Defaults sane per app.

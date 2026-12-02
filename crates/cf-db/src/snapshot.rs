@@ -88,6 +88,12 @@ impl Db {
         self.read(|conn| export(conn, lists, target))
     }
 
+    /// After a successful export of `lists` (or the whole library) to `app`: remember which
+    /// lists became top-level there, so re-importing `app` merges them back instead of copying.
+    pub fn note_export(&self, app: DjApp, lists: Option<&[i64]>) -> Result<()> {
+        self.write(|tx| note_export(tx, app, lists))
+    }
+
     /// Custom tags per track as `(category, tag)`, for exporting them into a text field (TAG-04).
     pub fn tag_pairs(&self) -> Result<HashMap<i64, Vec<(String, String)>>> {
         self.read(|conn| {
@@ -634,10 +640,62 @@ fn import_playlists(
             params![import_folder_key(app), top.to_string()],
         )?;
     }
+    // A top-level list we exported to this app earlier comes back into that same list, not as a
+    // copy under the import folder (round trip without duplicates).
+    let exported = match snap.app {
+        Some(app) => exported_lists(tx, app)?,
+        None => Vec::new(),
+    };
     for node in &snap.playlists {
-        lists.node(Some(top), node, report)?;
+        let (name, kind) = match node {
+            SnapNode::Folder { name, .. } => (name, "folder"),
+            SnapNode::Playlist { name, .. } => (name, "playlist"),
+        };
+        let back = exported
+            .iter()
+            .find(|(_, n, k)| n == name.trim() && k == kind)
+            .map(|(id, _, _)| *id)
+            .filter(|id| *id != top);
+        match back {
+            Some(id) => lists.fill(id, node, report)?,
+            None => lists.node(Some(top), node, report)?,
+        }
     }
     Ok(())
+}
+
+/// `setting` key of the lists exported to `app` (ids that became top-level lists there).
+fn exported_key(app: DjApp) -> String {
+    format!("exported_lists.{}", app.key())
+}
+
+/// Live lists recorded by [`Db::note_export`] for `app`: `(id, name, kind)`.
+fn exported_lists(conn: &Connection, app: DjApp) -> Result<Vec<(i64, String, String)>> {
+    let ids: Vec<i64> = conn
+        .query_row(
+            "SELECT value FROM setting WHERE key = ?1",
+            [exported_key(app)],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+    let mut stmt = conn.prepare_cached(
+        "SELECT name, kind FROM playlist WHERE id = ?1 AND deleted_at IS NULL
+         AND kind IN ('folder', 'playlist')",
+    )?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some((name, kind)) = stmt
+            .query_row([id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()?
+        {
+            out.push((id, name.trim().to_owned(), kind));
+        }
+    }
+    Ok(out)
 }
 
 impl Lists<'_> {
@@ -683,15 +741,26 @@ impl Lists<'_> {
         if (self.cancelled)() {
             return Err(DbError::Cancelled);
         }
+        let (name, kind) = match node {
+            SnapNode::Folder { name, .. } => (name, "folder"),
+            SnapNode::Playlist { name, .. } => (name, "playlist"),
+        };
+        let (id, _) = self.child(parent, name, kind)?;
+        self.fill(id, node, report)
+    }
+
+    /// Imports `node`'s content into the existing list `id` (children or entries).
+    fn fill(&mut self, id: i64, node: &SnapNode, report: &mut ImportReport) -> Result<()> {
+        if (self.cancelled)() {
+            return Err(DbError::Cancelled);
+        }
         match node {
-            SnapNode::Folder { name, children } => {
-                let (id, _) = self.child(parent, name, "folder")?;
+            SnapNode::Folder { children, .. } => {
                 for c in children {
                     self.node(Some(id), c, report)?;
                 }
             }
-            SnapNode::Playlist { name, entries } => {
-                let (id, _) = self.child(parent, name, "playlist")?;
+            SnapNode::Playlist { entries, .. } => {
                 report.playlists += 1;
                 let mut tracks = Vec::with_capacity(entries.len());
                 for e in entries {
@@ -747,32 +816,76 @@ struct ListRow {
     kind: String,
 }
 
-fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Result<Snapshot> {
-    // Live folders and static playlists, children in tree order.
+type Children = HashMap<Option<i64>, Vec<i64>>;
+
+/// Live folders and static playlists, children in tree order.
+fn list_tree(conn: &Connection) -> Result<(HashMap<i64, ListRow>, Children)> {
     let mut rows: HashMap<i64, ListRow> = HashMap::new();
-    let mut children: HashMap<Option<i64>, Vec<i64>> = HashMap::new();
-    {
-        let mut stmt = conn.prepare(
-            "SELECT id, parent_id, name, kind FROM playlist
-             WHERE deleted_at IS NULL AND kind IN ('folder', 'playlist')
-             ORDER BY sort_index, id",
-        )?;
-        let mut r = stmt.query([])?;
-        while let Some(row) = r.next()? {
-            let id: i64 = row.get(0)?;
-            let parent: Option<i64> = row.get(1)?;
-            children.entry(parent).or_default().push(id);
-            rows.insert(
-                id,
-                ListRow {
-                    parent,
-                    name: row.get(2)?,
-                    kind: row.get(3)?,
-                },
-            );
+    let mut children: Children = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT id, parent_id, name, kind FROM playlist
+         WHERE deleted_at IS NULL AND kind IN ('folder', 'playlist')
+         ORDER BY sort_index, id",
+    )?;
+    let mut r = stmt.query([])?;
+    while let Some(row) = r.next()? {
+        let id: i64 = row.get(0)?;
+        let parent: Option<i64> = row.get(1)?;
+        children.entry(parent).or_default().push(id);
+        rows.insert(
+            id,
+            ListRow {
+                parent,
+                name: row.get(2)?,
+                kind: row.get(3)?,
+            },
+        );
+    }
+    Ok((rows, children))
+}
+
+/// Records which of our lists became top-level lists in `app` after an export, so the next
+/// import from `app` brings them back into the same lists (see [`import_playlists`]). Lists
+/// under the import folder are left out: they go back there anyway.
+fn note_export(tx: &Transaction<'_>, app: DjApp, lists: Option<&[i64]>) -> Result<()> {
+    let (rows, children) = list_tree(tx)?;
+    let unwrap = import_folder(tx, Some(app))?;
+    let mut ids: Vec<i64> = exported_lists(tx, app)?
+        .into_iter()
+        .map(|(id, ..)| id)
+        .collect();
+    for id in select_roots(&rows, &children, lists) {
+        let parent = rows.get(&id).and_then(|r| r.parent);
+        if Some(id) != unwrap && (unwrap.is_none() || parent != unwrap) && !ids.contains(&id) {
+            ids.push(id);
         }
     }
-    let roots: Vec<i64> = match lists {
+    let keep = ids
+        .len()
+        .saturating_sub(usize::try_from(MAX_LISTS).unwrap_or(usize::MAX));
+    let json = serde_json::to_string(&ids[keep..]).map_err(|_| DbError::Invalid("lists"))?;
+    tx.execute(
+        "INSERT INTO setting (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![exported_key(app), json],
+    )?;
+    Ok(())
+}
+
+fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Result<Snapshot> {
+    let (rows, children) = list_tree(conn)?;
+    let roots = select_roots(&rows, &children, lists);
+    export_from(conn, &rows, &children, roots, lists, target)
+}
+
+/// The lists an export starts from: all top-level lists, or the selected ones without those
+/// already inside another selected folder.
+fn select_roots(
+    rows: &HashMap<i64, ListRow>,
+    children: &Children,
+    lists: Option<&[i64]>,
+) -> Vec<i64> {
+    match lists {
         None => children.get(&None).cloned().unwrap_or_default(),
         Some(sel) => {
             let has_selected_ancestor = |mut id: i64| {
@@ -797,8 +910,17 @@ fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Re
             }
             seen
         }
-    };
+    }
+}
 
+fn export_from(
+    conn: &Connection,
+    rows: &HashMap<i64, ListRow>,
+    children: &Children,
+    roots: Vec<i64>,
+    lists: Option<&[i64]>,
+    target: Option<DjApp>,
+) -> Result<Snapshot> {
     let archived: std::collections::HashSet<i64> = {
         let mut stmt = conn.prepare("SELECT id FROM track WHERE date_archived IS NOT NULL")?;
         stmt.query_map([], |r| r.get(0))?
@@ -809,8 +931,8 @@ fn export(conn: &Connection, lists: Option<&[i64]>, target: Option<DjApp>) -> Re
     let mut entries_stmt = conn
         .prepare("SELECT track_id FROM playlist_track WHERE playlist_id = ?1 ORDER BY position")?;
     let tree = Tree {
-        rows: &rows,
-        children: &children,
+        rows,
+        children,
         unwrap: import_folder(conn, target)?,
     };
     let mut playlists = Vec::with_capacity(roots.len());

@@ -963,6 +963,88 @@ fn export_serato(
     })
 }
 
+/// Export to a single-file target (XML/NML): backup → write → verify → restore on mismatch.
+fn export_file(
+    ctx: &cf_jobs::JobCtx,
+    db: &cf_db::Db,
+    app: DjApp,
+    ours: &Snapshot,
+    opts: &SyncOptions,
+    path: &Path,
+    backups: &Path,
+) -> Result<ExportReport, cf_jobs::JobError> {
+    let original = std::fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.file_type().is_file())
+        .map(|_| read_capped(path))
+        .transpose()
+        .map_err(|e| job_fail("errors.sync_read_failed")(&e))?;
+    let theirs = theirs(app, path);
+    // SAFE-06: an unknown target version is read-only, never rewritten blindly.
+    if let Some(t) = &theirs
+        && cf_formats::sync::version_support(app, t.version.as_deref()) == Support::Unknown
+    {
+        return Err(cf_jobs::JobError::failed(
+            "errors.sync_blocked",
+            "unknown target version",
+        ));
+    }
+    let (converted, _) = cf_formats::sync::convert(ours, theirs.as_ref(), app, opts);
+    if !cf_formats::sync::sanity(&converted).is_empty() {
+        return Err(cf_jobs::JobError::failed(
+            "errors.sync_blocked",
+            "sanity checks failed",
+        ));
+    }
+    ctx.checkpoint()?;
+    // Backup of the target as it was (SAFE-01).
+    let mut backup_file = String::new();
+    if let Some(bytes) = &original {
+        std::fs::create_dir_all(backups).map_err(|e| job_fail("errors.backup_failed")(&e))?;
+        let (name, _) = names(path);
+        backup_file = format!("{}-{name}", now_ms());
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(backups.join(&backup_file))
+            .map_err(|e| job_fail("errors.backup_failed")(&e))?;
+        f.write_all(bytes)
+            .map_err(|e| job_fail("errors.backup_failed")(&e))?;
+    }
+    // Last chance for a UI Cancel to stop before the target is touched.
+    ctx.checkpoint()?;
+    write_target(app, &converted, original.as_deref(), opts.mirror, path)
+        .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
+    // Verify by reading back (SAFE-02); restore the backup on a mismatch.
+    let verify = match parse(Some(app), SourceKind::Library, path) {
+        Ok(actual) => cf_formats::sync::verify(&converted, &actual),
+        Err(_) => VerifyReport {
+            ok: false,
+            mismatches: vec!["sync.verify.unreadable".into()],
+        },
+    };
+    let mut rolled_back = false;
+    if !verify.ok {
+        rolled_back = match &original {
+            Some(bytes) => replace_file(path, |w| w.write_all(bytes)).is_ok(),
+            None => std::fs::remove_file(path).is_ok(),
+        };
+    }
+    let remove_in_rekordbox = if app == DjApp::Rekordbox {
+        db.archived_linked(app).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Ok(ExportReport {
+        verify,
+        rolled_back,
+        backup_file,
+        remove_in_rekordbox,
+        open_app_to_finish: false,
+        other_drive: 0,
+    })
+}
+
 /// Exports to the chosen target: running check → target backup → write (temp + rename) →
 /// verify → restore the backup on a mismatch (SAFE-01/02). Write job; see [`sync_last_report`].
 #[tauri::command]
@@ -994,82 +1076,22 @@ pub(crate) fn sync_export(
                 }
                 let ours = ours(&db, app, lists.as_deref(), &opts)
                     .map_err(|e| job_fail("errors.internal")(&e))?;
-                if app == DjApp::Serato {
-                    return export_serato(ctx, &ours, &opts, &path, &backups)
-                        .map(|r| lock(&cell).report = Some(r));
-                }
-                let original = std::fs::symlink_metadata(&path)
-                    .ok()
-                    .filter(|m| m.file_type().is_file())
-                    .map(|_| read_capped(&path))
-                    .transpose()
-                    .map_err(|e| job_fail("errors.sync_read_failed")(&e))?;
-                let theirs = theirs(app, &path);
-                // SAFE-06: an unknown target version is read-only, never rewritten blindly.
-                if let Some(t) = &theirs
-                    && cf_formats::sync::version_support(app, t.version.as_deref())
-                        == Support::Unknown
-                {
-                    return Err(cf_jobs::JobError::failed(
-                        "errors.sync_blocked",
-                        "unknown target version",
-                    ));
-                }
-                let (converted, _) = cf_formats::sync::convert(&ours, theirs.as_ref(), app, &opts);
-                if !cf_formats::sync::sanity(&converted).is_empty() {
-                    return Err(cf_jobs::JobError::failed(
-                        "errors.sync_blocked",
-                        "sanity checks failed",
-                    ));
-                }
-                ctx.checkpoint()?;
-                // Backup of the target as it was (SAFE-01).
-                let mut backup_file = String::new();
-                if let Some(bytes) = &original {
-                    std::fs::create_dir_all(&backups)
-                        .map_err(|e| job_fail("errors.backup_failed")(&e))?;
-                    let (name, _) = names(&path);
-                    backup_file = format!("{}-{name}", now_ms());
-                    let mut f = std::fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(backups.join(&backup_file))
-                        .map_err(|e| job_fail("errors.backup_failed")(&e))?;
-                    f.write_all(bytes)
-                        .map_err(|e| job_fail("errors.backup_failed")(&e))?;
-                }
-                // Last chance for a UI Cancel to stop before the target is touched.
-                ctx.checkpoint()?;
-                write_target(app, &converted, original.as_deref(), opts.mirror, &path)
-                    .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
-                // Verify by reading back (SAFE-02); restore the backup on a mismatch.
-                let verify = match parse(Some(app), SourceKind::Library, &path) {
-                    Ok(actual) => cf_formats::sync::verify(&converted, &actual),
-                    Err(_) => VerifyReport {
-                        ok: false,
-                        mismatches: vec!["sync.verify.unreadable".into()],
-                    },
+                // Remember what went out, so importing it back merges instead of duplicating.
+                let note = |report: &ExportReport| {
+                    if report.verify.ok
+                        && !report.rolled_back
+                        && let Err(e) = db.note_export(app, lists.as_deref())
+                    {
+                        tracing::warn!(error = %e, "could not record the exported lists");
+                    }
                 };
-                let mut rolled_back = false;
-                if !verify.ok {
-                    rolled_back = match &original {
-                        Some(bytes) => replace_file(&path, |w| w.write_all(bytes)).is_ok(),
-                        None => std::fs::remove_file(&path).is_ok(),
-                    };
-                }
-                let remove_in_rekordbox = if app == DjApp::Rekordbox {
-                    db.archived_linked(app).unwrap_or_default()
+                let report = if app == DjApp::Serato {
+                    export_serato(ctx, &ours, &opts, &path, &backups)?
                 } else {
-                    Vec::new()
+                    export_file(ctx, &db, app, &ours, &opts, &path, &backups)?
                 };
-                lock(&cell).report = Some(ExportReport {
-                    verify,
-                    rolled_back,
-                    backup_file,
-                    remove_in_rekordbox,
-                    open_app_to_finish: false,
-                    other_drive: 0,
-                });
+                note(&report);
+                lock(&cell).report = Some(report);
                 Ok(())
             },
         )
