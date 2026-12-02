@@ -17,3 +17,9 @@ bench/grid/out.log.json
 test-results/
 playwright-report/
 e2e/.out/
+
+# cargo-fuzz (fuzz/)
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
