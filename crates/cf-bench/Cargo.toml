@@ -1,0 +1,21 @@
+[package]
+name = "cf-bench"
+description = "CrateForge: PERF-01 benchmark harness (synthetic library generator + PRD budget checks). Never shipped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+cf-db = { path = "../cf-db" }
+cf-dedupe = { path = "../cf-dedupe" }
+cf-scan = { path = "../cf-scan" }
+cf-tags = { path = "../cf-tags" }
+rayon = "1.12.0"
+serde.workspace = true
+serde_json = "1.0.154"
+# Process memory for the "memory with 100k tracks" budget (same spec as src-tauri).
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+[lints]
+workspace = true

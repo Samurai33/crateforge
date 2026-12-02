@@ -569,6 +569,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cf-bench"
+version = "0.1.0"
+dependencies = [
+ "cf-db",
+ "cf-dedupe",
+ "cf-scan",
+ "cf-tags",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sysinfo",
+]
+
+[[package]]
 name = "cf-core"
 version = "0.1.0"
 dependencies = [
