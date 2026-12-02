@@ -249,12 +249,14 @@
       "syncImport": {
         "rekordbox": "Import from Rekordbox",
         "traktor": "Import from Traktor",
+        "serato": "Import from Serato",
         "apple_music": "Import from Apple Music",
         "m3u": "Import an M3U playlist"
       },
       "syncExport": {
         "rekordbox": "Export to Rekordbox",
-        "traktor": "Export to Traktor"
+        "traktor": "Export to Traktor",
+        "serato": "Export to Serato"
       },
       "welcome": "Show the welcome guide",
       "importFolderAsPlaylists": "Import a folder as playlists"
@@ -1174,18 +1176,21 @@
     "apps": {
       "rekordbox": "Rekordbox",
       "traktor": "Traktor",
+      "serato": "Serato DJ",
       "apple_music": "Apple Music",
       "m3u": "M3U playlist"
     },
     "kind": {
       "rekordbox": "XML file",
       "traktor": "collection.nml",
+      "serato": "_Serato_ folder",
       "apple_music": "Library XML",
       "m3u": "M3U / M3U8 file"
     },
     "hint": {
       "rekordbox": "Rekordbox exchanges playlists, cues and grids through an XML file. Export one from rekordbox to import it here, or export from here and import the XML in rekordbox.",
       "traktor": "Traktor's collection.nml is read and written directly. Quit Traktor before exporting; the file is backed up first.",
+      "serato": "Pick the _Serato_ folder (in Music, or at the root of a drive). Quit Serato before exporting: CrateForge backs up the folder, writes crates and the track list, and Serato imports them the next time it opens.",
       "apple_music": "Import playlists and play data from the Library XML that Music or iTunes exports (File > Library > Export Library).",
       "m3u": "Import a playlist file as a playlist in your library."
     },
@@ -1230,7 +1235,8 @@
       "playlistMissing": "Playlists missing ({{n}})",
       "playlistOrder": "Playlist order differs ({{n}})",
       "cueCount": "Cue counts differ ({{n}} tracks)",
-      "unreadable": "The written file could not be read back"
+      "unreadable": "The written file could not be read back",
+      "fileContents": "Written files differ from what was planned ({{n}})"
     },
     "import": {
       "button": "Import…",
@@ -1302,6 +1308,10 @@
       "rbHeading": "Import it into rekordbox",
       "rbStep1": "In rekordbox open Preferences > View > Layout and choose the exported file under rekordbox xml.",
       "rbStep2": "Open the rekordbox xml tree in the sidebar, right-click a playlist and choose Import Playlist.",
+      "seratoHeading": "Finish in Serato",
+      "seratoStep1": "Open Serato DJ. It imports the changes by itself in a few seconds.",
+      "seratoStep2": "Check the crates, then quit Serato normally so it saves them.",
+      "otherDrive": "{{n}} tracks are on another drive and were not exported: Serato lists a drive's tracks only in that drive's own _Serato_ folder.",
       "removeHeading": "Remove these in rekordbox",
       "removeHint": "The XML can't delete tracks. Remove these {{n}} merged duplicates in rekordbox yourself.",
       "copy": "Copy list",
@@ -1398,6 +1408,10 @@
       "traktor": {
         "label": "Traktor",
         "hint": "Import your collection.nml."
+      },
+      "serato": {
+        "label": "Serato DJ",
+        "hint": "Pick your _Serato_ folder."
       },
       "apple_music": {
         "label": "Apple Music / iTunes",

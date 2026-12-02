@@ -579,6 +579,10 @@ export type ExportReport = {
 	backupFile: string,
 	/**  DD-09: archived tracks the app still lists ("Artist - Title"). */
 	removeInRekordbox: string[],
+	/**  Serato: the files are written; Serato imports them the next time it opens (§10.3). */
+	openAppToFinish: boolean,
+	/**  Serato: our tracks on another drive than the chosen `_Serato_` (not exported there). */
+	otherDrive: number,
 };
 
 /**  Per-track facts for keeper selection and the review table. */

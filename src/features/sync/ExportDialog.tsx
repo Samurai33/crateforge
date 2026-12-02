@@ -553,6 +553,23 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
                   </ol>
                 </section>
               )}
+              {report.openAppToFinish && (
+                <section aria-labelledby="sync-serato-steps">
+                  <h4 id="sync-serato-steps" className="font-semibold">
+                    {t('sync.export.seratoHeading')}
+                  </h4>
+                  <ol className="list-decimal ps-5">
+                    <li>{t('sync.export.seratoStep1')}</li>
+                    <li>{t('sync.export.seratoStep2')}</li>
+                  </ol>
+                </section>
+              )}
+              {report.otherDrive > 0 && (
+                <p className="flex items-start gap-2 break-words">
+                  <AlertTriangle aria-hidden="true" size={14} className="mt-1 shrink-0 text-fg-muted" />
+                  <span>{t('sync.export.otherDrive', { n: n(report.otherDrive) })}</span>
+                </p>
+              )}
               {report.removeInRekordbox.length > 0 && (
                 <section aria-labelledby="sync-rb-remove" className="flex flex-col gap-1">
                   <h4 id="sync-rb-remove" className="font-semibold">

@@ -10,6 +10,7 @@ import { btn } from './ui';
 const CARDS: { app: ImportApp; exports: boolean }[] = [
   { app: 'rekordbox', exports: true },
   { app: 'traktor', exports: true },
+  { app: 'serato', exports: true },
   { app: 'apple_music', exports: false },
   { app: 'm3u', exports: false },
 ];

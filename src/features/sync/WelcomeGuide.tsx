@@ -7,8 +7,8 @@ import { useSyncActions } from './api';
 import { dismissGuide, guideDismissed, useSyncUi } from './store';
 import { btn, Pick, Shell } from './ui';
 
-type Choice = 'rekordbox' | 'traktor' | 'apple_music' | 'folder';
-const CHOICES: Choice[] = ['rekordbox', 'traktor', 'apple_music', 'folder'];
+type Choice = 'rekordbox' | 'traktor' | 'serato' | 'apple_music' | 'folder';
+const CHOICES: Choice[] = ['rekordbox', 'traktor', 'serato', 'apple_music', 'folder'];
 
 /**
  * First-run guide (SYS-08): shown while the library is empty and the guide wasn't dismissed.

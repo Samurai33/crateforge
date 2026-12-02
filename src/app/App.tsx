@@ -263,12 +263,12 @@ export function App() {
         label: t('palette.actions.importFolderAsPlaylists'),
         run: () => void importFolder(true),
       },
-      ...(['rekordbox', 'traktor', 'apple_music', 'm3u'] as const).map((app) => ({
+      ...(['rekordbox', 'traktor', 'serato', 'apple_music', 'm3u'] as const).map((app) => ({
         id: `sync-import-${app}`,
         label: t(`palette.actions.syncImport.${app}`),
         run: () => void sync.startImport(app),
       })),
-      ...(['rekordbox', 'traktor'] as const).map((app) => ({
+      ...(['rekordbox', 'traktor', 'serato'] as const).map((app) => ({
         id: `sync-export-${app}`,
         label: t(`palette.actions.syncExport.${app}`),
         run: () => sync.startExport(app),

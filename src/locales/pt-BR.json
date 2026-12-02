@@ -249,12 +249,14 @@
       "syncImport": {
         "rekordbox": "Importar do Rekordbox",
         "traktor": "Importar do Traktor",
+        "serato": "Importar do Serato",
         "apple_music": "Importar do Apple Music",
         "m3u": "Importar uma playlist M3U"
       },
       "syncExport": {
         "rekordbox": "Exportar para o Rekordbox",
-        "traktor": "Exportar para o Traktor"
+        "traktor": "Exportar para o Traktor",
+        "serato": "Exportar para o Serato"
       },
       "welcome": "Mostrar o guia de boas-vindas",
       "importFolderAsPlaylists": "Importar uma pasta como playlists"
@@ -1174,18 +1176,21 @@
     "apps": {
       "rekordbox": "Rekordbox",
       "traktor": "Traktor",
+      "serato": "Serato DJ",
       "apple_music": "Apple Music",
       "m3u": "Playlist M3U"
     },
     "kind": {
       "rekordbox": "Arquivo XML",
       "traktor": "collection.nml",
+      "serato": "Pasta _Serato_",
       "apple_music": "XML da biblioteca",
       "m3u": "Arquivo M3U / M3U8"
     },
     "hint": {
       "rekordbox": "O Rekordbox troca playlists, cues e grades por um arquivo XML. Exporte um do rekordbox para importar aqui, ou exporte daqui e importe o XML no rekordbox.",
       "traktor": "O collection.nml do Traktor é lido e gravado diretamente. Feche o Traktor antes de exportar; o arquivo recebe um backup antes.",
+      "serato": "Escolha a pasta _Serato_ (em Músicas ou na raiz de um drive). Feche o Serato antes de exportar: o CrateForge faz backup da pasta, grava os crates e a lista de faixas, e o Serato importa tudo na próxima vez que abrir.",
       "apple_music": "Importe playlists e dados de reprodução do XML da biblioteca que o Música ou iTunes exporta (Arquivo > Biblioteca > Exportar Biblioteca).",
       "m3u": "Importe um arquivo de playlist como playlist da sua biblioteca."
     },
@@ -1230,7 +1235,8 @@
       "playlistMissing": "Playlists ausentes ({{n}})",
       "playlistOrder": "A ordem da playlist difere ({{n}})",
       "cueCount": "As contagens de cues diferem ({{n}} faixas)",
-      "unreadable": "Não foi possível reler o arquivo gravado"
+      "unreadable": "Não foi possível reler o arquivo gravado",
+      "fileContents": "Os arquivos gravados diferem do planejado ({{n}})"
     },
     "import": {
       "button": "Importar…",
@@ -1302,6 +1308,10 @@
       "rbHeading": "Importe no rekordbox",
       "rbStep1": "No rekordbox, abra Preferências > Visualização > Layout e escolha o arquivo exportado em rekordbox xml.",
       "rbStep2": "Abra a árvore rekordbox xml na barra lateral, clique com o botão direito em uma playlist e escolha Importar playlist.",
+      "seratoHeading": "Concluir no Serato",
+      "seratoStep1": "Abra o Serato DJ. Ele importa as mudanças sozinho em alguns segundos.",
+      "seratoStep2": "Confira os crates e feche o Serato normalmente para ele salvá-los.",
+      "otherDrive": "{{n}} faixas estão em outro drive e não foram exportadas: o Serato só lista as faixas de um drive na pasta _Serato_ desse mesmo drive.",
       "removeHeading": "Remova estas no rekordbox",
       "removeHint": "O XML não consegue apagar faixas. Remova você mesmo, no rekordbox, estes {{n}} duplicados mesclados.",
       "copy": "Copiar lista",
@@ -1398,6 +1408,10 @@
       "traktor": {
         "label": "Traktor",
         "hint": "Importe seu collection.nml."
+      },
+      "serato": {
+        "label": "Serato DJ",
+        "hint": "Escolha sua pasta _Serato_."
       },
       "apple_music": {
         "label": "Apple Music / iTunes",
