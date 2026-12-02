@@ -1269,8 +1269,10 @@
       "cancelled": "Importação cancelada. Nada foi gravado na sua biblioteca.",
       "background": "Executar em segundo plano",
       "progress": "Progresso da importação",
-      "analysisNotAllowed_one": "No Serato, cues e grades de batida ficam dentro dos arquivos de áudio. {{formatted}} faixa está numa pasta que o CrateForge ainda não pode abrir, então os cues e a grade dela não foram lidos. Permita essa pasta de músicas com “Permitir uma pasta de músicas…” e importe de novo para trazê-los.",
-      "analysisNotAllowed_other": "No Serato, cues e grades de batida ficam dentro dos arquivos de áudio. {{formatted}} faixas estão em pastas que o CrateForge ainda não pode abrir, então os cues e as grades delas não foram lidos. Permita essas pastas de músicas com “Permitir uma pasta de músicas…” e importe de novo para trazê-los."
+      "analysisNotAllowed_one": "No Serato, cues e grades de batida ficam dentro dos arquivos de áudio. {{formatted}} faixa está numa pasta que o CrateForge ainda não pode abrir, então os cues e a grade dela não foram lidos. Depois de importar, use “Permitir uma pasta de músicas…” para essa pasta e importe de novo para trazê-los.",
+      "analysisNotAllowed_other": "No Serato, cues e grades de batida ficam dentro dos arquivos de áudio. {{formatted}} faixas estão em pastas que o CrateForge ainda não pode abrir, então os cues e as grades delas não foram lidos. Depois de importar, use “Permitir uma pasta de músicas…” para essas pastas e importe de novo para trazê-los.",
+      "listsUpdated_one": "Sua lista {{names}} voltou deste app: as faixas que ela ainda não tem entram no final. Nada é removido dela.",
+      "listsUpdated_other": "Suas {{count}} listas {{names}} voltaram deste app: as faixas que elas ainda não têm entram no final. Nada é removido delas."
     },
     "export": {
       "button": "Exportar…",

@@ -337,6 +337,14 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
               ]}
             />
           )}
+          {report && report.listsUpdated.length > 0 && (
+            <p className="text-fg-muted">
+              {t('sync.import.listsUpdated', {
+                count: report.listsUpdated.length,
+                names: new Intl.ListFormat(i18n.language).format(report.listsUpdated),
+              })}
+            </p>
+          )}
         </section>
       )}
 

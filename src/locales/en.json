@@ -1269,8 +1269,10 @@
       "cancelled": "Import cancelled. Nothing was written to your library.",
       "background": "Run in background",
       "progress": "Import progress",
-      "analysisNotAllowed_one": "Cues and beatgrids live inside the audio files in Serato. {{formatted}} track is in a folder CrateForge may not open yet, so its cues and grid were not read. Allow that music folder with “Allow a music folder…” and import again to bring them in.",
-      "analysisNotAllowed_other": "Cues and beatgrids live inside the audio files in Serato. {{formatted}} tracks are in folders CrateForge may not open yet, so their cues and grids were not read. Allow those music folders with “Allow a music folder…” and import again to bring them in."
+      "analysisNotAllowed_one": "Cues and beatgrids live inside the audio files in Serato. {{formatted}} track is in a folder CrateForge may not open yet, so its cues and grid were not read. After importing, use “Allow a music folder…” for that folder and import again to bring them in.",
+      "analysisNotAllowed_other": "Cues and beatgrids live inside the audio files in Serato. {{formatted}} tracks are in folders CrateForge may not open yet, so their cues and grids were not read. After importing, use “Allow a music folder…” for those folders and import again to bring them in.",
+      "listsUpdated_one": "Your list {{names}} came back from this app: tracks it doesn't have yet are added at the end. Nothing is removed from it.",
+      "listsUpdated_other": "Your {{count}} lists {{names}} came back from this app: tracks they don't have yet are added at the end. Nothing is removed from them."
     },
     "export": {
       "button": "Export…",

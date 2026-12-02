@@ -323,7 +323,7 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
               <Label className="mb-1 font-semibold">{t('sync.export.what')}</Label>
               <Radio
                 value="all"
-                className="group flex min-h-6 items-center gap-2 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+                className="group flex min-h-6 items-center gap-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
               >
                 <span
                   aria-hidden="true"
@@ -333,7 +333,7 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
               </Radio>
               <Radio
                 value="some"
-                className="group flex min-h-6 items-center gap-2 outline-none data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+                className="group flex min-h-6 items-center gap-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-focus"
               >
                 <span
                   aria-hidden="true"

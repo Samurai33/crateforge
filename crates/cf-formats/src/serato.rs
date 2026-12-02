@@ -1012,8 +1012,7 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
 // In-file analysis: Markers2 cues/loops, BeatGrid, Serato 5 tempo map (§5)
 // ---------------------------------------------------------------------------------------------
 
-/// Largest decoded Serato tag we look at (Markers2 is a few KiB; SECURITY.md §3 caps blobs).
-const MAX_BLOB: usize = 1024 * 1024;
+use limits::MAX_BLOB;
 
 /// Standard base64, lenient like Serato's own data: whitespace and `=` are skipped, a trailing
 /// partial group yields its whole bytes (Serato sometimes writes one character too many, §5.2).
@@ -1152,6 +1151,9 @@ fn text_at(data: &[u8], at: usize) -> Option<String> {
     (!s.trim().is_empty()).then_some(s)
 }
 
+/// Latest grid position we accept, in seconds (10 h: longer than any DJ track).
+const MAX_POS_S: f64 = 36_000.0;
+
 fn sane_bpm(bpm: f64) -> bool {
     bpm.is_finite() && (20.0..=999.0).contains(&bpm)
 }
@@ -1178,7 +1180,7 @@ pub fn decode_beatgrid(payload: &[u8]) -> Option<Vec<GridMarker>> {
             }
             beats * 60.0 / span
         };
-        if !p.is_finite() || p < -1.0 || !sane_bpm(bpm) {
+        if !p.is_finite() || !(-1.0..MAX_POS_S).contains(&p) || !sane_bpm(bpm) {
             return None;
         }
         out.push(GridMarker {
@@ -1210,7 +1212,7 @@ pub fn decode_tempo_map(payload: &[u8]) -> Option<Vec<GridMarker>> {
     if n == 0 || n > limits::MAX_GRID_MARKERS || payload.len() != 16 + TEMPO_SEGMENT * n {
         return None;
     }
-    if !first.is_finite() || !(-60.0..36_000.0).contains(&first) {
+    if !first.is_finite() || !(-60.0..MAX_POS_S).contains(&first) {
         return None;
     }
     let mut segs = Vec::with_capacity(n);
@@ -1236,6 +1238,9 @@ pub fn decode_tempo_map(payload: &[u8]) -> Option<Vec<GridMarker>> {
     let mut out = Vec::with_capacity(n);
     let mut t = first;
     for (k, &(tick, bpm)) in segs.iter().enumerate() {
+        if t >= MAX_POS_S {
+            return None; // beyond any track: corrupt or hostile tick gaps
+        }
         out.push(GridMarker {
             pos_ms: t * 1000.0,
             bpm,

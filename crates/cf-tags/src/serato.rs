@@ -47,6 +47,14 @@ const VORBIS: [&str; 3] = ["SERATO_MARKERS_V2", "SERATO_BEATGRID", "SERATO_TEMPO
 const MP4: [&str; 2] = ["markersv2", "beatgrid"];
 
 fn put(out: &mut SeratoBlobs, i: usize, blob: Blob) {
+    // Base64 text is 4/3 of the payload; anything larger can't decode and is not kept in memory.
+    let len = match &blob {
+        Blob::Geob(b) => b.len(),
+        Blob::Base64(t) => t.len(),
+    };
+    if len > cf_core::snapshot::limits::MAX_BLOB * 2 {
+        return;
+    }
     let slot = match i {
         0 => &mut out.markers2,
         1 => &mut out.beatgrid,
@@ -110,6 +118,10 @@ pub fn read_serato(path: &Path) -> Result<SeratoBlobs, ReadError> {
         .read_properties(false)
         .read_cover_art(false)
         .parsing_mode(ParsingMode::Relaxed);
+    // A regular file only: a FIFO or device named `x.mp3` would block the reader forever.
+    if !std::fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(ReadError::Unsupported);
+    }
     let mut file = std::fs::File::open(path)?;
     let bad = |_| ReadError::Unsupported;
     Ok(match ext.as_str() {

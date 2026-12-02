@@ -22,6 +22,8 @@ const STREAM_PREFIX: &str = "stream:";
 const MAX_LISTS: i64 = 10_000;
 const MAX_ENTRIES: usize = 100_000;
 const CANCEL_EVERY: usize = 1_000;
+/// Names listed in [`ImportReport::lists_updated`].
+const MAX_NAMED: usize = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +51,8 @@ pub struct ImportReport {
     pub streaming: u32,
     /// Playlist entries pointing at no track (skipped).
     pub orphans: u32,
+    /// The user's own lists (exported earlier) that get tracks added by this import (first 50).
+    pub lists_updated: Vec<String>,
 }
 
 impl Db {
@@ -608,6 +612,8 @@ struct Lists<'a> {
     now_ms: i64,
     total: i64,
     cancelled: &'a dyn Fn() -> bool,
+    /// Filling one of the user's own lists (an earlier export coming back): add, never remove.
+    own: bool,
 }
 
 fn import_playlists(
@@ -629,6 +635,7 @@ fn import_playlists(
         now_ms,
         total,
         cancelled,
+        own: false,
     };
     let top = lists.child(None, opts.folder_name.trim(), "folder")?.0;
     // Remember which folder holds this app's lists: exporting back to the same app unwraps it,
@@ -657,7 +664,12 @@ fn import_playlists(
             .map(|(id, _, _)| *id)
             .filter(|id| *id != top);
         match back {
-            Some(id) => lists.fill(id, node, report)?,
+            Some(id) => {
+                lists.own = true;
+                let done = lists.fill(id, node, report);
+                lists.own = false;
+                done?;
+            }
             None => lists.node(Some(top), node, report)?,
         }
     }
@@ -760,7 +772,7 @@ impl Lists<'_> {
                     self.node(Some(id), c, report)?;
                 }
             }
-            SnapNode::Playlist { entries, .. } => {
+            SnapNode::Playlist { name, entries } => {
                 report.playlists += 1;
                 let mut tracks = Vec::with_capacity(entries.len());
                 for e in entries {
@@ -768,6 +780,9 @@ impl Lists<'_> {
                         Some(t) => tracks.push(*t),
                         None => report.orphans += 1,
                     }
+                }
+                if self.own {
+                    return self.append(id, name, &tracks, report);
                 }
                 self.tx
                     .execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [id])?;
@@ -782,6 +797,51 @@ impl Lists<'_> {
                     params![id, self.now_ms],
                 )?;
                 report.entries += u32::try_from(tracks.len()).unwrap_or(u32::MAX);
+            }
+        }
+        Ok(())
+    }
+
+    /// SAFE-01 for the user's own list: appends the tracks it doesn't have yet, in the app's
+    /// order, and never removes one (tracks missing on the app side stay).
+    fn append(
+        &mut self,
+        id: i64,
+        name: &str,
+        tracks: &[i64],
+        report: &mut ImportReport,
+    ) -> Result<()> {
+        let mut have: std::collections::HashSet<i64> = {
+            let mut stmt = self
+                .tx
+                .prepare_cached("SELECT track_id FROM playlist_track WHERE playlist_id = ?1")?;
+            stmt.query_map([id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let mut pos: i64 = self.tx.query_row(
+            "SELECT coalesce(max(position), -1) + 1 FROM playlist_track WHERE playlist_id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        let mut ins = self.tx.prepare_cached(
+            "INSERT INTO playlist_track (playlist_id, track_id, position) VALUES (?1, ?2, ?3)",
+        )?;
+        let mut added = 0u32;
+        for t in tracks {
+            if have.insert(*t) {
+                ins.execute(params![id, t, pos])?;
+                pos += 1;
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.tx.execute(
+                "UPDATE playlist SET updated_at = ?2 WHERE id = ?1",
+                params![id, self.now_ms],
+            )?;
+            report.entries += added;
+            if report.lists_updated.len() < MAX_NAMED {
+                report.lists_updated.push(name.trim().to_owned());
             }
         }
         Ok(())

@@ -782,6 +782,8 @@ export type ImportReport = {
 	streaming: number,
 	/**  Playlist entries pointing at no track (skipped). */
 	orphans: number,
+	/**  The user's own lists (exported earlier) that get tracks added by this import (first 50). */
+	listsUpdated: string[],
 };
 
 /**  Snapshot of a job, sent to the UI. */

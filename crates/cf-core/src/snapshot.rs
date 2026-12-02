@@ -150,4 +150,6 @@ pub mod limits {
     /// Playlists + folders in one file (the library caps lists at the same number).
     pub const MAX_LISTS: usize = 10_000;
     pub const MAX_TEXT: usize = 8 * 1024;
+    /// Largest decoded in-file analysis tag we look at (Serato Markers2 is a few KiB).
+    pub const MAX_BLOB: usize = 1024 * 1024;
 }
