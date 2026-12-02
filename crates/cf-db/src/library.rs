@@ -168,11 +168,8 @@ impl Scope {
 
 /// The query for a source + search.
 pub(crate) fn scope(conn: &Connection, q: &TrackQuery) -> Result<Scope> {
-    let search = q
-        .search
-        .as_deref()
-        .map(crate::query::parse)
-        .unwrap_or_default();
+    // No search still hides archived tracks (LIB-16): `parse("")` adds that condition.
+    let search = crate::query::parse(q.search.as_deref().unwrap_or(""));
     let mut scope = Scope {
         from: "track t",
         filter: Filter::default(),
@@ -484,14 +481,14 @@ impl Db {
         }
         let json = serde_json::to_string(ids)?;
         self.read(|conn| {
-            let ms: i64 = conn
+            // `total()` is always REAL (never overflows, unlike `sum()`).
+            let ms: f64 = conn
                 .prepare_cached(
                     "SELECT total(duration_ms) FROM track
                      WHERE id IN (SELECT value FROM json_each(?1))",
                 )?
                 .query_row([&json], |r| r.get(0))?;
-            #[allow(clippy::cast_precision_loss)] // sums of durations stay far below 2^53
-            Ok(ms as f64)
+            Ok(ms)
         })
     }
 }
@@ -526,13 +523,13 @@ fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
         scope.from,
         scope.filter.where_clause()
     );
-    let (n, ms): (i64, i64) = conn
+    // `total()` is always REAL (never overflows, unlike `sum()`).
+    let (n, ms): (i64, f64) = conn
         .prepare_cached(&sql)?
         .query_row(params_from_iter(scope.filter.params.iter()), |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?;
-    #[allow(clippy::cast_precision_loss)] // sums of durations stay far below 2^53
-    Ok((u32::try_from(n).unwrap_or(u32::MAX), ms as f64))
+    Ok((u32::try_from(n).unwrap_or(u32::MAX), ms))
 }
 
 fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow>> {
