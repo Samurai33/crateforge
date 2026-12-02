@@ -1,5 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Copy, HeartPulse, Inbox, Library, RefreshCw, Shapes, Users, Wand2, X } from 'lucide-react';
+import {
+  Bookmark,
+  Copy,
+  HeartPulse,
+  History,
+  Inbox,
+  Library,
+  RefreshCw,
+  Settings,
+  Shapes,
+  Users,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Header, ListBox, ListBoxItem, ListBoxSection, type Selection } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -87,10 +100,20 @@ export function Sidebar() {
           <Item id="artists" icon={<Users aria-hidden="true" size={16} />} label={t('nav.artists')} />
           <Item id="duplicates" icon={<Copy aria-hidden="true" size={16} />} label={t('nav.duplicates')} />
           <Item id="sync" icon={<RefreshCw aria-hidden="true" size={16} />} label={t('nav.sync')} />
+          <Item id="backups" icon={<History aria-hidden="true" size={16} />} label={t('nav.backups')} />
         </ListBoxSection>
       </ListBox>
       <SavedViews header={header} />
       <PlaylistTree header={header} />
+      <ListBox
+        aria-label={t('nav.app')}
+        selectionMode="single"
+        selectedKeys={listId === null ? [view] : []}
+        onSelectionChange={onSelectionChange}
+        className="mt-4 flex flex-col gap-0.5 border-border border-t pt-2 outline-none"
+      >
+        <Item id="settings" icon={<Settings aria-hidden="true" size={16} />} label={t('nav.settings')} />
+      </ListBox>
     </nav>
   );
 }

@@ -79,6 +79,11 @@ const COMMANDS: &[&str] = &[
     "health_hide",
     "health_reset",
     "health_backup_now",
+    "backups_list",
+    "backups_create",
+    "backups_restore",
+    "backups_delete",
+    "backups_reveal",
     "health_delete_empty_playlists",
     "cleanup_values",
     "cleanup_rename",
@@ -104,6 +109,12 @@ const COMMANDS: &[&str] = &[
     "sync_export_preview",
     "sync_export",
     "sync_last_report",
+    "settings_get",
+    "settings_set",
+    "settings_pick_app_path",
+    "settings_clear_app_path",
+    "diagnostics_save",
+    "menu_set_labels",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

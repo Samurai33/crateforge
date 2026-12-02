@@ -10,7 +10,7 @@ use specta::Type;
 use tauri::State;
 
 use crate::{
-    commands::{blocking, exclusive, exclusive_backed},
+    commands::{blocking, exclusive},
     state::AppState,
 };
 
@@ -84,7 +84,7 @@ pub(crate) async fn health_get(state: State<'_, AppState>) -> Result<LibraryHeal
             .filter(|i| stored.get(i.key()).is_some_and(|until| *until > now))
             .collect();
         #[allow(clippy::cast_precision_loss)] // ms timestamps stay far below 2^53
-        let last_backup = crate::state::last_auto_backup(&backups).map(|ms| ms as f64);
+        let last_backup = crate::backups::newest_ts(&backups).map(|ms| ms as f64);
         Ok(LibraryHealth {
             tracks: c.tracks,
             added_week: c.added_week,
@@ -123,11 +123,12 @@ pub(crate) async fn health_reset(state: State<'_, AppState>) -> Result<(), ApiEr
     exclusive(&state, cf_db::Db::clear_health_hidden).await
 }
 
-/// Takes a library backup now (the same snapshot every write job takes first).
+/// Takes a manual library backup now (the same snapshot every write job takes first, kept until
+/// the user deletes it).
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn health_backup_now(state: State<'_, AppState>) -> Result<(), ApiError> {
-    exclusive_backed(&state, "jobs.backupNow", |_| Ok(())).await
+    crate::backups::create_manual(&state).await.map(drop)
 }
 
 /// Moves every empty playlist to "Recently deleted" as one undoable action. Returns the count.

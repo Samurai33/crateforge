@@ -53,6 +53,9 @@ pub enum DbError {
     /// The action moved or deleted files; undoing it is not supported yet (FILE-04).
     #[error("this action can't be undone")]
     NotUndoable,
+    /// A backup file is damaged or isn't a CrateForge library (SYS-01 restore).
+    #[error("the backup is not a valid library database")]
+    Corrupt,
     /// The caller asked to stop (a cancelled job); the transaction was rolled back.
     #[error("cancelled")]
     Cancelled,
@@ -131,6 +134,70 @@ impl Db {
         Ok(())
     }
 
+    /// True when the library holds at least one track (the daily backup skips an empty library).
+    pub fn has_tracks(&self) -> Result<bool> {
+        self.read(|c| Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM track)", [], |r| r.get(0))?))
+    }
+
+    /// Checks that `file` is a healthy library database this build can restore: it opens
+    /// read-only, `PRAGMA integrity_check` says `ok`, it has a schema (`user_version` > 0) and it
+    /// is not newer than this build ([`DbError::TooNew`]). Anything else is [`DbError::Corrupt`].
+    /// Returns the file's schema version.
+    pub fn validate_backup(file: &Path) -> Result<i64> {
+        let conn = open_untrusted(file).map_err(|_| DbError::Corrupt)?;
+        // A damaged file may fail any statement, not just the check itself.
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(|_| DbError::Corrupt)?;
+        let latest = migrate::latest_version();
+        if version > latest {
+            return Err(DbError::TooNew {
+                found: version,
+                supported: latest,
+            });
+        }
+        if version < 1 {
+            return Err(DbError::Corrupt);
+        }
+        // A backup is untrusted input: its schema (triggers, views, generated columns) must be
+        // exactly what our migrations produce for that version before any query runs on it.
+        let expected = migrate::schema_at(version)?.ok_or(DbError::Corrupt)?;
+        let found = migrate::schema_rows(&conn).map_err(|_| DbError::Corrupt)?;
+        if found != expected {
+            return Err(DbError::Corrupt);
+        }
+        let verdict: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .map_err(|_| DbError::Corrupt)?;
+        if verdict != "ok" {
+            return Err(DbError::Corrupt);
+        }
+        Ok(version)
+    }
+
+    /// Replaces the whole library with the contents of the backup `src` (SYS-01 restore), in
+    /// process, through SQLite's online backup API on the writer connection, so the open
+    /// connections never see a swapped file. `src` is validated first
+    /// ([`Db::validate_backup`]); an older schema is migrated afterwards. Hold the global write
+    /// lock around this (a `JobMode::Write` job): it blocks every writer until done.
+    pub fn restore_from(&self, src: &Path) -> Result<()> {
+        Self::validate_backup(src)?;
+        let source = open_untrusted(src)?;
+        let mut conn = self.lock_writer();
+        {
+            let backup = rusqlite::backup::Backup::new(&source, &mut conn)?;
+            backup.run_to_completion(256, std::time::Duration::ZERO, None)?;
+        }
+        // The page-for-page copy carries the source's journal mode; ours is WAL.
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        let path = conn
+            .path()
+            .map(std::path::PathBuf::from)
+            .ok_or(DbError::Invalid("library path unavailable"))?;
+        migrate::run(&mut conn, &path)?;
+        Ok(())
+    }
+
     fn lock_writer(&self) -> MutexGuard<'_, Connection> {
         // A panic inside a write closure poisons the mutex, but its transaction was rolled back
         // on drop, so the connection is consistent and safe to keep using.
@@ -138,6 +205,18 @@ impl Db {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// Opens a file we didn't write read-only with a hardened connection: untrusted schema objects
+/// can't run functions and the defensive flag blocks writes to shadow tables.
+fn open_untrusted(file: &Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        file,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.execute_batch("PRAGMA trusted_schema = OFF;")?;
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    Ok(conn)
 }
 
 fn configure(conn: &Connection, read_only: bool) -> Result<()> {
@@ -157,4 +236,34 @@ fn configure(conn: &Connection, read_only: bool) -> Result<()> {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // tests
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn backup_schema_must_match_our_migrations() {
+        let dir = std::env::temp_dir().join(format!("cf-db-bk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lib = dir.join("lib.db");
+        let snap = dir.join("snap.db");
+        let evil = dir.join("evil.db");
+        let db = Db::open(&lib).unwrap();
+        db.backup_to(&snap).unwrap();
+        assert_eq!(
+            Db::validate_backup(&snap).unwrap(),
+            migrate::latest_version()
+        );
+
+        std::fs::copy(&snap, &evil).unwrap();
+        let c = Connection::open(&evil).unwrap();
+        c.execute_batch("CREATE TRIGGER evil AFTER INSERT ON track BEGIN SELECT 1; END;")
+            .unwrap();
+        drop(c);
+        assert!(matches!(Db::validate_backup(&evil), Err(DbError::Corrupt)));
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

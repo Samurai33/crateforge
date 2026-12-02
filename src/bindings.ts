@@ -189,8 +189,24 @@ export const commands = {
 	healthHide: (item: HealthItem, dismiss: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("health_hide", { item, dismiss }, options),
 	/**  Shows every snoozed or dismissed item again. */
 	healthReset: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_reset", undefined, options),
-	/**  Takes a library backup now (the same snapshot every write job takes first). */
+	/**
+	 *  Takes a manual library backup now (the same snapshot every write job takes first, kept until
+	 *  the user deletes it).
+	 */
 	healthBackupNow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("health_backup_now", undefined, options),
+	/**  Every backup, newest first. */
+	backupsList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo[]>("backups_list", undefined, options),
+	/**  Takes a manual backup now. */
+	backupsCreate: (options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("backups_create", undefined, options),
+	/**
+	 *  Restores the library from a backup as a write job (the current library is snapshotted first,
+	 *  so a restore can itself be undone by restoring that snapshot). Returns the job id.
+	 */
+	backupsRestore: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("backups_restore", { id }, options),
+	/**  Deletes a manual backup; automatic ones are managed by the retention policy. */
+	backupsDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("backups_delete", { id }, options),
+	/**  Shows a backup (or, without `id`, the backups folder) in Finder / Explorer. */
+	backupsReveal: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("backups_reveal", { id }, options),
 	/**  Moves every empty playlist to "Recently deleted" as one undoable action. Returns the count. */
 	healthDeleteEmptyPlaylists: (options?: InvokeOptions) => __TAURI_INVOKE<number>("health_delete_empty_playlists", undefined, options),
 	cleanupValues: (field: EditField, options?: InvokeOptions) => __TAURI_INVOKE<CleanupData>("cleanup_values", { field }, options),
@@ -250,11 +266,25 @@ export const commands = {
 	 */
 	syncExport: (app: DjApp, lists: (number | null)[] | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("sync_export", { app, lists }, options),
 	syncLastReport: (options?: InvokeOptions) => __TAURI_INVOKE<ExportReport | null>("sync_last_report", undefined, options),
+	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_get", undefined, options),
+	/**  Saves everything except the DJ-app folders, which are kept as they are. */
+	settingsSet: (settings: AppSettingsInput, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_set", { settings }, options),
+	/**  Lets the user choose the folder where `app` keeps its library; `None` = cancelled. */
+	settingsPickAppPath: (app: DjApp, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize | null>("settings_pick_app_path", { app }, options),
+	settingsClearAppPath: (app: DjApp, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_clear_app_path", { app }, options),
+	/**
+	 *  Lets the user choose where to save the diagnostic bundle and writes it. Returns the saved
+	 *  file's name (never its folder), `None` = cancelled.
+	 */
+	diagnosticsSave: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("diagnostics_save", undefined, options),
+	/**  Replaces menu texts (localization). Unknown ids, long or control-character texts are refused. */
+	menuSetLabels: (labels: MenuLabel[], options?: InvokeOptions) => __TAURI_INVOKE<null>("menu_set_labels", { labels }, options),
 };
 
 /** Events */
 export const events = {
 	jobUpdated: makeEvent<JobUpdated_Serialize, JobUpdated_Deserialize>("job-updated"),
+	menuAction: makeEvent<MenuAction, MenuAction>("menu-action"),
 	playerChanged: makeEvent<PlayerChanged_Serialize, PlayerChanged_Deserialize>("player-changed"),
 	relocatePlanReady: makeEvent<RelocatePlanReady, RelocatePlanReady>("relocate-plan-ready"),
 	waveformReady: makeEvent<WaveformReady, WaveformReady>("waveform-ready"),
@@ -310,6 +340,61 @@ export type AppLinkInfo_Serialize = {
 	app: string,
 	externalId: string | null,
 };
+
+/**  Where a DJ app keeps its library (a Wine prefix folder on Linux included). */
+export type AppPath = {
+	app: DjApp,
+	path: string,
+};
+
+export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
+
+/**  What the webview may set: everything but `app_paths`. */
+export type AppSettingsInput = {
+	startScreen: StartScreen,
+	dateFormat: DateFormat,
+	keyNotation: KeyNotation,
+	mixing: Mixing,
+	shortcuts: ShortcutOverride[],
+};
+
+export type AppSettings_Deserialize = {
+	startScreen?: StartScreen,
+	dateFormat?: DateFormat,
+	keyNotation?: KeyNotation,
+	mixing?: Mixing,
+	shortcuts?: ShortcutOverride[],
+	appPaths?: AppPath[],
+};
+
+export type AppSettings_Serialize = {
+	startScreen: StartScreen,
+	dateFormat: DateFormat,
+	keyNotation: KeyNotation,
+	mixing: Mixing,
+	shortcuts: ShortcutOverride[],
+	appPaths: AppPath[],
+};
+
+export type BackupInfo = {
+	/**  The file name; the only handle the webview has (never a path). */
+	id: string,
+	kind: BackupKind,
+	/**  Epoch ms. */
+	at: number | null,
+	/**  Bytes on disk. */
+	size: number | null,
+	compressed: boolean,
+};
+
+/**  Why a backup exists; shown in the restore list. */
+export type BackupKind = 
+/**  Taken automatically before a write job (`<ms>-job<id>`). */
+"beforeChange" | 
+/**  Taken once a day at startup. */
+"daily" | 
+/**  Taken by the user ("Back up now"); never pruned. */
+"manual";
 
 /**  One entry of the History panel. */
 export type BatchSummary = {
@@ -423,6 +508,8 @@ export type CueInfo_Serialize = {
 export type CuePolicy = "never" | 
 /**  Default: only tracks the target has no cues for. */
 "ifTargetEmpty" | "mergeSlots" | "overwrite";
+
+export type DateFormat = "system" | "iso" | "dayMonthYear" | "monthDayYear";
 
 /**  A list in "Recently deleted" (with everything that was inside it). */
 export type DeletedList = {
@@ -568,6 +655,10 @@ export type ErrorCode =
 "busy" | 
 /**  The action conflicts with a newer change (e.g. undo of a value edited since). */
 "conflict" | 
+/**  A backup file is damaged or is not a CrateForge library (SYS-01 restore). */
+"backup_invalid" | 
+/**  A backup was made by a newer version of the app than this one. */
+"backup_too_new" | 
 /**  Unexpected failure; see `detail`. */
 "internal";
 
@@ -838,6 +929,8 @@ export type KeyFormat = "camelot" | "openKey" | "musical" |
 /**  Camelot with a leading zero ("08A") for apps that sort keys as text (SYNC-16). */
 "camelotPadded";
 
+export type KeyNotation = "camelot" | "openKey" | "musical";
+
 export type LibraryHealth = LibraryHealth_Serialize | LibraryHealth_Deserialize;
 
 export type LibraryHealth_Deserialize = {
@@ -935,6 +1028,16 @@ export type MatchOptions_Serialize = {
 	durationToleranceMs: number | null,
 };
 
+/**  The user clicked a native menu item; `id` is the command-palette action to run (SYS-09). */
+export type MenuAction = {
+	id: string,
+};
+
+export type MenuLabel = {
+	id: string,
+	label: string,
+};
+
 /**  A merge suggestion: `members` (each with its track count) all become `target`. */
 export type MergeGroup = {
 	target: string,
@@ -951,6 +1054,8 @@ export type MergeOptions = {
 	/**  Fill the keeper's empty tag fields from its duplicates. */
 	fillEmptyFields: boolean,
 };
+
+export type Mixing = "harmonic" | "fuzzy";
 
 export type OpenedSource = OpenedSource_Serialize | OpenedSource_Deserialize;
 
@@ -1188,6 +1293,12 @@ export type SavedView = {
 /**  Which comparison a scan uses. */
 export type ScanKind = "exact" | "tags" | "filename" | "filenameFields" | "fieldsNoOrder";
 
+/**  The user's keys for one command-palette action (empty list = unbound). */
+export type ShortcutOverride = {
+	action: string,
+	keys: string[],
+};
+
 export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "format" | "location" | 
 /**  The file name only (no folders). */
 "file_name" | "bpm" | "year" | "rating" | "energy" | 
@@ -1297,6 +1408,8 @@ export type SortSpec = {
 };
 
 export type SourceKind = "library" | "m3u";
+
+export type StartScreen = "home" | "library" | "lastUsed";
 
 /**  One autocomplete entry. */
 export type Suggestion = {

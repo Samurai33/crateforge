@@ -414,16 +414,17 @@ pub(crate) async fn sync_open(
     };
     let serato = kind == SourceKind::Library && app == Some(DjApp::Serato);
     let dialog = app_handle.clone();
+    let start = crate::settings::start_dir_blocking(&state, app).await?;
     let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut d = dialog.dialog().file();
+        if let Some(dir) = start {
+            d = d.set_directory(dir);
+        }
         if serato {
             // Serato's library is the `_Serato_` folder, not one file.
-            return dialog.dialog().file().blocking_pick_folder();
+            return d.blocking_pick_folder();
         }
-        dialog
-            .dialog()
-            .file()
-            .add_filter(label, exts)
-            .blocking_pick_file()
+        d.add_filter(label, exts).blocking_pick_file()
     })
     .await
     .map_err(join_error)?;
@@ -593,7 +594,18 @@ pub(crate) async fn sync_is_running(app: DjApp) -> Result<bool, ApiError> {
         .map_err(join_error)
 }
 
-/// A target the user picked: absent (a new Rekordbox XML) or a regular file — never a symlink.
+/// The export targets chosen this session with their resolved version (SYS-10 diagnostic bundle;
+/// the bundle redacts the folders).
+pub(crate) fn sync_targets(state: &AppState) -> Vec<TargetInfo> {
+    let targets = lock(&state.sync).targets.clone();
+    targets
+        .iter()
+        .filter_map(|(app, path)| target_info(*app, path).ok())
+        .collect()
+}
+
+/// A target the user picked: absent (a new Rekordbox XML), a regular file, or (Serato) the
+/// `_Serato_` folder — never a symlink.
 fn target_info(app: DjApp, path: &Path) -> Result<TargetInfo, ApiError> {
     if app == DjApp::Serato {
         return serato_target_info(path);
@@ -656,20 +668,31 @@ pub(crate) async fn sync_choose_target(
 ) -> Result<Option<TargetInfo>, ApiError> {
     use tauri_plugin_dialog::DialogExt as _;
     let dialog = app_handle.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || match app {
-        DjApp::Traktor => dialog
-            .dialog()
-            .file()
-            .add_filter("Traktor collection", &["nml"])
+    let start = crate::settings::start_dir_blocking(&state, Some(app)).await?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let with_start = |d: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>| match start {
+            Some(dir) => d.set_directory(dir),
+            None => d,
+        };
+        match app {
+            DjApp::Traktor => with_start(
+                dialog
+                    .dialog()
+                    .file()
+                    .add_filter("Traktor collection", &["nml"]),
+            )
             .blocking_pick_file(),
-        DjApp::Rekordbox => dialog
-            .dialog()
-            .file()
-            .add_filter("XML", &["xml"])
-            .set_file_name("crateforge-rekordbox.xml")
+            DjApp::Rekordbox => with_start(
+                dialog
+                    .dialog()
+                    .file()
+                    .add_filter("XML", &["xml"])
+                    .set_file_name("crateforge-rekordbox.xml"),
+            )
             .blocking_save_file(),
-        DjApp::Serato => dialog.dialog().file().blocking_pick_folder(),
-        _ => None,
+            DjApp::Serato => with_start(dialog.dialog().file()).blocking_pick_folder(),
+            _ => None,
+        }
     })
     .await
     .map_err(join_error)?;

@@ -19,6 +19,7 @@ import { type Criterion, commands, events, type DupeMember_Serialize as Member }
 import { Grid, type GridColumn } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
+import { formatKey } from '../../lib/keys';
 import { usePlayer } from '../player/store';
 import { CriteriaList } from './CriteriaList';
 import { loadCriteria, loadForm, type ScanForm, saveCriteria, saveForm, toOptions } from './options';
@@ -532,7 +533,7 @@ export function DuplicatesView() {
         (m) => m.facts.bpm ?? null,
         (n) => formatBpm(n, locale),
       ),
-      text('key', t('columns.key'), 60, (m) => m.facts.keyCamelot ?? ''),
+      text('key', t('columns.key'), 60, (m) => formatKey(m.facts.keyCamelot)),
       num('cues', t('dupes.col.cues'), 60, (m) => m.facts.cueCount, fmt),
       num('playlists', t('dupes.col.playlists'), 80, (m) => m.facts.playlistCount, fmt),
       {

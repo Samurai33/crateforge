@@ -26,6 +26,10 @@ pub enum ErrorCode {
     Busy,
     /// The action conflicts with a newer change (e.g. undo of a value edited since).
     Conflict,
+    /// A backup file is damaged or is not a CrateForge library (SYS-01 restore).
+    BackupInvalid,
+    /// A backup was made by a newer version of the app than this one.
+    BackupTooNew,
     /// Unexpected failure; see `detail`.
     Internal,
 }

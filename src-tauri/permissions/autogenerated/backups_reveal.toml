@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-backups-reveal"
+description = "Enables the backups_reveal command without any pre-configured scope."
+commands.allow = ["backups_reveal"]
+
+[[permission]]
+identifier = "deny-backups-reveal"
+description = "Denies the backups_reveal command without any pre-configured scope."
+commands.deny = ["backups_reveal"]

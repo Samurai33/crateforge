@@ -21,9 +21,71 @@ export function formatCount(n: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(n);
 }
 
+/** The user's date style (Settings → General); `system` follows the UI language. */
+export type DateStyle = 'system' | 'iso' | 'dayMonthYear' | 'monthDayYear';
+let dateStyle: DateStyle = 'system';
+
+/** Sets the style `formatDate` / `formatDateTime` use. Returns whether it changed. */
+export function setDateStyle(style: DateStyle): boolean {
+  const changed = style !== dateStyle;
+  dateStyle = style;
+  return changed;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function explicitDate(d: Date): string | null {
+  const [y, m, day] = [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())];
+  switch (dateStyle) {
+    case 'iso':
+      return `${y}-${m}-${day}`;
+    case 'dayMonthYear':
+      return `${day}/${m}/${y}`;
+    case 'monthDayYear':
+      return `${m}/${day}/${y}`;
+    default:
+      return null;
+  }
+}
+
 export function formatDate(ms: number | null, locale: string): string {
   if (ms === null) {
     return '';
   }
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(ms);
+  return explicitDate(new Date(ms)) ?? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(ms);
+}
+
+/** Date and time (`HH:mm` in the locale's clock) for timestamps such as backups. */
+export function formatDateTime(ms: number | null, locale: string): string {
+  if (ms === null) {
+    return '';
+  }
+  const date = explicitDate(new Date(ms));
+  if (date === null) {
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
+  }
+  return `${date} ${new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(ms)}`;
+}
+
+/** "3 days ago" / "in 2 hours": coarse age of a past instant. */
+export function formatAge(ms: number, now: number, locale: string): string {
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const diff = Math.max(0, now - ms);
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) {
+    return rtf.format(-minutes, 'minute');
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return rtf.format(-hours, 'hour');
+  }
+  return rtf.format(-Math.floor(hours / 24), 'day');
+}
+
+/** Bytes as KB / MB / GB, locale-formatted. */
+export function formatBytes(n: number, locale: string): string {
+  const f = (v: number, unit: 'kilobyte' | 'megabyte' | 'gigabyte') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: 1 }).format(v);
+  const mb = n / (1024 * 1024);
+  return mb >= 1024 ? f(mb / 1024, 'gigabyte') : mb >= 1 ? f(mb, 'megabyte') : f(n / 1024, 'kilobyte');
 }

@@ -12,12 +12,13 @@ import {
 } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
-import { formatShortcut, type ShortcutId } from '../../lib/shortcuts';
+import { formatShortcut } from '../../lib/shortcuts';
 
 export interface PaletteAction {
   id: string;
   label: string;
-  shortcut?: ShortcutId;
+  /** Key combo (`mod+k`); user overrides from Settings are already applied. */
+  shortcut?: string | undefined;
   run: () => void;
 }
 
