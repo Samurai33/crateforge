@@ -45,6 +45,7 @@ export interface BenchReport {
   user_agent: string;
   total_s: number;
   variants?: Record<string, { fps: number; p95_ms: number; fling_fps: number; keyboard_fps: number }>;
+  repeats?: { fps: number; p95_ms: number; fling_fps: number }[];
 }
 
 interface TauriInternals {
@@ -149,6 +150,34 @@ async function runScenarios(): Promise<BenchReport> {
   };
 }
 
+/** Each variant runs the scenarios this many times; every metric is the median (CI VMs are noisy). */
+const REPEATS = num('repeats', 3);
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
+/** Per-metric median of repeated runs; DOM nodes = the max seen. */
+function medianReport(runs: BenchReport[]): BenchReport {
+  const first = runs[0];
+  if (first === undefined) {
+    throw new Error('no runs');
+  }
+  const m = (pick: (r: BenchReport) => number): number => median(runs.map(pick));
+  return {
+    ...first,
+    fps: m((r) => r.fps),
+    p95_ms: m((r) => r.p95_ms),
+    fling_fps: m((r) => r.fling_fps),
+    fling_p95_ms: m((r) => r.fling_p95_ms),
+    keyboard_fps: m((r) => r.keyboard_fps),
+    keyboard_p95_ms: m((r) => r.keyboard_p95_ms),
+    dom_nodes_max: Math.max(...runs.map((r) => r.dom_nodes_max)),
+    repeats: runs.map((r) => ({ fps: r.fps, p95_ms: r.p95_ms, fling_fps: r.fling_fps })),
+  };
+}
+
 /** Style variants measured in the same run (diagnostics); the bar applies to `base`. */
 const VARIANTS = ['base'] as const;
 type Variant = (typeof VARIANTS)[number];
@@ -179,7 +208,11 @@ export function App() {
           setVariant(v);
           await sleep(300);
           await nextFrame();
-          runs[v] = await runScenarios();
+          const repeated: BenchReport[] = [];
+          for (let i = 0; i < REPEATS; i++) {
+            repeated.push(await runScenarios());
+          }
+          runs[v] = medianReport(repeated);
         }
         const base = runs.base;
         if (base === undefined) {
