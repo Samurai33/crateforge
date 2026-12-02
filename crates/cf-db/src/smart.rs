@@ -138,6 +138,13 @@ pub enum SmartField {
     Composer,
     Grouping,
     Comment,
+    Mix,
+    Producer,
+    Lyricist,
+    Publisher,
+    Comment2,
+    Extra1,
+    Extra2,
     Format,
     Location,
     /// The file name only (no folders).
@@ -146,12 +153,16 @@ pub enum SmartField {
     Year,
     Rating,
     Energy,
+    Danceability,
+    Popularity,
+    Happiness,
     /// Seconds.
     Duration,
     Bitrate,
     PlayCount,
     DateAdded,
     LastPlayed,
+    DateArchived,
     Key,
     Color,
     Tag,
@@ -236,6 +247,13 @@ const ALL_FIELDS: &[SmartField] = &[
     SmartField::Composer,
     SmartField::Grouping,
     SmartField::Comment,
+    SmartField::Mix,
+    SmartField::Producer,
+    SmartField::Lyricist,
+    SmartField::Publisher,
+    SmartField::Comment2,
+    SmartField::Extra1,
+    SmartField::Extra2,
     SmartField::Format,
     SmartField::Location,
     SmartField::FileName,
@@ -243,11 +261,15 @@ const ALL_FIELDS: &[SmartField] = &[
     SmartField::Year,
     SmartField::Rating,
     SmartField::Energy,
+    SmartField::Danceability,
+    SmartField::Popularity,
+    SmartField::Happiness,
     SmartField::Duration,
     SmartField::Bitrate,
     SmartField::PlayCount,
     SmartField::DateAdded,
     SmartField::LastPlayed,
+    SmartField::DateArchived,
     SmartField::Key,
     SmartField::Color,
     SmartField::Tag,
@@ -270,6 +292,13 @@ impl SmartField {
             | Self::Composer
             | Self::Grouping
             | Self::Comment
+            | Self::Mix
+            | Self::Producer
+            | Self::Lyricist
+            | Self::Publisher
+            | Self::Comment2
+            | Self::Extra1
+            | Self::Extra2
             | Self::Format
             | Self::Location
             | Self::FileName => FieldKind::Text,
@@ -277,10 +306,13 @@ impl SmartField {
             | Self::Year
             | Self::Rating
             | Self::Energy
+            | Self::Danceability
+            | Self::Popularity
+            | Self::Happiness
             | Self::Duration
             | Self::Bitrate
             | Self::PlayCount => FieldKind::Number,
-            Self::DateAdded | Self::LastPlayed => FieldKind::Date,
+            Self::DateAdded | Self::LastPlayed | Self::DateArchived => FieldKind::Date,
             Self::Key => FieldKind::Key,
             Self::Color => FieldKind::Color,
             Self::Tag => FieldKind::Tag,
@@ -303,6 +335,13 @@ impl SmartField {
             Self::Composer => "t.composer",
             Self::Grouping => "t.grouping",
             Self::Comment => "t.comment",
+            Self::Mix => "t.mix",
+            Self::Producer => "t.producer",
+            Self::Lyricist => "t.lyricist",
+            Self::Publisher => "t.publisher",
+            Self::Comment2 => "t.comment2",
+            Self::Extra1 => "t.extra1",
+            Self::Extra2 => "t.extra2",
             Self::Format => "t.format",
             Self::Location => "t.path",
             // Text after the last '/': rtrim removes the name, what's left is the folder.
@@ -311,11 +350,15 @@ impl SmartField {
             Self::Year => "t.year",
             Self::Rating => "t.rating",
             Self::Energy => "t.energy",
+            Self::Danceability => "t.danceability",
+            Self::Popularity => "t.popularity",
+            Self::Happiness => "t.happiness",
             Self::Duration => "t.duration_ms",
             Self::Bitrate => "t.bitrate",
             Self::PlayCount => "t.play_count",
             Self::DateAdded => "t.date_added",
             Self::LastPlayed => "t.last_played",
+            Self::DateArchived => "t.date_archived",
             Self::Key => "t.key_camelot",
             Self::Color => "t.color",
             Self::Missing => "t.missing",

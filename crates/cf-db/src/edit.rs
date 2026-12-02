@@ -8,7 +8,7 @@ use specta::Type;
 
 use crate::{
     Db, DbError, Result,
-    history::{Batch, TrackField},
+    history::{Batch, FieldSource, LockPolicy, TrackField},
 };
 
 /// Undo label of an edit (i18n key).
@@ -32,6 +32,13 @@ pub enum EditField {
     Composer,
     Grouping,
     Comment,
+    Mix,
+    Producer,
+    Lyricist,
+    Publisher,
+    Comment2,
+    Extra1,
+    Extra2,
     Year,
     TrackNo,
     DiscNo,
@@ -40,6 +47,10 @@ pub enum EditField {
     Key,
     Rating,
     Energy,
+    /// LIB-17 score, 1..=10 like energy.
+    Danceability,
+    Popularity,
+    Happiness,
     /// A color name (`red`, `blue`…; `cf_core::color`), stored as RGB.
     Color,
 }
@@ -58,6 +69,13 @@ impl EditField {
                 | Self::Composer
                 | Self::Grouping
                 | Self::Comment
+                | Self::Mix
+                | Self::Producer
+                | Self::Lyricist
+                | Self::Publisher
+                | Self::Comment2
+                | Self::Extra1
+                | Self::Extra2
         )
     }
 
@@ -73,6 +91,16 @@ impl EditField {
             Self::Composer => TrackField::Composer,
             Self::Grouping => TrackField::Grouping,
             Self::Comment => TrackField::Comment,
+            Self::Mix => TrackField::Mix,
+            Self::Producer => TrackField::Producer,
+            Self::Lyricist => TrackField::Lyricist,
+            Self::Publisher => TrackField::Publisher,
+            Self::Comment2 => TrackField::Comment2,
+            Self::Extra1 => TrackField::Extra1,
+            Self::Extra2 => TrackField::Extra2,
+            Self::Danceability => TrackField::Danceability,
+            Self::Popularity => TrackField::Popularity,
+            Self::Happiness => TrackField::Happiness,
             Self::Year => TrackField::Year,
             Self::TrackNo => TrackField::TrackNo,
             Self::DiscNo => TrackField::DiscNo,
@@ -121,7 +149,7 @@ pub fn parse_value(field: EditField, value: Option<&str>) -> Result<Vec<(TrackFi
     };
     let value = match field {
         f if f.is_text() => {
-            let max = if f == EditField::Comment {
+            let max = if matches!(f, EditField::Comment | EditField::Comment2) {
                 MAX_COMMENT
             } else {
                 MAX_TEXT
@@ -132,6 +160,9 @@ pub fn parse_value(field: EditField, value: Option<&str>) -> Result<Vec<(TrackFi
         EditField::TrackNo | EditField::DiscNo => int(1, 9999, "number must be 1–9999")?,
         EditField::Rating => int(0, 5, "rating must be 0–5")?,
         EditField::Energy => int(1, 10, "energy must be 1–10")?,
+        EditField::Danceability | EditField::Popularity | EditField::Happiness => {
+            int(1, 10, "score must be 1–10")?
+        }
         EditField::Color => cf_core::color::TrackColor::from_name(&text)
             .map(|c| Json::from(c.rgb()))
             .ok_or(DbError::Invalid("unknown color"))?,
@@ -172,7 +203,14 @@ impl Db {
         }
         let values = parse_value(field, value)?;
         self.write(|tx| {
-            let batch = Batch::begin(tx, EDIT_LABEL, now_ms)?;
+            // A direct edit: the user typed this value, so locked fields are written too.
+            let batch = Batch::begin_as(
+                tx,
+                EDIT_LABEL,
+                now_ms,
+                FieldSource::User,
+                LockPolicy::Override,
+            )?;
             for &id in track_ids {
                 for (f, v) in &values {
                     batch.set_track_field(tx, id, *f, v, now_ms)?;

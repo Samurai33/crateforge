@@ -13,7 +13,7 @@ use specta::Type;
 use crate::{
     Db, DbError, Result,
     edit::{EditField, MAX_EDIT_TRACKS, parse_value},
-    history::{Batch, TrackField},
+    history::{Batch, TrackField, Written},
     playlists::{Aspect, read_aspect},
 };
 
@@ -83,6 +83,18 @@ pub struct RecipePreview {
     pub changes: u32,
     pub tracks: u32,
     pub sample: Vec<RecipeChange>,
+    /// Values left out because their field is locked on that track (SAFE-08).
+    pub locked_skipped: u32,
+}
+
+/// Result of [`Db::apply_recipe`].
+#[derive(Debug, Clone, Copy, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeApplied {
+    /// Values written.
+    pub changes: u32,
+    /// Values skipped because their field is locked.
+    pub locked_skipped: u32,
 }
 
 impl Db {
@@ -125,22 +137,27 @@ impl Db {
         ops: &[TrackOps],
         now_ms: i64,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<usize> {
+    ) -> Result<RecipeApplied> {
         self.write(|tx| {
-            let batch = write_ops(tx, ops, now_ms, cancelled)?;
+            let (batch, locked_skipped) = write_ops(tx, ops, now_ms, cancelled)?;
             let changes = count(tx, batch)?;
             if changes == 0 {
                 tx.execute("DELETE FROM edit_batch WHERE id = ?1", [batch.id()])?;
             }
-            Ok(usize::try_from(changes).unwrap_or(0))
+            Ok(RecipeApplied {
+                changes: u32::try_from(changes).unwrap_or(u32::MAX),
+                locked_skipped,
+            })
         })
     }
 
     /// Dry run of [`Db::apply_recipe`]: what would change, nothing kept.
     pub fn preview_recipe(&self, ops: &[TrackOps], now_ms: i64) -> Result<RecipePreview> {
         self.dry_run(|tx| {
-            let batch = write_ops(tx, ops, now_ms, &|| false)?;
-            preview(tx, batch)
+            let (batch, locked_skipped) = write_ops(tx, ops, now_ms, &|| false)?;
+            let mut p = preview(tx, batch)?;
+            p.locked_skipped = locked_skipped;
+            Ok(p)
         })
     }
 }
@@ -158,12 +175,13 @@ fn write_ops(
     ops: &[TrackOps],
     now_ms: i64,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Batch> {
+) -> Result<(Batch, u32)> {
     if ops.len() > MAX_EDIT_TRACKS {
         return Err(DbError::Invalid("track count out of range"));
     }
     check_ids(tx, ops)?;
     let batch = Batch::begin(tx, RECIPE_LABEL, now_ms)?;
+    let mut locked_skipped = 0u32;
     let mut tag_ids: HashMap<(String, String), i64> = HashMap::new();
     let mut leave_playlists: HashSet<i64> = HashSet::new();
     for (i, op) in ops.iter().enumerate() {
@@ -172,7 +190,9 @@ fn write_ops(
         }
         for (field, value) in &op.fields {
             for (f, v) in parse_value(*field, value.as_deref())? {
-                batch.set_track_field(tx, op.id, f, &v, now_ms)?;
+                if batch.set_track_field(tx, op.id, f, &v, now_ms)? == Written::Locked {
+                    locked_skipped += 1;
+                }
             }
         }
         for action in &op.actions {
@@ -224,14 +244,16 @@ fn write_ops(
                         .query_row([op.id], |r| r.get(0))
                         .optional()?
                         .flatten();
-                    if let Some(ms) = mtime.filter(|m| *m > 0) {
-                        batch.set_track_field(
+                    if let Some(ms) = mtime.filter(|m| *m > 0)
+                        && batch.set_track_field(
                             tx,
                             op.id,
                             TrackField::DateAdded,
                             &Json::from(ms),
                             now_ms,
-                        )?;
+                        )? == Written::Locked
+                    {
+                        locked_skipped += 1;
                     }
                 }
                 RecipeAction::RemoveFromPlaylists => {
@@ -242,7 +264,7 @@ fn write_ops(
     }
 
     leave_lists(tx, batch, &leave_playlists)?;
-    Ok(batch)
+    Ok((batch, locked_skipped))
 }
 
 /// Tags and categories named by id must exist (they come from the webview).
@@ -383,5 +405,6 @@ fn preview(tx: &Transaction<'_>, batch: Batch) -> Result<RecipePreview> {
         changes,
         tracks: u32::try_from(tracks).unwrap_or(u32::MAX),
         sample,
+        locked_skipped: 0,
     })
 }

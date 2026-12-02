@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tracks-reload-result"
+description = "Enables the tracks_reload_result command without any pre-configured scope."
+commands.allow = ["tracks_reload_result"]
+
+[[permission]]
+identifier = "deny-tracks-reload-result"
+description = "Denies the tracks_reload_result command without any pre-configured scope."
+commands.deny = ["tracks_reload_result"]

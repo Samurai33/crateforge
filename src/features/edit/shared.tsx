@@ -24,6 +24,16 @@ export const FIELD_LABEL: Record<EditField, string> = {
   rating: 'columns.rating',
   energy: 'fields.energy',
   color: 'fields.color',
+  mix: 'fields.mix',
+  producer: 'fields.producer',
+  lyricist: 'fields.lyricist',
+  publisher: 'fields.publisher',
+  comment2: 'fields.comment2',
+  extra1: 'fields.extra1',
+  extra2: 'fields.extra2',
+  danceability: 'fields.danceability',
+  popularity: 'fields.popularity',
+  happiness: 'fields.happiness',
 };
 
 /** Text fields (support prepend / append / find & replace). */
@@ -38,6 +48,13 @@ export const TEXT_FIELDS: EditField[] = [
   'composer',
   'grouping',
   'comment',
+  'mix',
+  'producer',
+  'lyricist',
+  'publisher',
+  'comment2',
+  'extra1',
+  'extra2',
 ];
 
 /** Sorted positions → `[start, end)` ranges (a select-all of 100k rows is one range). */

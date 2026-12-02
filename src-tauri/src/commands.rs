@@ -598,13 +598,17 @@ pub(crate) fn tracks_bulk_apply(
             cf_jobs::JobMode::Write,
             "jobs.bulkEdit",
             move |ctx| {
-                let changed = db
+                let applied = db
                     .bulk_apply(&ids, &edits, now_ms(), &|| ctx.checkpoint().is_err())
                     .map_err(|e| match e {
                         cf_db::DbError::Cancelled => cf_jobs::JobError::Cancelled,
                         other => cf_jobs::JobError::failed("errors.edit_failed", other),
                     })?;
-                tracing::info!(changed, "bulk edit applied");
+                tracing::info!(
+                    changed = applied.changes,
+                    locked_skipped = applied.locked_skipped,
+                    "bulk edit applied"
+                );
                 Ok(())
             },
         )

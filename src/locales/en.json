@@ -365,7 +365,18 @@
     "keyMusical": "Musical key",
     "path": "Location",
     "energy": "Energy",
-    "color": "Color"
+    "color": "Color",
+    "mix": "Mix",
+    "producer": "Producer",
+    "lyricist": "Lyricist",
+    "publisher": "Publisher",
+    "comment2": "Comment 2",
+    "extra1": "Extra 1",
+    "extra2": "Extra 2",
+    "danceability": "Danceability",
+    "popularity": "Popularity",
+    "happiness": "Happiness",
+    "dateArchived": "Date archived"
   },
   "edit": {
     "saved": "{{field}} saved. You can undo this.",

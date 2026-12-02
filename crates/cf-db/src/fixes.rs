@@ -7,10 +7,20 @@ use rusqlite::params;
 use crate::{
     Db, DbError, Result,
     edit::{EditField, MAX_EDIT_TRACKS, parse_value},
-    history::Batch,
+    history::{Batch, FieldSource, LockPolicy, Written},
 };
 
 pub const FIX_LABEL: &str = "history.smartFix";
+
+/// Result of [`Db::apply_fix_values`].
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FixApplied {
+    /// Values written.
+    pub changes: u32,
+    /// Values skipped because their field is locked (SAFE-08).
+    pub locked_skipped: u32,
+}
 
 /// The fields a fix reads, for one track.
 #[derive(Debug, Clone, Default)]
@@ -126,9 +136,9 @@ impl Db {
         values: &[FixValue],
         now_ms: i64,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<usize> {
+    ) -> Result<FixApplied> {
         if values.is_empty() {
-            return Ok(0);
+            return Ok(FixApplied::default());
         }
         if values.len() > MAX_EDIT_TRACKS * 4 {
             return Err(DbError::Invalid("too many changes"));
@@ -139,13 +149,17 @@ impl Db {
             .map(|(id, field, value)| Ok((*id, parse_value(*field, value.as_deref())?)))
             .collect::<Result<Vec<_>>>()?;
         self.write(|tx| {
-            let batch = Batch::begin(tx, FIX_LABEL, now_ms)?;
+            let batch =
+                Batch::begin_as(tx, FIX_LABEL, now_ms, FieldSource::Fix, LockPolicy::Respect)?;
+            let mut locked_skipped = 0u32;
             for (i, (id, fields)) in parsed.iter().enumerate() {
                 if i % 1024 == 1023 && cancelled() {
                     return Err(DbError::Cancelled);
                 }
                 for (field, value) in fields {
-                    batch.set_track_field(tx, *id, *field, value, now_ms)?;
+                    if batch.set_track_field(tx, *id, *field, value, now_ms)? == Written::Locked {
+                        locked_skipped += 1;
+                    }
                 }
             }
             let changes: i64 = tx.query_row(
@@ -156,7 +170,10 @@ impl Db {
             if changes == 0 {
                 tx.execute("DELETE FROM edit_batch WHERE id = ?1", [batch.id()])?;
             }
-            Ok(usize::try_from(changes).unwrap_or(0))
+            Ok(FixApplied {
+                changes: u32::try_from(changes).unwrap_or(u32::MAX),
+                locked_skipped,
+            })
         })
     }
 }

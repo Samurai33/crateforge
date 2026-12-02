@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-broken-scan"
+description = "Enables the broken_scan command without any pre-configured scope."
+commands.allow = ["broken_scan"]
+
+[[permission]]
+identifier = "deny-broken-scan"
+description = "Denies the broken_scan command without any pre-configured scope."
+commands.deny = ["broken_scan"]

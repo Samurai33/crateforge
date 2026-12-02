@@ -44,6 +44,21 @@ pub enum TrackColumn {
     DateModified,
     PlayCount,
     LastPlayed,
+    Mix,
+    Producer,
+    Lyricist,
+    Publisher,
+    Comment2,
+    Extra1,
+    Extra2,
+    Danceability,
+    Popularity,
+    Happiness,
+    DateArchived,
+    /// Analyzed or not (LIB-15 rule).
+    Analyzed,
+    /// Archived, missing, broken or ok (LIB-18 file status column).
+    FileStatus,
 }
 
 impl TrackColumn {
@@ -76,6 +91,23 @@ impl TrackColumn {
             Self::DateModified => "date_modified",
             Self::PlayCount => "play_count",
             Self::LastPlayed => "last_played",
+            Self::Mix => "mix COLLATE NOCASE",
+            Self::Producer => "producer COLLATE NOCASE",
+            Self::Lyricist => "lyricist COLLATE NOCASE",
+            Self::Publisher => "publisher COLLATE NOCASE",
+            Self::Comment2 => "comment2 COLLATE NOCASE",
+            Self::Extra1 => "extra1 COLLATE NOCASE",
+            Self::Extra2 => "extra2 COLLATE NOCASE",
+            Self::Danceability => "danceability",
+            Self::Popularity => "popularity",
+            Self::Happiness => "happiness",
+            Self::DateArchived => "date_archived",
+            Self::Analyzed => crate::health::ANALYZED_SQL,
+            Self::FileStatus => {
+                "CASE WHEN t.date_archived IS NOT NULL THEN 3 WHEN t.missing = 1 THEN 2 \
+                 WHEN EXISTS (SELECT 1 FROM track_check k WHERE k.track_id = t.id \
+                 AND k.status != 'ok') THEN 1 ELSE 0 END"
+            }
         }
     }
 }
@@ -229,6 +261,23 @@ pub struct TrackRow {
     pub last_played: Option<f64>,
     /// Position in the playlist being shown (0-based), when the grid shows a playlist.
     pub entry: Option<u32>,
+    pub mix: Option<String>,
+    pub producer: Option<String>,
+    pub lyricist: Option<String>,
+    pub publisher: Option<String>,
+    pub comment2: Option<String>,
+    pub extra1: Option<String>,
+    pub extra2: Option<String>,
+    pub danceability: Option<u32>,
+    pub popularity: Option<u32>,
+    pub happiness: Option<u32>,
+    /// Epoch ms the track was archived at (LIB-16); `None` = live.
+    pub date_archived: Option<f64>,
+    /// Last decode check (LIB-20): `ok`, `corrupt`, `truncated`, `unreadable`, `timeout`;
+    /// `None` = never checked.
+    pub check_status: Option<String>,
+    /// Analyzed by us, or carrying BPM and key (LIB-15 rule).
+    pub analyzed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -240,6 +289,8 @@ pub struct TrackPage {
     pub rows: Vec<TrackRow>,
     /// Tracks in the whole library whose file is missing (LIB-08 banner).
     pub missing: u32,
+    /// Total duration of the rows matching the query, in ms (status bar, LIB-18).
+    pub total_duration_ms: f64,
 }
 
 /// Everything the inspector shows and edits for one track (LIB-06).
@@ -280,6 +331,19 @@ pub struct TrackDetails {
     pub missing: bool,
     pub art: Option<String>,
     pub tags: Vec<crate::tags::TagChip>,
+    pub mix: Option<String>,
+    pub producer: Option<String>,
+    pub lyricist: Option<String>,
+    pub publisher: Option<String>,
+    pub comment2: Option<String>,
+    pub extra1: Option<String>,
+    pub extra2: Option<String>,
+    pub danceability: Option<u32>,
+    pub popularity: Option<u32>,
+    pub happiness: Option<u32>,
+    pub date_archived: Option<f64>,
+    /// Source and lock of each field that has one (SAFE-08).
+    pub field_meta: Vec<crate::locks::FieldMetaInfo>,
 }
 /// What opening a track's file needs (player, waveform, art).
 #[derive(Debug, Clone)]
@@ -301,7 +365,8 @@ impl Db {
                         grouping, comment, year, track_no, disc_no, bpm, key_camelot, key_open,
                         key_musical, rating, energy, color, format, bitrate, sample_rate, bit_depth,
                         channels, duration_ms, file_size, date_added, date_modified, missing,
-                        nullif(art_sha, ''), {chips}
+                        nullif(art_sha, ''), {chips}, mix, producer, lyricist, publisher, comment2,
+                        extra1, extra2, danceability, popularity, happiness, date_archived
                  FROM track t WHERE id = ?1",
                 chips = crate::tags::CHIPS_SQL
             );
@@ -348,9 +413,28 @@ impl Db {
                     missing: r.get::<_, i64>(31)? != 0,
                     art: r.get(32)?,
                     tags: crate::tags::parse_chips(r.get(33)?),
+                    mix: r.get(34)?,
+                    producer: r.get(35)?,
+                    lyricist: r.get(36)?,
+                    publisher: r.get(37)?,
+                    comment2: r.get(38)?,
+                    extra1: r.get(39)?,
+                    extra2: r.get(40)?,
+                    danceability: u(41)?,
+                    popularity: u(42)?,
+                    happiness: u(43)?,
+                    date_archived: r.get::<_, Option<i64>>(44)?.map(f),
+                    field_meta: Vec::new(),
                 })
             })?;
-            Ok(rows.next().transpose()?)
+            let details = rows.next().transpose()?;
+            drop(rows);
+            details
+                .map(|mut d| {
+                    d.field_meta = crate::locks::field_meta(conn, id)?;
+                    Ok(d)
+                })
+                .transpose()
         })
     }
 
@@ -376,7 +460,7 @@ impl Db {
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
         self.read(|conn| {
             let scope = scope(conn, q)?;
-            let total = count(conn, &scope)?;
+            let (total, total_duration_ms) = count(conn, &scope)?;
             let rows = rows(conn, q, &scope)?;
             let missing: i64 = conn
                 .prepare_cached(
@@ -388,7 +472,26 @@ impl Db {
                 offset: q.offset,
                 rows,
                 missing: u32::try_from(missing).unwrap_or(u32::MAX),
+                total_duration_ms,
             })
+        })
+    }
+
+    /// Summed duration (ms) of the given tracks (the selection in the status bar).
+    pub fn tracks_duration(&self, ids: &[i64]) -> Result<f64> {
+        if ids.len() > crate::edit::MAX_EDIT_TRACKS {
+            return Err(DbError::Invalid("too many tracks"));
+        }
+        let json = serde_json::to_string(ids)?;
+        self.read(|conn| {
+            let ms: i64 = conn
+                .prepare_cached(
+                    "SELECT coalesce(sum(duration_ms), 0) FROM track
+                     WHERE id IN (SELECT value FROM json_each(?1))",
+                )?
+                .query_row([&json], |r| r.get(0))?;
+            #[allow(clippy::cast_precision_loss)] // sums of durations stay far below 2^53
+            Ok(ms as f64)
         })
     }
 }
@@ -416,16 +519,20 @@ pub(crate) fn order_by(sort: &[SortSpec]) -> String {
     parts.join(", ")
 }
 
-fn count(conn: &Connection, scope: &Scope) -> Result<u32> {
+/// Rows matching the scope and their total duration (ms), in one query.
+fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
     let sql = format!(
-        "SELECT count(*) FROM {} {}",
+        "SELECT count(*), coalesce(sum(t.duration_ms), 0) FROM {} {}",
         scope.from,
         scope.filter.where_clause()
     );
-    let n: i64 = conn
+    let (n, ms): (i64, i64) = conn
         .prepare_cached(&sql)?
-        .query_row(params_from_iter(scope.filter.params.iter()), |r| r.get(0))?;
-    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+        .query_row(params_from_iter(scope.filter.params.iter()), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    #[allow(clippy::cast_precision_loss)] // sums of durations stay far below 2^53
+    Ok((u32::try_from(n).unwrap_or(u32::MAX), ms as f64))
 }
 
 fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow>> {
@@ -436,11 +543,15 @@ fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow
                 t.duration_ms, t.bitrate, t.year, t.rating, t.format, t.date_added, t.missing,
                 nullif(t.art_sha, ''), t.color, {chips}, t.remixer, t.album_artist, t.composer,
                 t.grouping, t.comment, t.track_no, t.energy, t.sample_rate, t.file_size, t.path,
-                t.date_modified, t.play_count, t.last_played, {entry}
+                t.date_modified, t.play_count, t.last_played, {entry}, t.mix, t.producer, t.lyricist,
+                t.publisher, t.comment2, t.extra1, t.extra2, t.danceability, t.popularity,
+                t.happiness, t.date_archived,
+                (SELECT k.status FROM track_check k WHERE k.track_id = t.id), {analyzed}
          FROM {from} {} ORDER BY {order} LIMIT ? OFFSET ?",
         filter.where_clause(),
         chips = crate::tags::CHIPS_SQL,
         entry = scope.entry,
+        analyzed = crate::health::ANALYZED_SQL,
         from = scope.from,
     );
     let mut params: Vec<SqlValue> = filter.params.clone();
@@ -487,6 +598,19 @@ fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow
             play_count: opt_u32(29)?.unwrap_or(0),
             last_played: r.get::<_, Option<i64>>(30)?.map(as_f64),
             entry: opt_u32(31)?,
+            mix: r.get(32)?,
+            producer: r.get(33)?,
+            lyricist: r.get(34)?,
+            publisher: r.get(35)?,
+            comment2: r.get(36)?,
+            extra1: r.get(37)?,
+            extra2: r.get(38)?,
+            danceability: opt_u32(39)?,
+            popularity: opt_u32(40)?,
+            happiness: opt_u32(41)?,
+            date_archived: r.get::<_, Option<i64>>(42)?.map(as_f64),
+            check_status: r.get(43)?,
+            analyzed: r.get::<_, i64>(44)? != 0,
         })
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()

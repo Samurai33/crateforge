@@ -17,7 +17,7 @@ use specta::Type;
 use crate::{
     Db, DbError, Result,
     edit::{EDIT_LABEL, EditField, MAX_EDIT_TRACKS, parse_value},
-    history::Batch,
+    history::{Batch, Written},
 };
 
 /// Longest find pattern accepted.
@@ -85,6 +85,18 @@ pub struct BulkPreview {
     pub tracks: u32,
     /// The first changes, for review.
     pub sample: Vec<BulkChange>,
+    /// Values left out because their field is locked on that track (SAFE-08).
+    pub locked_skipped: u32,
+}
+
+/// Result of [`Db::bulk_apply`].
+#[derive(Debug, Clone, Copy, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkApplied {
+    /// Values written.
+    pub changes: u32,
+    /// Values skipped because their field is locked.
+    pub locked_skipped: u32,
 }
 
 /// A field's value across the selection, for the bulk dialog ("Mixed" when they differ).
@@ -109,10 +121,21 @@ pub const BULK_FIELDS: &[EditField] = &[
     EditField::Composer,
     EditField::Grouping,
     EditField::Comment,
+    EditField::Mix,
+    EditField::Producer,
+    EditField::Lyricist,
+    EditField::Publisher,
+    EditField::Comment2,
+    EditField::Extra1,
+    EditField::Extra2,
     EditField::Year,
     EditField::Bpm,
     EditField::Key,
     EditField::Rating,
+    EditField::Energy,
+    EditField::Danceability,
+    EditField::Popularity,
+    EditField::Happiness,
 ];
 
 /// A compiled operation.
@@ -243,15 +266,37 @@ fn ids_json(ids: &[i64]) -> Result<String> {
 /// One value that changes: `(track, title, field, old, new)`.
 type Planned = (i64, Option<String>, EditField, Option<String>, Json);
 
-/// Calls `each` for every value that would change. Streams: nothing is collected, so a preview
-/// of 200k tracks × 14 fields keeps only what the caller keeps.
+/// `(track, lock column)` pairs that are locked, among the given tracks.
+fn locked_pairs(conn: &Connection, ids_json: &str) -> Result<HashSet<(i64, &'static str)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT track_id, field FROM field_meta
+         WHERE locked = 1 AND track_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let rows = stmt.query_map([ids_json], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut out = HashSet::new();
+    for row in rows {
+        let (id, field) = row?;
+        if let Some(f) = crate::history::TrackField::from_column(&field) {
+            out.insert((id, f.column()));
+        }
+    }
+    Ok(out)
+}
+
+/// Calls `each` for every value that would change, with whether its field is locked on that
+/// track. Streams: nothing is collected, so a preview of 200k tracks keeps only what the caller
+/// keeps.
 fn plan_each(
     conn: &Connection,
     ids: &str,
     edits: &[(EditField, Compiled)],
-    mut each: impl FnMut(Planned) -> Result<()>,
+    mut each: impl FnMut(Planned, bool) -> Result<()>,
 ) -> Result<()> {
+    let locks = locked_pairs(conn, ids)?;
     for (field, op) in edits {
+        let lock_col = field.track_field().lock_key().column();
         let rows = current_values(conn, ids, *field)?;
         for (id, title, cur) in rows {
             match op {
@@ -260,7 +305,10 @@ fn plan_each(
                     let new = values.first().map_or(Json::Null, |(_, v)| v.clone());
                     let new_text = json_text(&new);
                     if new_text != cur {
-                        each((id, title, *field, cur, new))?;
+                        each(
+                            (id, title, *field, cur, new),
+                            locks.contains(&(id, lock_col)),
+                        )?;
                     }
                 }
                 _ => {
@@ -271,7 +319,10 @@ fn plan_each(
                             .next()
                             .map_or(Json::Null, |(_, v)| v);
                         if json_text(&value) != cur {
-                            each((id, title, *field, cur, value))?;
+                            each(
+                                (id, title, *field, cur, value),
+                                locks.contains(&(id, lock_col)),
+                            )?;
                         }
                     }
                 }
@@ -314,32 +365,43 @@ impl Db {
         let compiled = compile_all(edits)?;
         self.read(|conn| {
             let mut changes: usize = 0;
+            let mut locked_skipped: usize = 0;
             let mut tracks = HashSet::new();
             let mut sample = Vec::new();
-            plan_each(conn, &ids, &compiled, |(id, title, field, old, new)| {
-                changes += 1;
-                tracks.insert(id);
-                if sample.len() < PREVIEW_ROWS {
-                    #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
-                    sample.push(BulkChange {
-                        track_id: id as f64,
-                        title,
-                        field,
-                        old,
-                        new: json_text(&new),
-                    });
-                }
-                Ok(())
-            })?;
+            plan_each(
+                conn,
+                &ids,
+                &compiled,
+                |(id, title, field, old, new), locked| {
+                    if locked {
+                        locked_skipped += 1;
+                        return Ok(());
+                    }
+                    changes += 1;
+                    tracks.insert(id);
+                    if sample.len() < PREVIEW_ROWS {
+                        #[allow(clippy::cast_precision_loss)] // ids stay far below 2^53
+                        sample.push(BulkChange {
+                            track_id: id as f64,
+                            title,
+                            field,
+                            old,
+                            new: json_text(&new),
+                        });
+                    }
+                    Ok(())
+                },
+            )?;
             Ok(BulkPreview {
                 changes: u32::try_from(changes).unwrap_or(u32::MAX),
                 tracks: u32::try_from(tracks.len()).unwrap_or(u32::MAX),
                 sample,
+                locked_skipped: u32::try_from(locked_skipped).unwrap_or(u32::MAX),
             })
         })
     }
 
-    /// Applies the edits as one undoable action. Returns how many values changed.
+    /// Applies the edits as one undoable action (locked fields are skipped and counted).
     ///
     /// `cancelled` is polled every [`CANCEL_EVERY`] values; when it returns true the whole action
     /// is rolled back and [`DbError::Cancelled`] returned.
@@ -349,22 +411,31 @@ impl Db {
         edits: &[BulkEdit],
         now_ms: i64,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<usize> {
+    ) -> Result<BulkApplied> {
         let ids = ids_json(ids)?;
         let compiled = compile_all(edits)?;
         self.write(|tx| {
             // Count first: a batch is only started when something changes (starting one discards
             // the redo stack). Two passes in one transaction see the same rows.
             let mut total = 0usize;
-            plan_each(tx, &ids, &compiled, |_| {
+            let mut skipped = 0usize;
+            plan_each(tx, &ids, &compiled, |_, locked| {
+                if locked {
+                    skipped += 1;
+                    return Ok(());
+                }
                 total += 1;
                 if total.is_multiple_of(CANCEL_EVERY) && cancelled() {
                     return Err(DbError::Cancelled);
                 }
                 Ok(())
             })?;
+            let skipped = u32::try_from(skipped).unwrap_or(u32::MAX);
             if total == 0 {
-                return Ok(0);
+                return Ok(BulkApplied {
+                    changes: 0,
+                    locked_skipped: skipped,
+                });
             }
             if cancelled() {
                 return Err(DbError::Cancelled);
@@ -378,7 +449,10 @@ impl Db {
                 .collect();
             let batch = Batch::begin(tx, EDIT_LABEL, now_ms)?;
             let mut done = 0usize;
-            plan_each(tx, &ids, &compiled, |(id, _, field, _, new)| {
+            plan_each(tx, &ids, &compiled, |(id, _, field, _, new), locked| {
+                if locked {
+                    return Ok(());
+                }
                 done += 1;
                 if done.is_multiple_of(CANCEL_EVERY) && cancelled() {
                     return Err(DbError::Cancelled);
@@ -389,11 +463,20 @@ impl Db {
                             batch.set_track_field(tx, id, *tf, v, now_ms)?;
                         }
                     }
-                    None => batch.set_track_field(tx, id, field.track_field(), &new, now_ms)?,
+                    None => {
+                        if batch.set_track_field(tx, id, field.track_field(), &new, now_ms)?
+                            == Written::Locked
+                        {
+                            done -= 1;
+                        }
+                    }
                 }
                 Ok(())
             })?;
-            Ok(done)
+            Ok(BulkApplied {
+                changes: u32::try_from(done).unwrap_or(u32::MAX),
+                locked_skipped: skipped,
+            })
         })
     }
 

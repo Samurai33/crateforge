@@ -365,7 +365,18 @@
     "keyMusical": "Tom musical",
     "path": "Local",
     "energy": "Energia",
-    "color": "Cor"
+    "color": "Cor",
+    "mix": "Mix",
+    "producer": "Produtor",
+    "lyricist": "Letrista",
+    "publisher": "Editora",
+    "comment2": "Comentário 2",
+    "extra1": "Extra 1",
+    "extra2": "Extra 2",
+    "danceability": "Dançabilidade",
+    "popularity": "Popularidade",
+    "happiness": "Alegria",
+    "dateArchived": "Data de arquivamento"
   },
   "edit": {
     "saved": "{{field}} salvo. Dá para desfazer.",

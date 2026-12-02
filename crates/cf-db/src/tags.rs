@@ -10,6 +10,8 @@ use cf_core::color::TrackColor;
 
 use crate::{Db, DbError, Result, edit::MAX_EDIT_TRACKS, history::Batch};
 
+/// Most ids one reorder call may carry.
+const MAX_REORDER: usize = 10_000;
 /// Undo label of tagging (i18n key).
 pub const TAG_LABEL: &str = "history.tag";
 const MAX_NAME: usize = 64;
@@ -305,6 +307,65 @@ impl Db {
 
     /// Adds (`on`) or removes a tag on the given tracks, as one undoable action. Returns how many
     /// tracks changed (0 leaves no history entry).
+    /// Orders the categories as listed (`sort_index` = position). Ids not listed keep their
+    /// relative order after the listed ones.
+    pub fn reorder_categories(&self, ids_in_order: &[i64]) -> Result<()> {
+        if ids_in_order.len() > MAX_REORDER {
+            return Err(DbError::Invalid("too many categories"));
+        }
+        self.write(|tx| {
+            let mut stmt =
+                tx.prepare_cached("UPDATE tag_category SET sort_index = ?2 WHERE id = ?1")?;
+            for (i, id) in ids_in_order.iter().enumerate() {
+                stmt.execute(params![id, i64::try_from(i).unwrap_or(i64::MAX)])?;
+            }
+            let rest = ids_in_order.len();
+            let mut unlisted = tx.prepare_cached(
+                "SELECT id FROM tag_category WHERE id NOT IN (SELECT value FROM json_each(?1))
+                 ORDER BY sort_index, name COLLATE NOCASE",
+            )?;
+            let json = serde_json::to_string(ids_in_order)?;
+            let others: Vec<i64> = unlisted
+                .query_map([&json], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            for (i, id) in others.iter().enumerate() {
+                stmt.execute(params![id, i64::try_from(rest + i).unwrap_or(i64::MAX)])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Orders the tags of a category as listed (`sort_index` = position); tags of other
+    /// categories in the list are ignored. Unlisted tags follow in their old order.
+    pub fn reorder_tags(&self, category_id: i64, ids_in_order: &[i64]) -> Result<()> {
+        if ids_in_order.len() > MAX_REORDER {
+            return Err(DbError::Invalid("too many tags"));
+        }
+        self.write(|tx| {
+            let mut stmt = tx.prepare_cached(
+                "UPDATE tag SET sort_index = ?3 WHERE id = ?1 AND category_id = ?2",
+            )?;
+            let mut pos = 0i64;
+            for id in ids_in_order {
+                pos += i64::try_from(stmt.execute(params![id, category_id, pos])?).unwrap_or(0);
+            }
+            let json = serde_json::to_string(ids_in_order)?;
+            let mut unlisted = tx.prepare_cached(
+                "SELECT id FROM tag WHERE category_id = ?1
+                 AND id NOT IN (SELECT value FROM json_each(?2))
+                 ORDER BY sort_index, name COLLATE NOCASE",
+            )?;
+            let others: Vec<i64> = unlisted
+                .query_map(params![category_id, json], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            for id in others {
+                stmt.execute(params![id, category_id, pos])?;
+                pos += 1;
+            }
+            Ok(())
+        })
+    }
+
     pub fn set_tag(&self, track_ids: &[i64], tag_id: i64, on: bool, now_ms: i64) -> Result<usize> {
         if track_ids.is_empty() || track_ids.len() > MAX_EDIT_TRACKS {
             return Err(DbError::Invalid("track count out of range"));

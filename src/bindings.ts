@@ -217,6 +217,44 @@ export const commands = {
 	 */
 	cleanupRename: (field: EditField, also: EditField[], from: string[], to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_rename", { field, also, from, to }, options),
 	cleanupLock: (field: EditField, values: string[], locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("cleanup_lock", { field, values, locked }, options),
+	/**
+	 *  How many of the field values a rename/merge would change are locked and will be skipped
+	 *  (SAFE-08), shown before the user applies it.
+	 */
+	cleanupLockedCount: (field: EditField, also: EditField[], from: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_locked_count", { field, also, from }, options),
+	/**  The fields Reload tags can re-read, for the dialog. */
+	tracksReloadableFields: (options?: InvokeOptions) => __TAURI_INVOKE<TrackField[]>("tracks_reloadable_fields", undefined, options),
+	/**
+	 *  Locks or unlocks fields of tracks (SAFE-08) as one undo step. Returns how many (track, field)
+	 *  pairs changed.
+	 */
+	fieldsSetLocked: (trackIds: (number | null)[], fields: TrackField[], locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("fields_set_locked", { trackIds, fields, locked }, options),
+	/**  The parsed terms of a search, for the active-filters bar (LIB-18). */
+	libraryQueryExplain: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<QueryTerm_Serialize[]>("library_query_explain", { query }, options),
+	/**  Total duration (ms) of the given tracks (status bar, LIB-18). */
+	tracksDuration: (trackIds: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<number | null>("tracks_duration", { trackIds }, options),
+	/**  What changed in one undo step (LIB-25), paged. */
+	historyDetails: (batchId: number | null, offset: number, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BatchDetails_Serialize>("history_details", { batchId, offset, limit }, options),
+	/**  Sets the order of the tag categories (TAG-12). */
+	tagCategoriesReorder: (ids: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<null>("tag_categories_reorder", { ids }, options),
+	/**  Sets the order of the tags inside one category (TAG-12). */
+	tagsReorder: (category: number | null, ids: (number | null)[], options?: InvokeOptions) => __TAURI_INVOKE<null>("tags_reorder", { category, ids }, options),
+	/**
+	 *  Re-reads the chosen fields from the files of the given tracks (LIB-19) as a write job (backup
+	 *  first). One undo step per field, plus one for existence and duration. The result is read with
+	 *  `tracksReloadResult` when the job is done.
+	 */
+	tracksReloadTags: (trackIds: (number | null)[], fields: TrackField[], options?: InvokeOptions) => __TAURI_INVOKE<number>("tracks_reload_tags", { trackIds, fields }, options),
+	/**  The result of the last Reload tags job of this session. */
+	tracksReloadResult: (options?: InvokeOptions) => __TAURI_INVOKE<ReloadReport | null>("tracks_reload_result", undefined, options),
+	/**
+	 *  Decodes the files of the given tracks (none = the whole library) to find corrupt or truncated
+	 *  ones (LIB-20). A read job: it writes only its own results (`track_check`). Files unchanged
+	 *  since an `ok` check are skipped unless `recheck`. Fetch the result with `brokenReport`.
+	 */
+	brokenScan: (trackIds: (number | null)[] | null, recheck: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("broken_scan", { trackIds, recheck }, options),
+	/**  The "Find broken tracks" report: counts per status and the worst tracks. */
+	brokenReport: (limit: number, options?: InvokeOptions) => __TAURI_INVOKE<BrokenReport_Serialize>("broken_report", { limit }, options),
 	/**  Copies values into custom tags of `category` (created if needed). Returns tracks tagged. */
 	cleanupToTags: (field: EditField, values: string[], category: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("cleanup_to_tags", { field, values, category }, options),
 	/**  What the recipe would change, exactly (computed in a transaction that is rolled back). */
@@ -396,6 +434,25 @@ export type BackupKind =
 /**  Taken by the user ("Back up now"); never pruned. */
 "manual";
 
+/**  A page of a batch's changes. */
+export type BatchDetails = BatchDetails_Serialize | BatchDetails_Deserialize;
+
+/**  A page of a batch's changes. */
+export type BatchDetails_Deserialize = {
+	/**  Track field changes in the batch, in total. */
+	total: number,
+	entries: DetailEntry_Deserialize[],
+	other: OtherChange[],
+};
+
+/**  A page of a batch's changes. */
+export type BatchDetails_Serialize = {
+	/**  Track field changes in the batch, in total. */
+	total: number,
+	entries: DetailEntry_Serialize[],
+	other: OtherChange[],
+};
+
 /**  One entry of the History panel. */
 export type BatchSummary = {
 	/**  Batch id (fits in JS numbers: SQLite rowids here stay far below 2^53). */
@@ -414,6 +471,46 @@ export type Blocker = {
 	track: string,
 	/**  i18n key, e.g. `sync.blockers.bpmRange`. */
 	reason: string,
+};
+
+/**  The "Find broken tracks" report. */
+export type BrokenReport = BrokenReport_Serialize | BrokenReport_Deserialize;
+
+/**  The "Find broken tracks" report. */
+export type BrokenReport_Deserialize = {
+	/**  Count per status, `ok` included (statuses with no tracks are left out). */
+	counts: StatusCount[],
+	/**  Non-ok tracks, worst first, capped by the `limit` asked for. */
+	rows: BrokenRow_Deserialize[],
+};
+
+/**  The "Find broken tracks" report. */
+export type BrokenReport_Serialize = {
+	/**  Count per status, `ok` included (statuses with no tracks are left out). */
+	counts: StatusCount[],
+	/**  Non-ok tracks, worst first, capped by the `limit` asked for. */
+	rows: BrokenRow_Serialize[],
+};
+
+/**  One non-ok track of the report. */
+export type BrokenRow = BrokenRow_Serialize | BrokenRow_Deserialize;
+
+/**  One non-ok track of the report. */
+export type BrokenRow_Deserialize = {
+	id: number | null,
+	title?: string | null,
+	artist?: string | null,
+	status: string,
+	detail?: string | null,
+};
+
+/**  One non-ok track of the report. */
+export type BrokenRow_Serialize = {
+	id: number | null,
+	title: string | null,
+	artist: string | null,
+	status: string,
+	detail: string | null,
 };
 
 /**  One value that would change. */
@@ -456,6 +553,8 @@ export type BulkPreview_Deserialize = {
 	tracks: number,
 	/**  The first changes, for review. */
 	sample: BulkChange_Deserialize[],
+	/**  Values left out because their field is locked on that track (SAFE-08). */
+	lockedSkipped: number,
 };
 
 export type BulkPreview_Serialize = {
@@ -465,6 +564,8 @@ export type BulkPreview_Serialize = {
 	tracks: number,
 	/**  The first changes, for review. */
 	sample: BulkChange_Serialize[],
+	/**  Values left out because their field is locked on that track (SAFE-08). */
+	lockedSkipped: number,
 };
 
 export type CaseMode = "upper" | "lower" | "title" | "sentence";
@@ -519,6 +620,35 @@ export type DeletedList = {
 	deletedAt: number | null,
 	/**  Lists inside it (deleted with it). */
 	children: number,
+};
+
+/**  One track field change. */
+export type DetailEntry = DetailEntry_Serialize | DetailEntry_Deserialize;
+
+/**  One track field change. */
+export type DetailEntry_Deserialize = {
+	trackId: number | null,
+	title?: string | null,
+	artist?: string | null,
+	/**  The `track` column. */
+	field: string,
+	/**  JSON text of the value before. */
+	old: string,
+	/**  JSON text of the value after. */
+	new: string,
+};
+
+/**  One track field change. */
+export type DetailEntry_Serialize = {
+	trackId: number | null,
+	title: string | null,
+	artist: string | null,
+	/**  The `track` column. */
+	field: string,
+	/**  JSON text of the value before. */
+	old: string,
+	/**  JSON text of the value after. */
+	new: string,
 };
 
 /**  The DJ apps (and file formats) we read or write. */
@@ -631,9 +761,11 @@ export type EditEntry_Serialize = {
 };
 
 /**  Fields the UI may edit. */
-export type EditField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | 
+export type EditField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "mix" | "producer" | "lyricist" | "publisher" | "comment2" | "extra1" | "extra2" | "year" | "track_no" | "disc_no" | "bpm" | 
 /**  Any notation; stored as Camelot + Open Key + musical. */
 "key" | "rating" | "energy" | 
+/**  LIB-17 score, 1..=10 like energy. */
+"danceability" | "popularity" | "happiness" | 
 /**  A color name (`red`, `blue`…; `cf_core::color`), stored as RGB. */
 "color";
 
@@ -766,6 +898,17 @@ export type FieldKind = "text" | "number" | "date" | "key" | "color" | "tag" | "
 /**  A search query (one text value). */
 "query";
 
+/**  Provenance of one field of a track. */
+export type FieldMetaInfo = {
+	/**  The `track` column (`genre`, `key_camelot`…). */
+	field: string,
+	source: FieldSource,
+	locked: boolean,
+};
+
+/**  Who wrote a field (SAFE-08). Stored as the lowercase string of the `field_meta` CHECK. */
+export type FieldSource = "unknown" | "user" | "file" | "import" | "fix" | "analyzer" | "mik" | "lookup";
+
 /**  A field's value across the selection, for the bulk dialog ("Mixed" when they differ). */
 export type FieldSummary = FieldSummary_Serialize | FieldSummary_Deserialize;
 
@@ -825,6 +968,8 @@ export type FixPreview_Deserialize = {
 	total: number,
 	/**  The first [`PREVIEW_ROWS`] of them. */
 	rows: FixPreviewRow_Deserialize[],
+	/**  Field changes the apply will skip because the field is locked (SAFE-08). */
+	lockedSkipped: number,
 };
 
 export type FixPreview_Serialize = {
@@ -832,6 +977,8 @@ export type FixPreview_Serialize = {
 	total: number,
 	/**  The first [`PREVIEW_ROWS`] of them. */
 	rows: FixPreviewRow_Serialize[],
+	/**  Field changes the apply will skip because the field is locked (SAFE-08). */
+	lockedSkipped: number,
 };
 
 /**  The last scan: counts per fix, and when it ran (`None` = never scanned this session). */
@@ -1091,6 +1238,13 @@ export type OpenedSource_Serialize = {
 	analysis: AnalysisRead | null,
 };
 
+/**  Changes to something other than a track field, summarized. */
+export type OtherChange = {
+	/**  `track_tag`, `playlist`, `field_lock`, … */
+	entity: string,
+	count: number,
+};
+
 /**
  *  Tracks whose file is in a folder that isn't an approved library root (typically after
  *  importing another app's library): they can't be played or checked until a folder is approved.
@@ -1184,6 +1338,47 @@ export type PlayerStatus_Serialize = {
 	error: string | null,
 };
 
+/**  One parsed term of a search, for the active-filters bar (LIB-18). */
+export type QueryTerm = QueryTerm_Serialize | QueryTerm_Deserialize;
+
+/**  One parsed term of a search, for the active-filters bar (LIB-18). */
+export type QueryTerm_Deserialize = {
+	/**
+	 *  The term exactly as typed, quotes and leading `-` included: the UI removes a filter by
+	 *  deleting this text from the search string.
+	 */
+	raw: string,
+	/**  Byte offsets of `raw` in the query string (UTF-8; JS strings are UTF-16, so prefer `raw`). */
+	start: number,
+	end: number,
+	/**
+	 *  Lowercased field / `is` / `has` / `no` / `tag` / `locked` / `check` name for a structured
+	 *  term, `None` for free text.
+	 */
+	field?: string | null,
+	negated: boolean,
+	freeText: boolean,
+};
+
+/**  One parsed term of a search, for the active-filters bar (LIB-18). */
+export type QueryTerm_Serialize = {
+	/**
+	 *  The term exactly as typed, quotes and leading `-` included: the UI removes a filter by
+	 *  deleting this text from the search string.
+	 */
+	raw: string,
+	/**  Byte offsets of `raw` in the query string (UTF-8; JS strings are UTF-16, so prefer `raw`). */
+	start: number,
+	end: number,
+	/**
+	 *  Lowercased field / `is` / `has` / `no` / `tag` / `locked` / `check` name for a structured
+	 *  term, `None` for free text.
+	 */
+	field: string | null,
+	negated: boolean,
+	freeText: boolean,
+};
+
 /**  One line of the preview. */
 export type RecipeChange = RecipeChange_Serialize | RecipeChange_Deserialize;
 
@@ -1210,12 +1405,16 @@ export type RecipePreview_Deserialize = {
 	changes: number,
 	tracks: number,
 	sample: RecipeChange_Deserialize[],
+	/**  Values left out because their field is locked on that track (SAFE-08). */
+	lockedSkipped: number,
 };
 
 export type RecipePreview_Serialize = {
 	changes: number,
 	tracks: number,
 	sample: RecipeChange_Serialize[],
+	/**  Values left out because their field is locked on that track (SAFE-08). */
+	lockedSkipped: number,
 };
 
 /**  One step. Ids are custom-tag / category ids (JS numbers). */
@@ -1246,6 +1445,16 @@ export type RecipeStep_Serialize = { op: "copy"; from: RecipeField; to: RecipeFi
 { op: "hashtagTags"; field: RecipeField; category: string } | { op: "replaceTag"; from: number | null; to: number | null } | 
 /**  Removes every custom tag (of one category when given). */
 { op: "clearTags"; category: number | null } | { op: "markIncoming"; on: boolean } | { op: "removeFromPlaylists" } | { op: "dateAddedFromFile" };
+
+/**  Result of [`Db::apply_reload`]. */
+export type ReloadReport = {
+	/**  Field values written. */
+	changedFields: number,
+	/**  Values skipped because their field is locked. */
+	lockedSkipped: number,
+	/**  Tracks whose file was not found. */
+	missing: number,
+};
 
 /**  One proposed relocation, for the review dialog. */
 export type RelocateItem = RelocateItem_Serialize | RelocateItem_Deserialize;
@@ -1299,11 +1508,11 @@ export type ShortcutOverride = {
 	keys: string[],
 };
 
-export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "format" | "location" | 
+export type SmartField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "mix" | "producer" | "lyricist" | "publisher" | "comment2" | "extra1" | "extra2" | "format" | "location" | 
 /**  The file name only (no folders). */
-"file_name" | "bpm" | "year" | "rating" | "energy" | 
+"file_name" | "bpm" | "year" | "rating" | "energy" | "danceability" | "popularity" | "happiness" | 
 /**  Seconds. */
-"duration" | "bitrate" | "play_count" | "date_added" | "last_played" | "key" | "color" | "tag" | 
+"duration" | "bitrate" | "play_count" | "date_added" | "last_played" | "date_archived" | "key" | "color" | "tag" | 
 /**  In / not in other lists (PL-06). */
 "playlist" | "missing" | "has_art" | 
 /**
@@ -1410,6 +1619,12 @@ export type SortSpec = {
 export type SourceKind = "library" | "m3u";
 
 export type StartScreen = "home" | "library" | "lastUsed";
+
+/**  Tracks per status. */
+export type StatusCount = {
+	status: string,
+	count: number,
+};
 
 /**  One autocomplete entry. */
 export type Suggestion = {
@@ -1542,7 +1757,11 @@ export type TrackActivity_Serialize = {
 export type TrackColor = "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";
 
 /**  Columns the grid can sort by. */
-export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added" | "remixer" | "album_artist" | "composer" | "grouping" | "comment" | "track_no" | "energy" | "sample_rate" | "size" | "path" | "date_modified" | "play_count" | "last_played";
+export type TrackColumn = "title" | "artist" | "album" | "genre" | "label" | "bpm" | "key" | "duration" | "bitrate" | "year" | "rating" | "format" | "date_added" | "remixer" | "album_artist" | "composer" | "grouping" | "comment" | "track_no" | "energy" | "sample_rate" | "size" | "path" | "date_modified" | "play_count" | "last_played" | "mix" | "producer" | "lyricist" | "publisher" | "comment2" | "extra1" | "extra2" | "danceability" | "popularity" | "happiness" | "date_archived" | 
+/**  Analyzed or not (LIB-15 rule). */
+"analyzed" | 
+/**  Archived, missing, broken or ok (LIB-18 file status column). */
+"file_status";
 
 /**  Everything the inspector shows and edits for one track (LIB-06). */
 export type TrackDetails = TrackDetails_Serialize | TrackDetails_Deserialize;
@@ -1583,6 +1802,19 @@ export type TrackDetails_Deserialize = {
 	missing: boolean,
 	art?: string | null,
 	tags: TagChip_Deserialize[],
+	mix?: string | null,
+	producer?: string | null,
+	lyricist?: string | null,
+	publisher?: string | null,
+	comment2?: string | null,
+	extra1?: string | null,
+	extra2?: string | null,
+	danceability?: number | null,
+	popularity?: number | null,
+	happiness?: number | null,
+	dateArchived?: number | null,
+	/**  Source and lock of each field that has one (SAFE-08). */
+	fieldMeta: FieldMetaInfo[],
 };
 
 /**  Everything the inspector shows and edits for one track (LIB-06). */
@@ -1621,7 +1853,61 @@ export type TrackDetails_Serialize = {
 	missing: boolean,
 	art: string | null,
 	tags: TagChip_Serialize[],
+	mix: string | null,
+	producer: string | null,
+	lyricist: string | null,
+	publisher: string | null,
+	comment2: string | null,
+	extra1: string | null,
+	extra2: string | null,
+	danceability: number | null,
+	popularity: number | null,
+	happiness: number | null,
+	dateArchived: number | null,
+	/**  Source and lock of each field that has one (SAFE-08). */
+	fieldMeta: FieldMetaInfo[],
 };
+
+/**
+ *  Track columns that edits, fixes and merges may change. `Path` and `Missing` exist for the
+ *  undo log of Relocate only: an IPC command that takes a `TrackField` from the webview must refuse
+ *  them (paths never come from the UI; SECURITY.md §2).
+ */
+export type TrackField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "track_no" | "disc_no" | "bpm" | "key_camelot" | "key_open" | "key_musical" | "energy" | "rating" | "color" | 
+/**  File location. Changed only by Relocate (LIB-08), never by tag edits. */
+"path" | 
+/**  `0`/`1`: file not found at the last check (LIB-08). */
+"missing" | 
+/**  `0`/`1`: listed in Incoming (edit recipe "mark Incoming", TAG-10). */
+"incoming" | 
+/**  Epoch ms (edit recipe "date added from file", TAG-10). Never null. */
+"date_added" | 
+/**  Epoch ms the track was archived at, null = live (LIB-16, duplicate merge). */
+"date_archived" | 
+/**  Summed by a duplicate merge (DD-08). */
+"play_count" | 
+/**  LIB-17 extra field. */
+"mix" | 
+/**  LIB-17 extra field. */
+"producer" | 
+/**  LIB-17 extra field. */
+"lyricist" | 
+/**  LIB-17 extra field. */
+"publisher" | 
+/**  LIB-17 extra field. */
+"comment2" | 
+/**  LIB-17 extra field. */
+"extra1" | 
+/**  LIB-17 extra field. */
+"extra2" | 
+/**  LIB-17 extra field (1..=10). */
+"danceability" | 
+/**  LIB-17 extra field (1..=10). */
+"popularity" | 
+/**  LIB-17 extra field (1..=10). */
+"happiness" | 
+/**  File duration, re-read by Reload tags (LIB-19). */
+"duration_ms";
 
 export type TrackPage = TrackPage_Serialize | TrackPage_Deserialize;
 
@@ -1632,6 +1918,8 @@ export type TrackPage_Deserialize = {
 	rows: TrackRow_Deserialize[],
 	/**  Tracks in the whole library whose file is missing (LIB-08 banner). */
 	missing: number,
+	/**  Total duration of the rows matching the query, in ms (status bar, LIB-18). */
+	totalDurationMs: number | null,
 };
 
 export type TrackPage_Serialize = {
@@ -1641,6 +1929,8 @@ export type TrackPage_Serialize = {
 	rows: TrackRow_Serialize[],
 	/**  Tracks in the whole library whose file is missing (LIB-08 banner). */
 	missing: number,
+	/**  Total duration of the rows matching the query, in ms (status bar, LIB-18). */
+	totalDurationMs: number | null,
 };
 
 export type TrackQuery = TrackQuery_Serialize | TrackQuery_Deserialize;
@@ -1708,6 +1998,25 @@ export type TrackRow_Deserialize = {
 	lastPlayed?: number | null,
 	/**  Position in the playlist being shown (0-based), when the grid shows a playlist. */
 	entry?: number | null,
+	mix?: string | null,
+	producer?: string | null,
+	lyricist?: string | null,
+	publisher?: string | null,
+	comment2?: string | null,
+	extra1?: string | null,
+	extra2?: string | null,
+	danceability?: number | null,
+	popularity?: number | null,
+	happiness?: number | null,
+	/**  Epoch ms the track was archived at (LIB-16); `None` = live. */
+	dateArchived?: number | null,
+	/**
+	 *  Last decode check (LIB-20): `ok`, `corrupt`, `truncated`, `unreadable`, `timeout`;
+	 *  `None` = never checked.
+	 */
+	checkStatus?: string | null,
+	/**  Analyzed by us, or carrying BPM and key (LIB-15 rule). */
+	analyzed: boolean,
 };
 
 /**  One row of the track grid. Numbers are `f64`/`u32` so they map to plain JS numbers. */
@@ -1748,6 +2057,25 @@ export type TrackRow_Serialize = {
 	lastPlayed: number | null,
 	/**  Position in the playlist being shown (0-based), when the grid shows a playlist. */
 	entry: number | null,
+	mix: string | null,
+	producer: string | null,
+	lyricist: string | null,
+	publisher: string | null,
+	comment2: string | null,
+	extra1: string | null,
+	extra2: string | null,
+	danceability: number | null,
+	popularity: number | null,
+	happiness: number | null,
+	/**  Epoch ms the track was archived at (LIB-16); `None` = live. */
+	dateArchived: number | null,
+	/**
+	 *  Last decode check (LIB-20): `ok`, `corrupt`, `truncated`, `unreadable`, `timeout`;
+	 *  `None` = never checked.
+	 */
+	checkStatus: string | null,
+	/**  Analyzed by us, or carrying BPM and key (LIB-15 rule). */
+	analyzed: boolean,
 };
 
 /**  What reading the target back found versus what we wrote (SAFE-02). */

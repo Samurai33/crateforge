@@ -6,6 +6,7 @@ mod backups;
 mod cache;
 mod cleanup;
 mod commands;
+mod depth;
 mod diagnostics;
 mod dupes;
 mod events;
@@ -173,6 +174,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             cleanup::cleanup_values,
             cleanup::cleanup_rename,
             cleanup::cleanup_lock,
+            cleanup::cleanup_locked_count,
+            depth::tracks_reloadable_fields,
+            depth::fields_set_locked,
+            depth::library_query_explain,
+            depth::tracks_duration,
+            depth::history_details,
+            depth::tag_categories_reorder,
+            depth::tags_reorder,
+            depth::tracks_reload_tags,
+            depth::tracks_reload_result,
+            depth::broken_scan,
+            depth::broken_report,
             cleanup::cleanup_to_tags,
             recipe::recipe_preview,
             recipe::recipe_apply,
