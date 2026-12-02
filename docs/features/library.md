@@ -179,3 +179,12 @@ Schema: `crates/cf-db/migrations/0007_library_depth.sql` (source of truth).
 - Custom Tags page (sidebar): pick tags → the track list shows tracks with any picked tag of a category (OR) and
   matching every category with picks (AND); it builds a normal search (`tag:a,b tag:c`) so the filters bar and
   "Save as smartlist" work on it.
+
+> NOTE (E25, as built): only tag metadata can be locked — location, flags, dates, play count and duration belong to
+> other features. A fresh import writes no `field_meta` rows (source reads "unknown") so a 50k import stays within
+> budget; rescans and DJ-app imports record their source only for fields they change. Reload tags writes text fields
+> as the file has them (an empty tag clears the field) but numbers (BPM, key, year, track/disc, rating) only when the
+> file has a value, so values from DJ apps are not wiped by a bare file. Totals use SQLite `total()` (float) so a
+> hostile duration can't overflow the list query. Tag reorder is Move up / Move down (in Manage tags); drag-and-drop
+> and reorder undo are not built. Reload tags is in the palette only (no inspector or row menu entry yet).
+> Incoming/Archive have no list source of their own yet, so view memory covers the library and playlists.
