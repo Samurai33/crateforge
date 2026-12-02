@@ -468,6 +468,9 @@ impl Db {
 
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
         self.read(|conn| {
+            // One snapshot for the count, the id window and the rows (WAL: a write between the
+            // statements must not shift the window against the rows).
+            let snapshot = conn.unchecked_transaction()?;
             let scope = scope(conn, q)?;
             let (total, total_duration_ms) = self.count_cached(conn, &scope)?;
             let rows = rows(conn, q, &scope)?;
@@ -476,6 +479,7 @@ impl Db {
                     "SELECT count(*) FROM track WHERE missing = 1 AND date_archived IS NULL",
                 )?
                 .query_row([], |r| r.get(0))?;
+            snapshot.finish()?;
             Ok(TrackPage {
                 total,
                 offset: q.offset,
@@ -583,22 +587,28 @@ fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
     let plain = scope.from == "track t"
         && scope.filter.conditions.len() == 1
         && scope.filter.conditions[0] == crate::query::LIVE_SQL;
-    let sql = if plain {
-        "SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration          WHERE t.date_archived IS NULL"
-            .to_owned()
-    } else {
+    let generic = || {
         format!(
             "SELECT count(*), total(t.duration_ms) FROM {} {}",
             scope.from,
             scope.filter.where_clause()
         )
     };
-    // `total()` is always REAL (and never overflows): read it as f64.
-    let (n, ms): (i64, f64) = conn
-        .prepare_cached(&sql)?
-        .query_row(params_from_iter(scope.filter.params.iter()), |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
+    let run = |sql: &str| -> Result<(i64, f64)> {
+        // `total()` is always REAL (and never overflows): read it as f64.
+        Ok(conn
+            .prepare_cached(sql)?
+            .query_row(params_from_iter(scope.filter.params.iter()), |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?)
+    };
+    let (n, ms) = if plain {
+        // A library missing the V8 index (tampered DB) falls back to the plain query.
+        run("SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration              WHERE t.date_archived IS NULL")
+        .or_else(|_| run(&generic()))?
+    } else {
+        run(&generic())?
+    };
     Ok((u32::try_from(n).unwrap_or(u32::MAX), ms))
 }
 

@@ -11,3 +11,4 @@ src-tauri/gen/
 bench/grid/src-tauri/target/
 bench/grid/src-tauri/gen/
 bench/grid/out.log
+bench/grid/out.log.json
