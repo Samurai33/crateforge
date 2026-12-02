@@ -61,6 +61,13 @@ comfortably; WebKitGTK passes on CI and is marginal on software GL. → The grid
 - Bar to close E04: ≥ 58 fps steady, p95 ≤ 20 ms, fling ≥ 45 fps on **macOS CI (WKWebView)** and WebKitGTK CI; spike numbers above are the baseline to beat (mac today: 53.8 / 29 ms / 40).
 - The spike harness (`spike/`) becomes the grid's perf benchmark in CI (E04), run on every PR touching `src/components/grid/`.
 
+> NOTE (2026-12-02, E04 part 2): the T000 spike became `bench/grid/` (real `Grid`, 100k-row windowed source) and
+> runs in CI (`grid-perf.yml`) on macOS WKWebView + WebKitGTK. Measured there: per-row `will-change`/`contain` gave no
+> scroll gain and cost keyboard paging on macOS (51.8 vs 60 fps), so rows carry neither; the scroller keeps
+> `contain: strict`. Fling placeholders start at 30 px/ms (≥ ~20 rows/frame) — at 3 px/ms a normal trackpad swipe
+> showed skeleton rows and steady scroll fell to 33 fps. First green run: mac 60 fps / p95 18 ms / fling 60;
+> WebKitGTK 63 / 17 / 62. Bar unchanged.
+
 ## Consequences
 - We own the grid's a11y — budgeted as its own epic (Beta 1) with VoiceOver/NVDA verification.
 - Re-run `spike/` on real hardware (M1 Mac, mid Windows laptop) before Beta 1; update the table above.

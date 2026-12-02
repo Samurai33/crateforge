@@ -1077,7 +1077,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
       role="row"
       aria-hidden="true"
       className="absolute right-0 left-0 flex items-center border-border/50 border-b"
-      style={{ transform: `translateY(${top}px)`, height, contain: 'content', willChange: 'transform' }}
+      style={{ transform: `translateY(${top}px)`, height }}
     >
       <div className="mx-2 h-2 w-1/4 rounded-sm bg-border-strong/40 motion-safe:animate-pulse" />
     </div>
@@ -1145,13 +1145,9 @@ function GridRowInner<R>({
       draggable={draggable && !editing}
       onDragStart={draggable ? (e) => onDragStart(index, e) : undefined}
       className="cf-grid-row absolute left-0 flex border-border/50 border-b data-[editing]:z-20 data-[active]:outline-1 data-[active]:outline-focus data-[active]:-outline-offset-1 aria-selected:bg-selection aria-selected:text-selection-fg"
-      // The editor's error bubble hangs below the row: paint containment would clip it.
-      style={{
-        transform: `translateY(${top}px)`,
-        height,
-        contain: editing ? 'none' : 'content',
-        willChange: 'transform',
-      }}
+      // No per-row will-change / containment: measured on macOS WKWebView (bench/grid) they cost
+      // keyboard paging (51.8 vs 60 fps) and gained nothing while scrolling.
+      style={{ transform: `translateY(${top}px)`, height }}
     >
       {row === undefined ? (
         <div

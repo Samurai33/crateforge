@@ -150,7 +150,7 @@ async function runScenarios(): Promise<BenchReport> {
 }
 
 /** Style variants measured in the same run (diagnostics); the bar applies to `base`. */
-const VARIANTS = ['base', 'nohints'] as const;
+const VARIANTS = ['base'] as const;
 type Variant = (typeof VARIANTS)[number];
 
 export function App() {
