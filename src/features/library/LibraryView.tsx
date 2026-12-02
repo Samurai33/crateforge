@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   Zap,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
@@ -19,10 +19,14 @@ import { commands, type TrackColumn, type TrackRow_Serialize as TrackRow } from 
 import { Grid, type GridSort } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
+import { freeTextTerms } from '../../lib/highlight';
+import { useSettings } from '../../lib/settings';
 import { isModKey } from '../../lib/shortcuts';
+import { listKeyOf, useViewMemory, type ViewMemory } from '../../lib/viewMemory';
 import { toRanges } from '../edit/shared';
 import { useFileActions } from '../files/api';
 import { usePlayerActions } from '../player/api';
+import { usePlayer } from '../player/store';
 import { searchRules, useListAction, useLists } from '../playlists/api';
 import { TRACKS_TYPE } from '../playlists/components/PlaylistTree';
 import { useListUi } from '../playlists/store';
@@ -79,7 +83,12 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     onSelectTrack(activeTrack, selection.size);
   }, [activeTrack, selection.size, onSelectTrack]);
 
-  const catalog = useColumnCatalog();
+  // Cell extras: search matches (LIB-18) and the key loaded in the player (compatible-key pill).
+  const terms = useMemo(() => freeTextTerms(search), [search]);
+  const playingKey = usePlayer((s) => s.nowPlaying?.key ?? null);
+  const mixing = useSettings().data?.mixing ?? 'harmonic';
+  const cellContext = useMemo(() => ({ terms, playingKey, mixing }), [terms, playingKey, mixing]);
+  const catalog = useColumnCatalog(cellContext);
   const layout = useUi((s) => s.columns);
   const setColumns = useUi((s) => s.setColumns);
   const columns = useMemo(() => visibleColumns(catalog, layout), [catalog, layout]);
@@ -157,10 +166,80 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
     },
     [catalog, getRow, queryClient, refresh, setStatus, t],
   );
-  const onSelectionChange = useCallback((next: Set<number>, index: number) => {
-    setSelection(next);
-    setActiveIndex(index);
-  }, []);
+  // ---- per-list view memory (LIB-18): scroll offset and focused row; search/sort live in the store ----
+  const remember = useViewMemory((s) => s.remember);
+  const listKey = listKeyOf(listId);
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  const [toRestore, setToRestore] = useState<ViewMemory | null>(null);
+  const [restore, setRestore] = useState<{ top: number; active: number; nonce: number } | undefined>(
+    undefined,
+  );
+  // The list changed (or the view mounted): fetch what we remembered of it.
+  useEffect(() => {
+    const m = useViewMemory.getState().entries[listKey];
+    setToRestore(m && (m.scrollTop > 0 || m.focusedId !== null) ? m : null);
+  }, [listKey]);
+  const total1 = data.total;
+  const wantedIndex =
+    toRestore && total1 !== undefined && total1 > 0
+      ? Math.min(toRestore.focusedIndex, total1 - 1)
+      : undefined;
+  const wantedRow = wantedIndex === undefined ? undefined : getRow(wantedIndex);
+  const { onRangeChange } = data;
+  useEffect(() => {
+    if (!toRestore || wantedIndex === undefined) {
+      return;
+    }
+    if (toRestore.focusedId !== null && wantedRow === undefined) {
+      onRangeChange(wantedIndex, wantedIndex); // fetch that window first, then decide
+      return;
+    }
+    const sameRow = toRestore.focusedId !== null && wantedRow?.id === toRestore.focusedId;
+    setRestore((r) => ({
+      top: toRestore.scrollTop,
+      active: sameRow ? wantedIndex : -1,
+      nonce: (r?.nonce ?? 0) + 1,
+    }));
+    setToRestore(null);
+  }, [onRangeChange, toRestore, wantedIndex, wantedRow]);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onScrollTop = useCallback(
+    (top: number) => {
+      if (toRestore) {
+        return; // still restoring: don't overwrite what we are about to apply
+      }
+      const key = listKeyRef.current;
+      clearTimeout(scrollTimer.current);
+      scrollTimer.current = setTimeout(() => remember(key, { scrollTop: Math.round(top) }), 150);
+    },
+    [remember, toRestore],
+  );
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
+  const onActiveRemember = useCallback(
+    (index: number) => {
+      const row = getRow(index);
+      if (row?.id != null) {
+        remember(listKeyRef.current, { focusedId: row.id, focusedIndex: index });
+      }
+    },
+    [getRow, remember],
+  );
+  const onSelectionChange = useCallback(
+    (next: Set<number>, index: number) => {
+      setSelection(next);
+      setActiveIndex(index);
+      onActiveRemember(index);
+    },
+    [onActiveRemember],
+  );
+  const onActiveChange = useCallback(
+    (index: number) => {
+      setActiveIndex(index);
+      onActiveRemember(index);
+    },
+    [onActiveRemember],
+  );
 
   // Enter / double-click plays the row (UX.md §2: Enter opens/plays).
   const onActivate = useCallback(
@@ -414,7 +493,9 @@ export function LibraryView({ onSelectTrack, refreshToken }: Props) {
           onCellEdit={onCellEdit}
           selection={selection}
           onSelectionChange={onSelectionChange}
-          onActiveChange={setActiveIndex}
+          onActiveChange={onActiveChange}
+          restore={restore}
+          onScrollTop={onScrollTop}
           onActivate={onActivate}
           onRowDragStart={onRowDragStart}
           focusRow={focusRow}

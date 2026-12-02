@@ -7,6 +7,8 @@ export interface NowPlaying {
   title: string | null;
   artist: string | null;
   bpm: number | null;
+  /** Camelot key, for the compatible-key highlight in the grid (LIB-18). */
+  key?: string | null;
   /** Cover thumbnail hash (`artUrl`), if any. */
   art: string | null;
 }

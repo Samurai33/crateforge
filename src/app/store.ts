@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ColumnLayout, SavedView, SortSpec } from '../bindings';
+import { listKeyOf, recalled, useViewMemory } from '../lib/viewMemory';
 
 export type ThemePref = 'system' | 'dark' | 'light';
 export type View =
@@ -148,8 +149,9 @@ export const useUi = create<UiState>()((set) => ({
   view: 'library',
   listId: null,
   libraryVersion: 0,
-  search: '',
-  sort: [],
+  // The library list starts where it was left (LIB-18 per-list view memory).
+  search: recalled(null).search,
+  sort: recalled(null).sort,
   columns: storedColumns(),
   inspectorOpen: true,
   paletteOpen: false,
@@ -162,18 +164,29 @@ export const useUi = create<UiState>()((set) => ({
   listTotal: 0,
   inspectorTab: 'tags',
   settingsSection: null,
-  setView: (view) => set({ view, listId: null }),
-  // A list starts in its own order: manual for playlists (no sort), no search carried over.
-  setList: (listId) => set({ view: 'library', listId, search: '', sort: [] }),
+  setView: (view) => set((s) => (s.listId === null ? { view } : { view, listId: null, ...recalled(null) })),
+  // A list comes back with the search and sort it had (LIB-18); a new one starts in its own order:
+  // manual for playlists (no sort), no search carried over.
+  setList: (listId) => set({ view: 'library', listId, ...recalled(listId) }),
   bumpLibrary: () => set((s) => ({ libraryVersion: s.libraryVersion + 1 })),
-  setSearch: (search) => set({ search }),
-  setSort: (sort) => set({ sort: sort.slice(0, 3) }),
+  setSearch: (search) =>
+    set((s) => {
+      useViewMemory.getState().remember(listKeyOf(s.listId), { search });
+      return { search };
+    }),
+  setSort: (sort) =>
+    set((s) => {
+      const next = sort.slice(0, 3);
+      useViewMemory.getState().remember(listKeyOf(s.listId), { sort: next });
+      return { sort: next };
+    }),
   setColumns: (columns) => {
     saveColumns(columns);
     set({ columns });
   },
   applyView: (view) => {
     saveColumns(view.columns);
+    useViewMemory.getState().remember(listKeyOf(null), { search: view.search, sort: view.sort.slice(0, 3) });
     set({
       view: 'library',
       listId: null,
@@ -201,5 +214,11 @@ export const useUi = create<UiState>()((set) => ({
   setRelocateReady: (relocateReady) => set({ relocateReady }),
   setSelection: (selection, listTotal) => set({ selection, listTotal }),
   setInspectorTab: (inspectorTab) => set({ inspectorTab }),
-  openSettings: (section) => set({ view: 'settings', listId: null, settingsSection: section ?? null }),
+  openSettings: (section) =>
+    set((s) => ({
+      view: 'settings',
+      listId: null,
+      settingsSection: section ?? null,
+      ...(s.listId === null ? {} : recalled(null)),
+    })),
 }));

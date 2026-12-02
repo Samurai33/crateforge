@@ -105,7 +105,8 @@
     "emptyHint": "Import a folder with your music. Rekordbox, Serato and Traktor import arrive in the next updates.",
     "noResults": "No tracks match your search",
     "noResultsHint": "Try fewer words, or check the field names (artist:, bpm:, key:, is:missing…).",
-    "missing": "File missing"
+    "missing": "File missing",
+    "compatibleKey": "compatible key"
   },
   "grid": {
     "sorted_one": "Sorted by {{levels}}. {{formatted}} track",
