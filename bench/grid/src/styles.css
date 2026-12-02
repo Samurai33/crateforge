@@ -15,9 +15,3 @@ body {
   color: var(--cf-text);
   font: 13px / 1.5 var(--font-sans);
 }
-
-/* Diagnostic variant: per-row layer hints (the grid itself sets none). */
-[data-variant="hints"] [role="row"] {
-  will-change: transform;
-  contain: content;
-}

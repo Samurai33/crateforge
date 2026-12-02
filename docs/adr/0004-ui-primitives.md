@@ -67,6 +67,10 @@ comfortably; WebKitGTK passes on CI and is marginal on software GL. → The grid
 > `contain: strict`. Fling placeholders start at 30 px/ms (≥ ~20 rows/frame) — at 3 px/ms a normal trackpad swipe
 > showed skeleton rows and steady scroll fell to 33 fps. First green run: mac 60 fps / p95 18 ms / fling 60;
 > WebKitGTK 63 / 17 / 62. Bar unchanged.
+> NOTE (2026-12-02, later): an interleaved A/B (median of 3 each) showed the row hints make no difference (mac 29.5 vs
+> 30.7 fps, WebKitGTK 63.2 vs 63.0), while the macOS CI VM swung 25–60 fps across runs for the same grid. Decision:
+> (owner-approved) the bar is **enforced on WebKitGTK** (stable run to run) and **reported only on the macOS CI VM**; the real-hardware
+> Mac run listed under Consequences sets the macOS gate before Beta 1 (E12). Bench metrics are medians of 3 runs.
 
 ## Consequences
 - We own the grid's a11y — budgeted as its own epic (Beta 1) with VoiceOver/NVDA verification.

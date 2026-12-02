@@ -179,7 +179,7 @@ function medianReport(runs: BenchReport[]): BenchReport {
 }
 
 /** Style variants measured in the same run (diagnostics); the bar applies to `base`. */
-const VARIANTS = ['base', 'hints'] as const;
+const VARIANTS = ['base'] as const;
 type Variant = (typeof VARIANTS)[number];
 
 export function App() {
@@ -204,7 +204,7 @@ export function App() {
           await sleep(25);
         }
         // Variants interleave (A B A B …) so VM noise hits them alike.
-        const repeated: Record<Variant, BenchReport[]> = { base: [], hints: [] };
+        const repeated: Record<Variant, BenchReport[]> = { base: [] };
         for (let i = 0; i < REPEATS; i++) {
           for (const v of VARIANTS) {
             setVariant(v);

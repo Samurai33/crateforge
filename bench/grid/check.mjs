@@ -55,4 +55,10 @@ out(
     '```',
   ].join('\n'),
 );
-process.exit(checks.every((c) => c[3]) ? 0 : 1);
+// Report-only runners (BENCH_ENFORCE=0) still fail when the bench itself breaks (above).
+const enforce = process.env.BENCH_ENFORCE !== '0';
+if (!enforce && !checks.every((c) => c[3])) {
+  out(`
+Report only on ${label}: the bar is not enforced on this runner (ADR-0004).`);
+}
+process.exit(!enforce || checks.every((c) => c[3]) ? 0 : 1);
