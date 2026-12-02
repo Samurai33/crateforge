@@ -360,7 +360,18 @@ fn tokenize(input: &str) -> Vec<Token> {
 }
 
 /// `field:value`, `field>=n`, `is:x`, `has:x`, `no:x`, `tag:x` → SQL, or `None` (free text).
+/// A term that turns out to be free text leaves `params` untouched (e.g. `key:8A,H#` binds
+/// nothing), so placeholders and values never drift apart.
 fn structured(body: &str, params: &mut Vec<SqlValue>) -> Option<String> {
+    let before = params.len();
+    let sql = structured_inner(body, params);
+    if sql.is_none() {
+        params.truncate(before);
+    }
+    sql
+}
+
+fn structured_inner(body: &str, params: &mut Vec<SqlValue>) -> Option<String> {
     for op in [">=", "<=", ">", "<"] {
         if let Some((name, value)) = body.split_once(op) {
             let field = Field::by_name(name).filter(|f| f.is_numeric())?;
