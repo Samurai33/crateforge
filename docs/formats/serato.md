@@ -613,6 +613,9 @@ with `\n`) of `01 01`, entries, `00`:
   locked u8, name NUL. So the "ARGB" in §5.2 is `00`+RGB and the `00 00 00` padding is absent on 5.1.
 - `BPMLOCK` 1: `01` after locking, `00` before.
 Our reader takes loop color and name from these offsets (regression test with the real bytes).
+App import checked the same day: 97/97 grids, the 3 hot cues + loop land in `cue` with these colors/names.
+> NOTE (E26): `BPMLOCK` is decoded but not stored yet — the library has no grid-lock field until field locks
+> (SAFE-08, E25); then it maps to a lock on the grid.
 Reading opens each audio file (tags only, ~12 ms for 97 files on all cores) and only for files in approved folders
 (fs_guard); the import shows how many were not allowed.
 
