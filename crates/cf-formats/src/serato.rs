@@ -582,6 +582,503 @@ pub fn database_paths(files: &Files) -> Result<HashSet<String>> {
     Ok(out)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Writing (docs/formats/serato.md §10.6 step 3, proven by §10.9)
+// ---------------------------------------------------------------------------------------------
+
+/// The column set Serato 5.1 gives a crate (§10.8), for crates we create.
+const DEFAULT_COLUMNS: [(&str, &str); 7] = [
+    ("song", "250"),
+    ("artist", "250"),
+    ("bpm", "30"),
+    ("key", "30"),
+    ("album", "250"),
+    ("length", "250"),
+    ("comment", "250"),
+];
+
+/// What an export changes in a `_Serato_` folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WritePlan {
+    /// (path relative to `_Serato_`, new bytes) — only files whose bytes change.
+    pub files: Vec<(String, Vec<u8>)>,
+    /// Our tracks on another drive than this `_Serato_` (Serato can't list them here, §1.1).
+    pub other_drive: Vec<String>,
+}
+
+/// Serato's file type for a path: the extension, `wave` for WAV (`wav` makes Serato drop the
+/// track, §6), `aiff` for `.aif`.
+fn file_type(rel: &str) -> String {
+    let ext = rel
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "wav" => "wave".into(),
+        "aif" => "aiff".into(),
+        _ => ext,
+    }
+}
+
+/// Sets a text record (replacing the first one with that tag, or inserting it after the last
+/// text record). `true` when the bytes changed.
+fn set_text(fields: &mut Vec<Rec>, tag: [u8; 4], value: &str) -> bool {
+    let data = utf16(value);
+    if let Some(r) = fields.iter_mut().find(|r| r.tag == tag) {
+        if r.data == data {
+            return false;
+        }
+        r.data = data;
+        return true;
+    }
+    let at = fields
+        .iter()
+        .rposition(|r| matches!(r.tag[0], b't' | b'p'))
+        .map_or(fields.len(), |i| i + 1);
+    fields.insert(at, Rec::new(&tag, data));
+    true
+}
+
+fn set_u32(fields: &mut Vec<Rec>, tag: [u8; 4], value: u32, after: [u8; 4]) -> bool {
+    let data = value.to_be_bytes().to_vec();
+    if let Some(r) = fields.iter_mut().find(|r| r.tag == tag) {
+        if r.data == data {
+            return false;
+        }
+        r.data = data;
+        return true;
+    }
+    let at = fields
+        .iter()
+        .position(|r| r.tag == after)
+        .map_or(fields.len(), |i| i + 1);
+    fields.insert(at, Rec::new(&tag, data));
+    true
+}
+
+/// Writes our values into a track's records. Only fields we hold a value for are touched; every
+/// other record (Serato's flags, unknown tags) stays byte for byte (§10.9: the import takes the
+/// whole record, so a missing field would erase Serato's value).
+fn apply_fields(fields: &mut Vec<Rec>, t: &SnapTrack) -> bool {
+    let mut changed = false;
+    let texts: [([u8; 4], Option<&String>); 9] = [
+        (*b"tsng", t.title.as_ref()),
+        (*b"tart", t.artist.as_ref()),
+        (*b"talb", t.album.as_ref()),
+        (*b"tgen", t.genre.as_ref()),
+        (*b"tcom", t.comment.as_ref()),
+        (*b"tgrp", t.grouping.as_ref()),
+        (*b"tcmp", t.composer.as_ref()),
+        (*b"tlbl", t.label.as_ref()),
+        (*b"trmx", t.remixer.as_ref()),
+    ];
+    for (tag, value) in texts {
+        if let Some(v) = value.map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            changed |= set_text(fields, tag, v);
+        }
+    }
+    // Serato shows keys in musical notation (§2.2). The same key in another spelling (`F#m` vs
+    // `Gbm`) is not a change: Serato's text stays.
+    if let Some(k) = t.key.as_deref().and_then(cf_core::key::parse_key) {
+        let cur = first_text(fields, *b"tkey").and_then(|c| cf_core::key::parse_key(&c));
+        if cur != Some(k) {
+            changed |= set_text(fields, *b"tkey", k.musical);
+        }
+    }
+    if let Some(bpm) = t.bpm.filter(|b| b.is_finite() && *b > 0.0) {
+        let cur = first_text(fields, *b"tbpm").and_then(|c| c.trim().parse::<f64>().ok());
+        if cur.is_none_or(|c| (c - bpm).abs() >= 0.005) {
+            changed |= set_text(fields, *b"tbpm", &format!("{bpm:.2}"));
+        }
+    }
+    // Serato copies the year tag as text; only replace when the year itself differs.
+    if let Some(y) = t.year.filter(|y| *y > 0) {
+        let cur = first_text(fields, *b"ttyr").unwrap_or_default();
+        if !cur.starts_with(&y.to_string()) {
+            changed |= set_text(fields, *b"ttyr", &y.to_string());
+        }
+    }
+    if let Some(c) = t.color {
+        changed |= set_u32(fields, *b"ulbl", c & 0x00FF_FFFF, *b"utpc");
+    }
+    changed
+}
+
+/// The records of a new track: type, path and our fields (Serato fills the rest on import).
+fn new_track(rel: &str, t: &SnapTrack) -> Vec<Rec> {
+    let mut fields = vec![Rec::text(b"ttyp", &file_type(rel)), Rec::text(b"pfil", rel)];
+    apply_fields(&mut fields, t);
+    if let Some(ms) = t.duration_ms.filter(|d| *d > 0.0) {
+        set_text(&mut fields, *b"tlen", &format_length(ms));
+    }
+    if let Some(added) = t
+        .date_added_ms
+        .and_then(|ms| u32::try_from(ms / 1000).ok())
+        .filter(|s| *s > 0)
+    {
+        set_u32(&mut fields, *b"uadd", added, *b"tkey");
+    }
+    fields
+}
+
+/// Crates to write: (full `%%` name, drive-relative entries) in tree order, parent first. A
+/// folder's first child playlist with the folder's own name is the parent crate's tracks (the
+/// inverse of [`read`]); a folder without one becomes an empty parent crate.
+fn flatten(
+    nodes: &[SnapNode],
+    prefix: &str,
+    rel_of: &dyn Fn(&str) -> Option<String>,
+    out: &mut Vec<(String, Vec<String>)>,
+    depth: usize,
+) {
+    if depth > limits::MAX_DEPTH {
+        return;
+    }
+    for n in nodes {
+        match n {
+            SnapNode::Playlist { name, entries } => {
+                let rels = entries.iter().filter_map(|e| rel_of(e)).collect();
+                out.push((format!("{prefix}{}", clean_name(name)), rels));
+            }
+            SnapNode::Folder { name, children } => {
+                let full = format!("{prefix}{}", clean_name(name));
+                let (own, rest) = match children.first() {
+                    Some(SnapNode::Playlist { name: n, entries }) if n == name => (
+                        entries.iter().filter_map(|e| rel_of(e)).collect(),
+                        &children[1..],
+                    ),
+                    _ => (Vec::new(), children.as_slice()),
+                };
+                out.push((full.clone(), own));
+                flatten(rest, &format!("{full}{CRATE_SEP}"), rel_of, out, depth + 1);
+            }
+        }
+    }
+}
+
+/// A crate name that is safe as a file name part: no separators, no reserved characters.
+fn clean_name(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect::<String>()
+        .replace(CRATE_SEP, "%");
+    let s = s.trim().trim_end_matches('.').to_owned();
+    if s.is_empty() { "-".into() } else { s }
+}
+
+fn crate_bytes(header: &[Rec], entries: &[String]) -> Result<Vec<u8>> {
+    let mut recs = header.to_vec();
+    for e in entries {
+        recs.push(Rec::new(b"otrk", encode(&[Rec::text(b"ptrk", e)])?));
+    }
+    encode(&recs)
+}
+
+fn order_bytes(names: &[String]) -> Vec<u8> {
+    let mut s = String::from("[begin record]\n");
+    for n in names {
+        s.push_str("[crate]");
+        s.push_str(n);
+        s.push('\n');
+    }
+    s.push_str("[end record]\n");
+    utf16(&s)
+}
+
+/// The new `database V2`, or `None` when no track changes: existing records updated in place,
+/// new tracks appended.
+fn write_database(
+    snap: &Snapshot,
+    original: &Files,
+    rel_by_id: &HashMap<&str, String>,
+) -> Result<Option<Vec<u8>>> {
+    let mut top = match &original.database {
+        Some(db) => parse(db, limits::MAX_TRACKS + 64)?,
+        None => vec![Rec::text(b"vrsn", DB_VERSION)],
+    };
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for (i, r) in top.iter().enumerate().filter(|(_, r)| r.is(b"otrk")) {
+        if let Some(p) = text_field(&parse(&r.data, MAX_FIELDS)?, *b"pfil") {
+            index.entry(path_key(&p)).or_insert(i);
+        }
+    }
+    let mut changed = original.database.is_none();
+    for t in &snap.tracks {
+        let Some(rel) = rel_by_id.get(t.external_id.as_str()) else {
+            continue;
+        };
+        if let Some(&i) = index.get(&path_key(rel)) {
+            let mut fields = parse(&top[i].data, MAX_FIELDS)?;
+            if apply_fields(&mut fields, t) {
+                top[i].data = encode(&fields)?;
+                changed = true;
+            }
+        } else {
+            if top.len() >= limits::MAX_TRACKS {
+                return Err(FormatError::TooMany);
+            }
+            index.insert(path_key(rel), top.len());
+            top.push(Rec::new(b"otrk", encode(&new_track(rel, t))?));
+            changed = true;
+        }
+    }
+    if changed {
+        Ok(Some(encode(&top)?))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Plans the legacy files for `snap` (our converted snapshot) over `original`. Merge only
+/// (SAFE-01): tracks are added or updated, never removed; the crates we export are replaced by
+/// our contents; every other crate, smart crate and record is left as it is.
+pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan> {
+    let mut plan = WritePlan::default();
+    // Our track id → drive-relative path.
+    let mut rel_by_id: HashMap<&str, String> = HashMap::new();
+    for t in &snap.tracks {
+        let Some(path) = t.path.as_deref() else {
+            continue; // streaming references: refused (§6)
+        };
+        match relative(root, path) {
+            Some(rel) => {
+                rel_by_id.insert(t.external_id.as_str(), rel);
+            }
+            None => plan.other_drive.push(path.to_owned()),
+        }
+    }
+
+    if let Some(db) = write_database(snap, original, &rel_by_id)? {
+        plan.files.push((DB_FILE.into(), db));
+    }
+
+    // Crates
+    let rel_of = |id: &str| rel_by_id.get(id).cloned();
+    let mut lists = Vec::new();
+    flatten(&snap.playlists, "", &rel_of, &mut lists, 0);
+    let existing: HashMap<&str, &Vec<u8>> = original
+        .crates
+        .iter()
+        .map(|(n, b)| (n.as_str(), b))
+        .collect();
+    let default_header: Vec<Rec> = std::iter::once(Rec::text(b"vrsn", CRATE_VERSION))
+        .chain(DEFAULT_COLUMNS.iter().map(|(name, width)| {
+            Rec::new(
+                b"ovct",
+                encode(&[Rec::text(b"tvcn", name), Rec::text(b"tvcw", width)]).unwrap_or_default(),
+            )
+        }))
+        .collect();
+    // Serato's smart crates come back from our library as plain lists (we can't hold their rules
+    // yet): never write them as crates, Serato keeps the real ones.
+    let mut written: HashSet<String> = original
+        .smart
+        .iter()
+        .map(|(n, _)| n.replace(SMART_SEP, CRATE_SEP).to_lowercase())
+        .collect();
+    lists.retain(|(name, _)| !written.contains(&name.to_lowercase()));
+    for (name, entries) in &lists {
+        // Two lists with the same path (same names): the first wins, like a file system would.
+        if !written.insert(name.to_lowercase()) {
+            continue;
+        }
+        let header = match existing.get(name.as_str()) {
+            Some(bytes) => {
+                let recs = parse(bytes, limits::MAX_PLAYLIST_ENTRIES + 1024)?;
+                if version_of(&recs).as_deref() == Some(CRATE_VERSION) {
+                    recs.into_iter().filter(|r| !r.is(b"otrk")).collect()
+                } else {
+                    default_header.clone()
+                }
+            }
+            None => default_header.clone(),
+        };
+        let bytes = crate_bytes(&header, entries)?;
+        if existing.get(name.as_str()).is_none_or(|b| **b != bytes) {
+            plan.files
+                .push((format!("{CRATES_DIR}/{name}.crate"), bytes));
+        }
+    }
+
+    // neworder.pref: keep Serato's order, append our new crates (parent before child).
+    let mut order = original
+        .order
+        .as_deref()
+        .map(parse_order)
+        .unwrap_or_default();
+    let known: HashSet<String> = order.iter().map(|n| n.to_lowercase()).collect();
+    let mut added = false;
+    for (name, _) in &lists {
+        if !known.contains(&name.to_lowercase()) && !order.contains(name) {
+            order.push(name.clone());
+            added = true;
+        }
+    }
+    if added || original.order.is_none() {
+        plan.files.push((ORDER_FILE.into(), order_bytes(&order)));
+    }
+    Ok(plan)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Serato 4/5 SQLite library: version guard and "files in sync" preflight (§10.2, §10.6)
+// ---------------------------------------------------------------------------------------------
+
+/// `PRAGMA user_version` values we have proven a round-trip on (SAFE-06): 203 = Serato DJ Pro
+/// 5.0–5.1 (fixtures §10.8–10.9). 202 (4.x) stays read-only until its own fixture exists.
+pub const SUPPORTED_SCHEMAS: [i64; 1] = [203];
+
+/// What the library database of one location says about its legacy files.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryDb {
+    pub user_version: i64,
+    /// `dbv2_status.autosync_disabled`: Serato won't import our files when set.
+    pub autosync_disabled: bool,
+    /// `last_seen_dbv2_library`: (file name relative to `_Serato_`, size, MD5).
+    pub last_seen: Vec<(String, u64, Vec<u8>)>,
+}
+
+/// Removes the temporary copy on every path out.
+struct TempCopy(std::path::PathBuf);
+
+impl Drop for TempCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Reads Serato's location database (`root.sqlite` / `location.sqlite`) from a private copy,
+/// read-only: the live file is never opened (Serato may hold it, §10.5). `None` = no database.
+pub fn read_library_db(path: &Path, temp_dir: &Path) -> Result<Option<LibraryDb>> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Ok(None);
+    };
+    if !meta.file_type().is_file() {
+        return Err(FormatError::Invalid(FMT));
+    }
+    if meta.len() > limits::MAX_FILE_BYTES {
+        return Err(FormatError::TooLarge);
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let copy = TempCopy(temp_dir.join(format!("cf-serato-{}-{nanos}.sqlite", std::process::id())));
+    {
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&copy.0)?;
+        std::io::copy(
+            &mut std::fs::File::open(path)?.take(limits::MAX_FILE_BYTES),
+            &mut out,
+        )?;
+    }
+    let db_err = |_| FormatError::Invalid(FMT);
+    let conn = rusqlite::Connection::open_with_flags(
+        &copy.0,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(db_err)?;
+    let user_version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(db_err)?;
+    let autosync_disabled = conn
+        .query_row(
+            "SELECT autosync_disabled FROM dbv2_status LIMIT 1",
+            [],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .ok()
+        .flatten()
+        .is_some_and(|v| v != 0);
+    let mut last_seen = Vec::new();
+    if let Ok(mut stmt) =
+        conn.prepare("SELECT filename, size, md5_hash FROM last_seen_dbv2_library")
+    {
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                ))
+            })
+            .map_err(db_err)?;
+        for row in rows.take(limits::MAX_LISTS + 16) {
+            let (name, size, md5) = row.map_err(db_err)?;
+            last_seen.push((name, u64::try_from(size).unwrap_or(u64::MAX), md5));
+        }
+    }
+    Ok(Some(LibraryDb {
+        user_version,
+        autosync_disabled,
+        last_seen,
+    }))
+}
+
+/// `Snapshot::version` text for a location: the SQLite schema number, or `dbv2` when only the
+/// legacy files exist (Serato DJ 3.x or a drive never opened by 4/5).
+pub fn version_text(db: Option<&LibraryDb>) -> String {
+    db.map_or_else(|| "dbv2".into(), |d| d.user_version.to_string())
+}
+
+/// Every legacy file as (path relative to `_Serato_`, bytes): what a backup must hold.
+pub fn entries(files: &Files) -> Vec<(String, &[u8])> {
+    let mut out: Vec<(String, &[u8])> = Vec::new();
+    if let Some(d) = &files.database {
+        out.push((DB_FILE.into(), d));
+    }
+    if let Some(o) = &files.order {
+        out.push((ORDER_FILE.into(), o));
+    }
+    for (n, b) in &files.crates {
+        out.push((format!("{CRATES_DIR}/{n}.crate"), b));
+    }
+    for (n, b) in &files.smart {
+        out.push((format!("{SMART_DIR}/{n}.scrate"), b));
+    }
+    out
+}
+
+pub fn md5(bytes: &[u8]) -> Vec<u8> {
+    use md5::Digest as _;
+    md5::Md5::digest(bytes).to_vec()
+}
+
+/// Legacy files that differ from what Serato last exported or imported (§10.6 step 1): their
+/// names relative to `_Serato_`. Empty = in sync, safe to write. A changed file means Serato has
+/// an import pending or something else edited the folder: import first, never overwrite it.
+pub fn out_of_sync(files: &Files, db: &LibraryDb) -> Vec<String> {
+    let current = entries(files);
+    let seen: HashMap<String, (u64, &[u8])> = db
+        .last_seen
+        .iter()
+        .map(|(n, s, m)| (n.replace('\\', "/"), (*s, m.as_slice())))
+        .collect();
+    let mut out = Vec::new();
+    for (name, bytes) in &current {
+        let same = seen
+            .get(name)
+            .is_some_and(|(size, hash)| *size == bytes.len() as u64 && md5(bytes) == *hash);
+        if !same {
+            out.push(name.clone());
+        }
+    }
+    let present: HashSet<&str> = current.iter().map(|(n, _)| n.as_str()).collect();
+    out.extend(
+        seen.keys()
+            .filter(|n| !present.contains(n.as_str()))
+            .cloned(),
+    );
+    out.sort();
+    out
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

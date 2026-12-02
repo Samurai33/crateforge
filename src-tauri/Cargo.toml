@@ -51,6 +51,7 @@ specta-typescript = "=0.0.15"
 anyhow = "1.0.105"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+dirs = "7"
 
 [features]
 # Serve the embedded frontend instead of devUrl for plain `cargo build` (ADR-0004 spike lesson).

@@ -81,6 +81,10 @@ pub(crate) struct ExportReport {
     pub backup_file: String,
     /// DD-09: archived tracks the app still lists ("Artist - Title").
     pub remove_in_rekordbox: Vec<String>,
+    /// Serato: the files are written; Serato imports them the next time it opens (§10.3).
+    pub open_app_to_finish: bool,
+    /// Serato: our tracks on another drive than the chosen `_Serato_` (not exported there).
+    pub other_drive: u32,
 }
 
 #[derive(Debug, Default)]
@@ -217,11 +221,69 @@ fn read_capped(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Serato's location database for a `_Serato_` folder (docs/formats/serato.md §10.2): a drive
+/// store keeps `_Serato_/Library/location.sqlite`; the boot drive's lives in the local app data
+/// folder (`%LOCALAPPDATA%/Serato/Library/root.sqlite`, `~/Library/Application Support/...`).
+fn serato_store(dir: &Path) -> Option<PathBuf> {
+    let drive = dir.join("Library").join("location.sqlite");
+    if std::fs::symlink_metadata(&drive).is_ok() {
+        return Some(drive);
+    }
+    let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
+    let home = dirs::home_dir()?;
+    let boot = cf_formats::serato::drive_root(&text(&home));
+    if cf_formats::serato::drive_root(&text(dir)) != boot {
+        return None;
+    }
+    dirs::data_local_dir().map(|d| d.join("Serato").join("Library").join("root.sqlite"))
+}
+
+/// A `_Serato_` folder, read whole: the legacy files, the library database (version guard) and
+/// the snapshot. The version is the SQLite schema, `dbv2` without one (SAFE-06).
+#[derive(Debug)]
+pub(crate) struct SeratoRead {
+    pub files: cf_formats::serato::Files,
+    pub db: Option<cf_formats::serato::LibraryDb>,
+    pub snap: Snapshot,
+    pub root: String,
+}
+
+fn read_serato(dir: &Path) -> Result<SeratoRead, cf_formats::FormatError> {
+    let files = cf_formats::serato::load(dir)?;
+    let root = cf_formats::serato::drive_root(&dir.to_string_lossy());
+    let db = match serato_store(dir) {
+        Some(p) => cf_formats::serato::read_library_db(&p, &std::env::temp_dir())?,
+        None => None,
+    };
+    let mut snap = cf_formats::serato::read(&files, &root)?;
+    snap.version = Some(cf_formats::serato::version_text(db.as_ref()));
+    Ok(SeratoRead {
+        files,
+        db,
+        snap,
+        root,
+    })
+}
+
+/// A folder the user picked for Serato: a real directory (no symlink) holding `database V2`.
+fn check_serato_dir(path: &Path) -> Result<std::fs::Metadata, ApiError> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|_| ApiError::new(ErrorCode::NotFound, "The folder can't be read."))?;
+    if !meta.file_type().is_dir() {
+        return Err(invalid("not a folder"));
+    }
+    check_source(&path.join(cf_formats::serato::DB_FILE))
+        .map_err(|_| invalid("not a Serato library folder"))
+}
+
 fn parse(
     app: Option<DjApp>,
     kind: SourceKind,
     path: &Path,
 ) -> Result<Snapshot, cf_formats::FormatError> {
+    if app == Some(DjApp::Serato) && kind == SourceKind::Library {
+        return read_serato(path).map(|r| r.snap);
+    }
     let file = open_checked(path)?;
     // The parsers also cap what they read; this bounds the reader itself.
     let capped = || BufReader::new((&file).take(limits::MAX_FILE_BYTES + 1));
@@ -265,10 +327,16 @@ pub(crate) async fn sync_open(
         (SourceKind::M3u, _) => ("M3U", &["m3u", "m3u8"]),
         (_, Some(DjApp::Traktor)) => ("Traktor collection", &["nml"]),
         (_, Some(DjApp::Rekordbox | DjApp::AppleMusic)) => ("XML", &["xml"]),
+        (_, Some(DjApp::Serato)) => ("_Serato_", &[]),
         _ => return Err(invalid("this app can't be imported yet")),
     };
+    let serato = kind == SourceKind::Library && app == Some(DjApp::Serato);
     let dialog = app_handle.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
+        if serato {
+            // Serato's library is the `_Serato_` folder, not one file.
+            return dialog.dialog().file().blocking_pick_folder();
+        }
         dialog
             .dialog()
             .file()
@@ -280,7 +348,11 @@ pub(crate) async fn sync_open(
     let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
         return Ok(None);
     };
-    let meta = check_source(&path)?;
+    let meta = if serato {
+        check_serato_dir(&path)?
+    } else {
+        check_source(&path)?
+    };
     let cell = Arc::clone(&state.sync);
     let id = state
         .jobs
@@ -429,6 +501,9 @@ pub(crate) async fn sync_is_running(app: DjApp) -> Result<bool, ApiError> {
 
 /// A target the user picked: absent (a new Rekordbox XML) or a regular file — never a symlink.
 fn target_info(app: DjApp, path: &Path) -> Result<TargetInfo, ApiError> {
+    if app == DjApp::Serato {
+        return serato_target_info(path);
+    }
     let (file_name, folder) = names(path);
     let meta = std::fs::symlink_metadata(path).ok();
     let exists = meta.is_some();
@@ -460,6 +535,23 @@ fn target_info(app: DjApp, path: &Path) -> Result<TargetInfo, ApiError> {
     })
 }
 
+/// Serato's target is the `_Serato_` folder; its version is the location's SQLite schema.
+fn serato_target_info(path: &Path) -> Result<TargetInfo, ApiError> {
+    let meta = check_serato_dir(path)?;
+    let (file_name, folder) = names(path);
+    let version = read_serato(path).ok().and_then(|r| r.snap.version);
+    Ok(TargetInfo {
+        app: DjApp::Serato,
+        file_name,
+        folder,
+        modified: modified_ms(&meta),
+        support: cf_formats::sync::version_support(DjApp::Serato, version.as_deref()),
+        version,
+        running: is_running(DjApp::Serato),
+        exists: true,
+    })
+}
+
 /// Picks where to export: Traktor = the existing collection.nml; Rekordbox = a new or existing XML.
 #[tauri::command]
 #[specta::specta]
@@ -482,6 +574,7 @@ pub(crate) async fn sync_choose_target(
             .add_filter("XML", &["xml"])
             .set_file_name("crateforge-rekordbox.xml")
             .blocking_save_file(),
+        DjApp::Serato => dialog.dialog().file().blocking_pick_folder(),
         _ => None,
     })
     .await
@@ -623,6 +716,127 @@ fn write_target(
     })
 }
 
+fn job_fail(key: &'static str) -> impl Fn(&dyn std::fmt::Display) -> cf_jobs::JobError {
+    move |e| cf_jobs::JobError::failed(key, e.to_string())
+}
+
+fn blocked(reason: &'static str) -> cf_jobs::JobError {
+    cf_jobs::JobError::failed("errors.sync_blocked", reason)
+}
+
+/// Serato export (docs/formats/serato.md §10.6): preflight (supported schema, auto import on,
+/// legacy files exactly as Serato last saw them) → backup of every legacy file → write the
+/// changed files (temp + rename) → read back and compare → restore on any mismatch. Serato
+/// imports the files when it next opens; we never touch its SQLite databases.
+fn export_serato(
+    ctx: &cf_jobs::JobCtx,
+    ours: &Snapshot,
+    opts: &SyncOptions,
+    dir: &Path,
+    backups: &Path,
+) -> Result<ExportReport, cf_jobs::JobError> {
+    let read = read_serato(dir).map_err(|e| job_fail("errors.sync_read_failed")(&e))?;
+    if cf_formats::sync::version_support(DjApp::Serato, read.snap.version.as_deref())
+        == Support::Unknown
+    {
+        return Err(blocked("unknown target version"));
+    }
+    let Some(lib) = read.db.as_ref() else {
+        return Err(blocked("unknown target version"));
+    };
+    if lib.autosync_disabled {
+        return Err(blocked("Serato auto import is off"));
+    }
+    if !cf_formats::serato::out_of_sync(&read.files, lib).is_empty() {
+        return Err(blocked(
+            "Serato has changes it has not imported yet: open and quit Serato first",
+        ));
+    }
+    let (converted, _) = cf_formats::sync::convert(ours, Some(&read.snap), DjApp::Serato, opts);
+    if !cf_formats::sync::sanity(&converted).is_empty() {
+        return Err(blocked("sanity checks failed"));
+    }
+    let plan = cf_formats::serato::write(&converted, &read.files, &read.root)
+        .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
+    ctx.checkpoint()?;
+
+    // Backup of every legacy file as it was (SAFE-01), from the bytes we just checked.
+    let backup_name = format!("{}-_Serato_", now_ms());
+    let backup_dir = backups.join(&backup_name);
+    let originals = cf_formats::serato::entries(&read.files);
+    for (rel, bytes) in &originals {
+        let to = backup_dir.join(rel);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| job_fail("errors.backup_failed")(&e))?;
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&to)
+            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+            .map_err(|e| job_fail("errors.backup_failed")(&e))?;
+    }
+    ctx.checkpoint()?;
+
+    let original_of = |rel: &str| originals.iter().find(|(r, _)| r == rel).map(|(_, b)| *b);
+    let restore = || {
+        let mut ok = true;
+        for (rel, _) in &plan.files {
+            let path = dir.join(rel);
+            ok &= match original_of(rel) {
+                Some(bytes) => replace_file(&path, |w| w.write_all(bytes)).is_ok(),
+                None => std::fs::remove_file(&path).is_ok() || !path.exists(),
+            };
+        }
+        ok
+    };
+    let mut written = Ok(());
+    for (rel, bytes) in &plan.files {
+        let path = dir.join(rel);
+        written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| replace_file(&path, |w| w.write_all(bytes)));
+        if written.is_err() {
+            break;
+        }
+    }
+    // Verify (SAFE-02): every planned file reads back byte for byte and the folder parses.
+    let verify = if let Err(e) = written {
+        tracing::warn!(error = %e, "serato write failed");
+        VerifyReport {
+            ok: false,
+            mismatches: vec!["sync.verify.unreadable".into()],
+        }
+    } else {
+        let mut mismatches = Vec::new();
+        let differ = plan
+            .files
+            .iter()
+            .filter(|(rel, bytes)| read_capped(&dir.join(rel)).ok().as_deref() != Some(bytes))
+            .count();
+        if differ > 0 {
+            mismatches.push(format!("sync.verify.fileContents:{differ}"));
+        }
+        if read_serato(dir).is_err() {
+            mismatches.push("sync.verify.unreadable".into());
+        }
+        VerifyReport {
+            ok: mismatches.is_empty(),
+            mismatches,
+        }
+    };
+    let rolled_back = !verify.ok && restore();
+    Ok(ExportReport {
+        open_app_to_finish: verify.ok && !plan.files.is_empty(),
+        verify,
+        rolled_back,
+        backup_file: backup_name,
+        remove_in_rekordbox: Vec::new(),
+        other_drive: u32::try_from(plan.other_drive.len()).unwrap_or(u32::MAX),
+    })
+}
+
 /// Exports to the chosen target: running check → target backup → write (temp + rename) →
 /// verify → restore the backup on a mismatch (SAFE-01/02). Write job; see [`sync_last_report`].
 #[tauri::command]
@@ -649,23 +863,21 @@ pub(crate) fn sync_export(
             cf_jobs::JobMode::Write,
             "jobs.syncExport",
             move |ctx| {
-                let fail = |key: &'static str| {
-                    move |e: &dyn std::fmt::Display| cf_jobs::JobError::failed(key, e.to_string())
-                };
                 if is_running(app) {
-                    return Err(cf_jobs::JobError::failed(
-                        "errors.sync_app_running",
-                        app_name(app),
-                    ));
+                    return Err(job_fail("errors.sync_app_running")(&app_name(app)));
                 }
                 let ours = ours(&db, app, lists.as_deref(), &opts)
-                    .map_err(|e| fail("errors.internal")(&e))?;
+                    .map_err(|e| job_fail("errors.internal")(&e))?;
+                if app == DjApp::Serato {
+                    return export_serato(ctx, &ours, &opts, &path, &backups)
+                        .map(|r| lock(&cell).report = Some(r));
+                }
                 let original = std::fs::symlink_metadata(&path)
                     .ok()
                     .filter(|m| m.file_type().is_file())
                     .map(|_| read_capped(&path))
                     .transpose()
-                    .map_err(|e| fail("errors.sync_read_failed")(&e))?;
+                    .map_err(|e| job_fail("errors.sync_read_failed")(&e))?;
                 let theirs = theirs(app, &path);
                 // SAFE-06: an unknown target version is read-only, never rewritten blindly.
                 if let Some(t) = &theirs
@@ -689,21 +901,21 @@ pub(crate) fn sync_export(
                 let mut backup_file = String::new();
                 if let Some(bytes) = &original {
                     std::fs::create_dir_all(&backups)
-                        .map_err(|e| fail("errors.backup_failed")(&e))?;
+                        .map_err(|e| job_fail("errors.backup_failed")(&e))?;
                     let (name, _) = names(&path);
                     backup_file = format!("{}-{name}", now_ms());
                     let mut f = std::fs::OpenOptions::new()
                         .write(true)
                         .create_new(true)
                         .open(backups.join(&backup_file))
-                        .map_err(|e| fail("errors.backup_failed")(&e))?;
+                        .map_err(|e| job_fail("errors.backup_failed")(&e))?;
                     f.write_all(bytes)
-                        .map_err(|e| fail("errors.backup_failed")(&e))?;
+                        .map_err(|e| job_fail("errors.backup_failed")(&e))?;
                 }
                 // Last chance for a UI Cancel to stop before the target is touched.
                 ctx.checkpoint()?;
                 write_target(app, &converted, original.as_deref(), opts.mirror, &path)
-                    .map_err(|e| fail("errors.sync_write_failed")(&e))?;
+                    .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
                 // Verify by reading back (SAFE-02); restore the backup on a mismatch.
                 let verify = match parse(Some(app), SourceKind::Library, &path) {
                     Ok(actual) => cf_formats::sync::verify(&converted, &actual),
@@ -729,6 +941,8 @@ pub(crate) fn sync_export(
                     rolled_back,
                     backup_file,
                     remove_in_rekordbox,
+                    open_app_to_finish: false,
+                    other_drive: 0,
                 });
                 Ok(())
             },

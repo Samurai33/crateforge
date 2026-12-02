@@ -167,6 +167,10 @@ pub fn version_support(app: DjApp, version: Option<&str>) -> Support {
             let digits: String = v.trim().chars().take_while(char::is_ascii_digit).collect();
             matches!(digits.parse::<u32>(), Ok(19 | 20))
         }),
+        // The SQLite schema of the location (docs/formats/serato.md §10.8); `dbv2` = legacy only.
+        DjApp::Serato => version
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .is_some_and(|v| crate::serato::SUPPORTED_SCHEMAS.contains(&v)),
         _ => false,
     };
     if supported {

@@ -10,10 +10,16 @@ publish = false
 # All three are already in the tree via Tauri (no new packages): quick-xml for Rekordbox XML and
 # Traktor NML (event reader: no DTD/entity expansion, SECURITY.md §3), plist for Apple Music XML,
 # percent-encoding for Rekordbox `file://localhost/` locations.
+# rusqlite: same version/features as cf-db (one bundled SQLite), to read a *copy* of Serato's
+# root.sqlite read-only for the version guard (SAFE-06). md-5 (RustCrypto, MIT/Apache, ~10 KB,
+# shares `digest` already in the tree): Serato records each legacy file's MD5 and we must compare
+# against it before writing (docs/formats/serato.md §10.6).
 cf-core.workspace = true
+md-5 = "0.11.0"
 percent-encoding = "2.3.2"
 plist = "1.10.5"
 quick-xml = "0.42.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde.workspace = true
 specta.workspace = true
 thiserror.workspace = true
