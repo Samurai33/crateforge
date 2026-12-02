@@ -28,6 +28,7 @@ pub enum FixField {
     Comment,
     Year,
     Bpm,
+    Mix,
 }
 
 /// One track's fields, as the fixes see them.
@@ -45,6 +46,9 @@ pub struct FixInput {
     pub comment: Option<String>,
     pub year: Option<i64>,
     pub bpm: Option<f64>,
+    pub mix: Option<String>,
+    /// Release date text (`2019`, `2019-05-03`), for "year from date".
+    pub release_date: Option<String>,
     /// File name without folder or extension, for "tags from file name".
     pub file_stem: Option<String>,
 }
@@ -62,6 +66,7 @@ impl FixInput {
             FixField::Composer => self.composer.as_deref(),
             FixField::Grouping => self.grouping.as_deref(),
             FixField::Comment => self.comment.as_deref(),
+            FixField::Mix => self.mix.as_deref(),
             FixField::Year | FixField::Bpm => None,
         }
     }
@@ -99,6 +104,9 @@ pub enum FixId {
     UnifyBrackets,
     GenreNormalize,
     BpmHalveDouble,
+    BpmRound,
+    ExtractMix,
+    YearFromDate,
     YearInvalid,
     FillAlbumArtist,
     CommentCleanup,
@@ -125,6 +133,9 @@ pub const ALL_FIXES: &[FixId] = &[
     FixId::UnifyBrackets,
     FixId::GenreNormalize,
     FixId::BpmHalveDouble,
+    FixId::BpmRound,
+    FixId::ExtractMix,
+    FixId::YearFromDate,
     FixId::YearInvalid,
     FixId::FillAlbumArtist,
     FixId::CommentCleanup,
@@ -167,6 +178,9 @@ macro_rules! lazy_re {
     };
 }
 
+lazy_re!(MIX_BRACKET_TAIL, r"\s*[\(\[]([^\(\)\[\]]+)[\)\]]\s*$");
+lazy_re!(MIX_DASH_TAIL, r"\s+[-–]\s+([^-–\(\)\[\]]+)$");
+lazy_re!(RELEASE_YEAR, r"^\s*(\d{4})(?:\D|$)");
 lazy_re!(SPACES, r"\s{2,}");
 lazy_re!(
     ORIGINAL_MIX,
@@ -475,6 +489,9 @@ pub fn suggest(fix: FixId, t: &FixInput) -> Vec<FieldChange> {
             Some(canonical_genre(v).map_or_else(|| v.to_owned(), str::to_owned))
         }),
         FixId::BpmHalveDouble => bpm_fix(t),
+        FixId::BpmRound => bpm_round(t),
+        FixId::ExtractMix => extract_mix(t),
+        FixId::YearFromDate => year_from_date(t),
         FixId::YearInvalid => match t.year {
             Some(y) if !(1900..=2100).contains(&y) => vec![FieldChange {
                 field: FixField::Year,
@@ -559,6 +576,120 @@ fn extract_feat(t: &FixInput) -> Vec<FieldChange> {
     out
 }
 
+/// Descriptive words of a mix name. A phrase made only of these (ending in a mix noun) is a mix,
+/// never a person: "(Extended Mix)", "- Dub Mix", "(Club Edit)", "(VIP)".
+const MIX_WORDS: &[&str] = &[
+    "extended",
+    "club",
+    "radio",
+    "dub",
+    "instrumental",
+    "acapella",
+    "a",
+    "cappella",
+    "vocal",
+    "short",
+    "long",
+    "clean",
+    "dirty",
+    "intro",
+    "main",
+    "album",
+    "dj",
+    "tool",
+    "mix",
+    "edit",
+    "version",
+    "vip",
+    "original",
+    "mashup",
+];
+const MIX_NOUNS: &[&str] = &["mix", "edit", "version", "vip", "dub"];
+
+fn words_all_in(text: &str, set: &[&str]) -> bool {
+    let mut any = false;
+    for w in text.split_whitespace() {
+        any = true;
+        if !set.contains(&w.to_lowercase().as_str()) {
+            return false;
+        }
+    }
+    any
+}
+
+fn is_mix_phrase(phrase: &str) -> bool {
+    // "Original Mix" belongs to RemoveOriginalMix, which wins.
+    !phrase.to_lowercase().contains("original")
+        && words_all_in(phrase, MIX_WORDS)
+        && phrase
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|w| MIX_NOUNS.contains(&w.to_lowercase().as_str()))
+}
+
+/// "Song (Extended Mix)" → title "Song", mix "Extended Mix" (only when Mix is empty).
+fn extract_mix(t: &FixInput) -> Vec<FieldChange> {
+    if t.mix.as_deref().is_some_and(|m| !m.trim().is_empty()) {
+        return Vec::new();
+    }
+    let Some(title) = t.title.as_deref() else {
+        return Vec::new();
+    };
+    let found = [&MIX_BRACKET_TAIL, &MIX_DASH_TAIL].iter().find_map(|re| {
+        let caps = re.as_ref()?.captures(title)?;
+        let (whole, phrase) = (caps.get(0)?, tidy(caps.get(1)?.as_str()));
+        is_mix_phrase(&phrase).then(|| (whole.start(), phrase))
+    });
+    let Some((start, phrase)) = found else {
+        return Vec::new();
+    };
+    let Some(new_title) = non_empty(&title[..start]) else {
+        return Vec::new();
+    };
+    change(t, FixField::Title, Some(new_title))
+        .into_iter()
+        .chain(change(t, FixField::Mix, Some(phrase)))
+        .collect()
+}
+
+/// Release date ("2019-05-03", "2019") → year, only when the year is empty or 0.
+fn year_from_date(t: &FixInput) -> Vec<FieldChange> {
+    if t.year.is_some_and(|y| y != 0) {
+        return Vec::new();
+    }
+    let year = t
+        .release_date
+        .as_deref()
+        .and_then(|d| RELEASE_YEAR.as_ref()?.captures(d))
+        .and_then(|c| c.get(1)?.as_str().parse::<i64>().ok())
+        .filter(|y| (1900..=2100).contains(y));
+    year.map(|y| FieldChange {
+        field: FixField::Year,
+        old: t.year.map(|v| v.to_string()),
+        new: Some(y.to_string()),
+    })
+    .into_iter()
+    .collect()
+}
+
+/// BPM within 0.02 of a whole number → that number.
+fn bpm_round(t: &FixInput) -> Vec<FieldChange> {
+    let Some(bpm) = t.bpm.filter(|b| b.is_finite() && *b >= 1.0) else {
+        return Vec::new();
+    };
+    let rounded = bpm.round();
+    // Compared in hundredths (BPM is stored with 2 decimals) so 127.98 doesn't fail on float noise.
+    let diff = ((bpm * 100.0).round() - rounded * 100.0).abs();
+    if diff == 0.0 || diff > 2.0 {
+        return Vec::new();
+    }
+    vec![FieldChange {
+        field: FixField::Bpm,
+        old: Some(format!("{bpm:.2}")),
+        new: Some(format!("{rounded:.2}")),
+    }]
+}
+
 fn extract_remixer(t: &FixInput) -> Vec<FieldChange> {
     if t.remixer.as_deref().is_some_and(|r| !r.trim().is_empty()) {
         return Vec::new();
@@ -569,7 +700,12 @@ fn extract_remixer(t: &FixInput) -> Vec<FieldChange> {
     re.captures(title)
         .and_then(|c| c.get(1))
         .map(|m| tidy(m.as_str()))
-        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("original"))
+        .filter(|name| {
+            !name.is_empty()
+                    && !name.eq_ignore_ascii_case("original")
+                    // "(Club Edit)" is a mix (ExtractMix), not a remixer called "Club".
+                    && !words_all_in(name, MIX_WORDS)
+        })
         .and_then(|name| change(t, FixField::Remixer, Some(name)))
         .into_iter()
         .collect()
@@ -721,6 +857,9 @@ mod tests {
             &SQUARE_VERSION,
             &COMMENT_JUNK,
             &HTML_ENTITY,
+            &MIX_BRACKET_TAIL,
+            &MIX_DASH_TAIL,
+            &RELEASE_YEAR,
         ] {
             assert!(r.is_some());
         }

@@ -945,10 +945,10 @@ export type FixCount = {
 };
 
 /**  Text fields a fix may read or change. */
-export type FixField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "bpm";
+export type FixField = "title" | "artist" | "remixer" | "album" | "album_artist" | "label" | "genre" | "composer" | "grouping" | "comment" | "year" | "bpm" | "mix";
 
 /**  Every built-in fix, in the order the Quick Fixes list shows them. */
-export type FixId = "trim_whitespace" | "remove_original_mix" | "extract_feat_from_title" | "normalize_feat" | "extract_remixer" | "artist_title_from_filename" | "split_artist_in_title" | "remove_track_number_prefix" | "remove_key_bpm_prefix" | "remove_catalog_number" | "remove_urls_junk" | "fix_encoding" | "replace_underscores" | "trim_symbols" | "fix_casing" | "remove_empty_brackets" | "unify_brackets" | "genre_normalize" | "bpm_halve_double" | "year_invalid" | "fill_album_artist" | "comment_cleanup" | "remove_dup_artists";
+export type FixId = "trim_whitespace" | "remove_original_mix" | "extract_feat_from_title" | "normalize_feat" | "extract_remixer" | "artist_title_from_filename" | "split_artist_in_title" | "remove_track_number_prefix" | "remove_key_bpm_prefix" | "remove_catalog_number" | "remove_urls_junk" | "fix_encoding" | "replace_underscores" | "trim_symbols" | "fix_casing" | "remove_empty_brackets" | "unify_brackets" | "genre_normalize" | "bpm_halve_double" | "bpm_round" | "extract_mix" | "year_from_date" | "year_invalid" | "fill_album_artist" | "comment_cleanup" | "remove_dup_artists";
 
 export type FixPreview = FixPreview_Serialize | FixPreview_Deserialize;
 

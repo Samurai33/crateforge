@@ -32,9 +32,11 @@ Pure functions, run with rayon over the scope (library / playlist / selection / 
 | `unify_brackets` | `[Remix]` → `(Remix)` | |
 | `genre_normalize` | Map variants via user table (`Tech-House`, `Tech House`, `techhouse` → `Tech House`) | |
 | `genre_split_multi` | "House; Deep House" → primary + custom tags | P1 |
-| `key_notation` | Convert key field to chosen notation; parse any input (`Am`, `8A`, `1m`, `A min`) | |
-| `bpm_round` / `bpm_halve_double` | Round to int; fix out-of-range (e.g. 64→128) based on configured range | |
-| `year_from_date` | Release date → year; year 0/invalid → empty | |
+| `extract_mix` | "Song (Extended Mix)" / "- Dub Mix" / "(Club Edit)" / "(VIP)" → title "Song", Mix field = the phrase (only when Mix is empty) | |
+| `key_notation` | Not a fix: see note below | |
+| `bpm_round` | BPM within ±0.02 of a whole number → that number (127.98 → 128) | |
+| `bpm_halve_double` | Fix out-of-range (e.g. 64→128) | |
+| `year_from_date` | Empty/0 year ← year of the release date (`2019-05-03`, `2019`); invalid years are `year_invalid` | |
 | `fill_album_artist` | From artist when empty | |
 | `comment_cleanup` | Remove rip/encoder junk ("Visit…", "Downloaded from…", "Purchased at") | |
 | `remove_dup_artists` | "A, A & B" → "A & B" | |
@@ -42,6 +44,11 @@ Pure functions, run with rayon over the scope (library / playlist / selection / 
 | `missing_files` | List missing → Relocate | |
 | `not_analyzed` | List → Analyze | |
 | `zero_cues` | Tracks without cues → Generate cues | |
+
+> NOTE (gate): `extract_mix` precedence. `remove_original_mix` owns "Original Mix" (extract_mix never matches a phrase containing "original"). `extract_remixer` owns "(X Remix/Rmx/Rework/Bootleg/Flip)" and person-named edits/dubs ("(Joe Dub)"); `extract_mix` only matches a trailing bracket or " - " phrase made entirely of descriptor words (extended, club, radio, dub, instrumental, acapella, vocal, short, long, clean, dirty, intro, main, album, dj, tool, mashup) ending in mix/edit/version/vip/dub, so "(Club Edit)" is a mix and `extract_remixer` skips it. The title must keep some text.
+> NOTE (gate): `bpm_round` tolerance is ±0.02 (compared in hundredths) so true fractional BPMs such as 123.45 are never rounded; it only cleans analyzer noise like 127.98/128.02.
+> NOTE (gate): `key_notation` is not needed. Every key edit and import is parsed into Camelot + Open Key + musical (`cf_core::key::parse_key`) and an unparseable key is rejected, so a track never holds unparsed key text; the display notation is a setting (SYS-11), not stored data.
+> NOTE (gate): `missing_files`, `not_analyzed`, `zero_cues` and `missing_art` are list-only entries, not smart fixes: they live on the Library health page (LIB-15, "fix now" / "suggestions") and the Quick Fixes counts, each with its own action (Relocate, Analyze, Generate cues, Find art). `swap_artist_title` and `genre_split_multi` are P1.
 
 ## Recipes (FIX-03/04)
 JSON: `{ name, steps: [{fix_id, cfg}], custom_rules: [{field, regex, replace, flags}] }`.

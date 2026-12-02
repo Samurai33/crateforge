@@ -38,6 +38,8 @@ pub struct FixSource {
     pub comment: Option<String>,
     pub year: Option<i64>,
     pub bpm: Option<f64>,
+    pub mix: Option<String>,
+    pub release_date: Option<String>,
     pub path: String,
 }
 
@@ -51,7 +53,7 @@ impl Db {
         self.read(|conn| {
             let sql = format!(
                 "SELECT id, title, artist, remixer, album, album_artist, label, genre, composer,
-                        grouping, comment, year, bpm, path
+                        grouping, comment, year, bpm, path, mix, release_date
                  FROM track {} ORDER BY id",
                 if filter.is_some() {
                     "WHERE id IN (SELECT value FROM json_each(?1))"
@@ -76,6 +78,8 @@ impl Db {
                     year: r.get(11)?,
                     bpm: r.get(12)?,
                     path: r.get(13)?,
+                    mix: r.get(14)?,
+                    release_date: r.get(15)?,
                 })
             };
             let rows = match &filter {
