@@ -1,5 +1,5 @@
 import { Bell, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
@@ -8,6 +8,12 @@ import { formatAge, formatCount, formatDateTime } from '../../lib/format';
 import { undoableId, useHistory } from './api';
 import { batchLabel } from './labels';
 import { useNotifications } from './store';
+
+/** Moves focus to the main view: a control that unmounts must not drop focus on <body> (2.4.3). */
+function focusMain() {
+  const target = document.querySelector<HTMLElement>('main [role="grid"]') ?? document.querySelector('main');
+  target?.focus();
+}
 
 const small =
   'flex min-h-6 items-center rounded border border-border-strong px-2 text-xs outline-none data-[hovered]:bg-surface data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus data-[disabled]:opacity-50';
@@ -22,6 +28,16 @@ export function NotificationCenter({ buttonClass }: { buttonClass: string }) {
   const markSeen = useNotifications((s) => s.markSeen);
   const openDetails = useNotifications((s) => s.openDetails);
   const undo = useNotifications((s) => s.undo);
+  const details = useNotifications((s) => s.details);
+  const bellRef = useRef<HTMLButtonElement>(null);
+  const fromBell = useRef(false);
+  // The details modal opened from the list: when it closes, focus returns to the bell (the popover is gone).
+  useEffect(() => {
+    if (details === null && fromBell.current) {
+      fromBell.current = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => bellRef.current?.focus()));
+    }
+  }, [details]);
   const batches = history.data ?? [];
   const fresh = batches.filter((b) => (b.at ?? 0) > lastSeenAt).length;
   const canUndo = undoableId(batches);
@@ -37,6 +53,7 @@ export function NotificationCenter({ buttonClass }: { buttonClass: string }) {
   return (
     <DialogTrigger isOpen={open} onOpenChange={onOpenChange}>
       <Button
+        ref={bellRef}
         className={`${buttonClass} relative`}
         aria-label={
           fresh > 0
@@ -50,7 +67,9 @@ export function NotificationCenter({ buttonClass }: { buttonClass: string }) {
             aria-hidden="true"
             className="min-w-4 rounded-full bg-accent px-1 text-center font-semibold text-accent-contrast text-xs tabular-nums"
           >
-            {fresh > 99 ? '99+' : formatCount(fresh, locale)}
+            {fresh > 99
+              ? t('notifications.many', { formatted: formatCount(99, locale) })
+              : formatCount(fresh, locale)}
           </span>
         )}
       </Button>
@@ -107,6 +126,7 @@ export function NotificationCenter({ buttonClass }: { buttonClass: string }) {
                           aria-label={t('notifications.detailsLabel', { action: label })}
                           onPress={() => {
                             setOpen(false);
+                            fromBell.current = true;
                             if (b.id !== null) {
                               openDetails(b.id, b.label);
                             }
@@ -150,6 +170,7 @@ export function InlineNotice() {
           className={small}
           onPress={() => {
             clear();
+            focusMain();
             Promise.resolve(undo?.()).catch((e: unknown) => setError(t(`errors.${toApiError(e).code}`)));
           }}
         >
@@ -159,7 +180,14 @@ export function InlineNotice() {
       <Button className={small} onPress={() => openDetails(inline.batchId, inline.label)}>
         {t('notifications.details')}
       </Button>
-      <Button aria-label={t('common.dismiss')} className={small} onPress={clear}>
+      <Button
+        aria-label={t('common.dismiss')}
+        className={small}
+        onPress={() => {
+          clear();
+          focusMain();
+        }}
+      >
         {t('common.dismiss')}
       </Button>
     </div>

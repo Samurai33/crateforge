@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useUi } from '../../app/store';
 import { type BatchSummary, commands } from '../../bindings';
+import { queryClient } from '../../lib/queryClient';
 import { useNotifications } from './store';
 
 /** Query key prefix of everything the notification center reads; invalidate it after any write. */
@@ -24,6 +25,7 @@ export function undoableId(batches: readonly BatchSummary[] | undefined): number
  */
 export async function announceBatch(text: string): Promise<void> {
   useUi.getState().setStatus(text);
+  void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
   try {
     const [newest] = await commands.historyList(1);
     if (

@@ -330,11 +330,9 @@
     "details": "Detalhes",
     "detailsLabel": "Detalhes de: {{action}}",
     "detailsTitle": "O que mudou: {{action}}",
-    "detailsShowing": "Mostrando {{shown}} de {{total}} alterações.",
     "detailsGrid": "Alterações",
     "detailsNoFields": "Nenhum valor de faixa mudou nesta ação.",
     "detailsFailed": "Não foi possível carregar os detalhes.",
-    "loadMore": "Carregar mais",
     "empty": "(vazio)",
     "untitled": "Sem título",
     "col": {
@@ -360,7 +358,11 @@
       "cue_other": "{{formatted}} cues",
       "unknown_one": "{{formatted}} outra alteração ({{entity}})",
       "unknown_other": "{{formatted}} outras alterações ({{entity}})"
-    }
+    },
+    "many": "{{formatted}}+",
+    "trackArtist": "{{title}} — {{artist}}",
+    "detailsTotal_one": "{{formatted}} alteração.",
+    "detailsTotal_other": "{{formatted}} alterações."
   },
   "reload": {
     "title": "Recarregar tags do arquivo",
@@ -448,7 +450,10 @@
       "copied_one": "Relatório de {{formatted}} faixa copiado.",
       "copied_other": "Relatório de {{formatted}} faixas copiado.",
       "failed": "Não foi possível copiar o relatório."
-    }
+    },
+    "scopeList_one": "A {{formatted}} faixa da lista atual",
+    "scopeList_other": "As {{formatted}} faixas da lista atual",
+    "listEmpty": "A lista atual está vazia."
   },
   "comingSoon": {
     "title": "Em breve",
@@ -609,7 +614,8 @@
       "clear": "Limpar escolhas",
       "show": "Mostrar faixas",
       "showing_one": "Mostrando faixas de {{formatted}} tag escolhida.",
-      "showing_other": "Mostrando faixas de {{formatted}} tags escolhidas."
+      "showing_other": "Mostrando faixas de {{formatted}} tags escolhidas.",
+      "unsupportedName": "O nome desta tag tem vírgula ou aspas, que a busca de tags não consegue expressar."
     },
     "picker": {
       "title": "Aplicar tags às faixas selecionadas",
@@ -618,7 +624,7 @@
       "results": "Tags encontradas",
       "empty": "Nenhuma tag encontrada.",
       "applied": "Na primeira faixa selecionada",
-      "hint": "Digite para filtrar. 1–9 ou Enter alterna a tag nas faixas selecionadas. Esc fecha."
+      "hint": "Digite para filtrar. Enter alterna a tag destacada; 1–9 alternam uma tag numerada quando a lista tem o foco ou a caixa está vazia; Alt+1–9 alternam de qualquer lugar. Esc fecha."
     },
     "title": "Tags",
     "manage": "Gerenciar tags",
@@ -1857,6 +1863,8 @@
     "doneLock_one": "Campos bloqueados em {{formatted}} faixa. Você pode desfazer.",
     "doneLock_other": "Campos bloqueados em {{formatted}} faixas. Você pode desfazer.",
     "doneUnlock_one": "Campos desbloqueados em {{formatted}} faixa. Você pode desfazer.",
-    "doneUnlock_other": "Campos desbloqueados em {{formatted}} faixas. Você pode desfazer."
+    "doneUnlock_other": "Campos desbloqueados em {{formatted}} faixas. Você pode desfazer.",
+    "lockTitleLoading": "Bloquear campos da seleção",
+    "unlockTitleLoading": "Desbloquear campos da seleção"
   }
 }

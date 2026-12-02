@@ -12,11 +12,11 @@ import {
   ModalOverlay,
 } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
-import { useUi } from '../../app/store';
 import { commands, type EditField } from '../../bindings';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
 import { FIELD_LABEL, LOCKABLE_FIELDS, targetIds, trackFieldOf } from '../edit/shared';
+import { announceBatch } from '../notifications/api';
 import { useLocksUi } from './store';
 
 const btn =
@@ -33,7 +33,6 @@ export function LockFieldsDialog() {
   const mode = useLocksUi((s) => s.mode);
   const close = useLocksUi((s) => s.close);
   const queryClient = useQueryClient();
-  const setStatus = useUi((s) => s.setStatus);
   const [ids, setIds] = useState<number[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -59,7 +58,7 @@ export function LockFieldsDialog() {
     const fields = [...new Set(picked.map((f) => trackFieldOf(f as EditField)))];
     commands.fieldsSetLocked(ids, fields, lock).then(
       () => {
-        setStatus(
+        void announceBatch(
           t(lock ? 'locks.doneLock' : 'locks.doneUnlock', {
             count,
             formatted: formatCount(count, locale),
@@ -82,10 +81,12 @@ export function LockFieldsDialog() {
       <Modal className="max-h-full w-full max-w-lg overflow-y-auto rounded-lg border border-border-strong bg-surface-raised shadow-xl">
         <Dialog className="flex flex-col gap-3 p-4 outline-none">
           <Heading slot="title" className="font-semibold text-base">
-            {t(lock ? 'locks.lockTitle' : 'locks.unlockTitle', {
-              count,
-              formatted: formatCount(count, locale),
-            })}
+            {ids === null
+              ? t(lock ? 'locks.lockTitleLoading' : 'locks.unlockTitleLoading')
+              : t(lock ? 'locks.lockTitle' : 'locks.unlockTitle', {
+                  count,
+                  formatted: formatCount(count, locale),
+                })}
           </Heading>
           {ids !== null && ids.length === 0 ? (
             <p className="text-fg-muted">{t('edit.noSelection')}</p>

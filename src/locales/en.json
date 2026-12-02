@@ -330,11 +330,9 @@
     "details": "Details",
     "detailsLabel": "Details of: {{action}}",
     "detailsTitle": "What changed: {{action}}",
-    "detailsShowing": "Showing {{shown}} of {{total}} changes.",
     "detailsGrid": "Changes",
     "detailsNoFields": "No track values changed in this action.",
     "detailsFailed": "The details could not be loaded.",
-    "loadMore": "Load more",
     "empty": "(empty)",
     "untitled": "Untitled",
     "col": {
@@ -360,7 +358,11 @@
       "cue_other": "{{formatted}} cues",
       "unknown_one": "{{formatted}} other change ({{entity}})",
       "unknown_other": "{{formatted}} other changes ({{entity}})"
-    }
+    },
+    "many": "{{formatted}}+",
+    "trackArtist": "{{title}} — {{artist}}",
+    "detailsTotal_one": "{{formatted}} change.",
+    "detailsTotal_other": "{{formatted}} changes."
   },
   "reload": {
     "title": "Reload tags from file",
@@ -448,7 +450,10 @@
       "copied_one": "Copied the report of {{formatted}} track.",
       "copied_other": "Copied the report of {{formatted}} tracks.",
       "failed": "The report could not be copied."
-    }
+    },
+    "scopeList_one": "The {{formatted}} track in the current list",
+    "scopeList_other": "The {{formatted}} tracks in the current list",
+    "listEmpty": "The current list is empty."
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -609,7 +614,8 @@
       "clear": "Clear picks",
       "show": "Show tracks",
       "showing_one": "Showing tracks for {{formatted}} picked tag.",
-      "showing_other": "Showing tracks for {{formatted}} picked tags."
+      "showing_other": "Showing tracks for {{formatted}} picked tags.",
+      "unsupportedName": "This tag name has a comma or quote, which tag search cannot express."
     },
     "picker": {
       "title": "Tag selected tracks",
@@ -618,7 +624,7 @@
       "results": "Matching tags",
       "empty": "No matching tags.",
       "applied": "On the first selected track",
-      "hint": "Type to filter. 1–9 or Enter toggles a tag on the selected tracks. Esc closes."
+      "hint": "Type to filter. Enter toggles the highlighted tag; 1–9 toggle a numbered tag when the list has focus or the box is empty; Alt+1–9 toggle from anywhere. Esc closes."
     },
     "title": "Tags",
     "manage": "Manage tags",
@@ -1857,6 +1863,8 @@
     "doneLock_one": "Fields locked on {{formatted}} track. You can undo this.",
     "doneLock_other": "Fields locked on {{formatted}} tracks. You can undo this.",
     "doneUnlock_one": "Fields unlocked on {{formatted}} track. You can undo this.",
-    "doneUnlock_other": "Fields unlocked on {{formatted}} tracks. You can undo this."
+    "doneUnlock_other": "Fields unlocked on {{formatted}} tracks. You can undo this.",
+    "lockTitleLoading": "Lock fields of selection",
+    "unlockTitleLoading": "Unlock fields of selection"
   }
 }

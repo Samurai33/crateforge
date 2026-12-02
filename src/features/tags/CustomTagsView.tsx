@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
-import { Button, type Selection, Tag, TagGroup, TagList } from 'react-aria-components';
+import { Button, Label, type Selection, Tag, TagGroup, TagList } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useUi } from '../../app/store';
 import { commands } from '../../bindings';
@@ -86,10 +86,10 @@ export function CustomTagsView() {
             onSelectionChange={onChange}
             className="flex flex-col gap-1"
           >
-            <span slot="label" className="flex items-center gap-1.5 text-fg-muted text-xs">
+            <Label elementType="span" className="flex items-center gap-1.5 text-fg-muted text-xs">
               {c.color && <ColorLabel color={c.color} showName={false} />}
               {c.name}
-            </span>
+            </Label>
             <TagList className="flex flex-wrap gap-1">
               {c.tags.map((g) =>
                 g.id === null ? null : (
@@ -98,13 +98,21 @@ export function CustomTagsView() {
                     id={g.id}
                     textValue={g.name}
                     isDisabled={UNSAFE_NAME.test(g.name)}
+                    {...(UNSAFE_NAME.test(g.name)
+                      ? { 'aria-description': t('tags.page.unsupportedName') }
+                      : {})}
                     className="flex min-h-7 cursor-default items-center gap-1 rounded-md border border-border-strong px-2 outline-none data-[disabled]:opacity-50 data-[hovered]:bg-surface-raised data-[selected]:bg-selection data-[selected]:text-selection-fg data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
                   >
                     {({ isSelected }) => (
                       <>
-                        {g.name}
+                        <span title={UNSAFE_NAME.test(g.name) ? t('tags.page.unsupportedName') : undefined}>
+                          {g.name}
+                        </span>
                         <span className="text-xs opacity-70">{formatCount(g.count, locale)}</span>
                         {isSelected && <Check aria-hidden="true" size={12} />}
+                        {UNSAFE_NAME.test(g.name) && (
+                          <span className="sr-only">{t('tags.page.unsupportedName')}</span>
+                        )}
                       </>
                     )}
                   </Tag>

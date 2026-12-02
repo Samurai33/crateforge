@@ -107,6 +107,7 @@ export function ReloadTagsDialog() {
           <p className="text-fg-muted">{t('reload.explain')}</p>
           <Checkbox
             isSelected={allPicked}
+            isIndeterminate={picked.length > 0 && !allPicked}
             onChange={(on) => setPicked(on ? all : [])}
             className="group flex items-center gap-2 font-semibold"
           >

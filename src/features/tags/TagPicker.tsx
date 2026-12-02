@@ -19,6 +19,7 @@ import { toApiError } from '../../lib/api';
 import { ColorLabel } from '../../lib/colors';
 import { formatCount } from '../../lib/format';
 import { targetIds } from '../edit/shared';
+import { announceBatch } from '../notifications/api';
 
 interface Entry {
   id: number;
@@ -38,7 +39,6 @@ export function TagPicker() {
   const locale = i18n.resolvedLanguage ?? 'en';
   const open = useUi((s) => s.dialog === 'tagPicker');
   const setDialog = useUi((s) => s.setDialog);
-  const setStatus = useUi((s) => s.setStatus);
   const queryClient = useQueryClient();
   const { contains } = useFilter({ sensitivity: 'base' });
   const [query, setQuery] = useState('');
@@ -103,18 +103,29 @@ export function TagPicker() {
         formatted: formatCount(ids.length, locale),
       });
       setMessage(text);
-      setStatus(text);
+      void announceBatch(text);
     } catch (e) {
       setMessage(t(`errors.${toApiError(e).code}`));
     }
   };
 
-  // 1–9 toggle the numbered result, also while the search field has focus.
+  // Plain 1–9 toggle the numbered result while focus is in the results or the search box is empty
+  // (so "90s" can be typed); Alt+1–9 toggles from anywhere in the picker.
   const onKeyDownCapture = (e: React.KeyboardEvent) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^[1-9]$/.test(e.key)) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
       return;
     }
-    const entry = shown[Number(e.key) - 1];
+    let digit: string | null = null;
+    if (e.altKey) {
+      digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? null;
+    } else if (/^[1-9]$/.test(e.key)) {
+      const inResults = e.target instanceof Element && e.target.closest('[role="menu"]') !== null;
+      digit = inResults || query === '' ? e.key : null;
+    }
+    if (digit === null) {
+      return;
+    }
+    const entry = shown[Number(digit) - 1];
     e.preventDefault();
     e.stopPropagation();
     if (entry) {

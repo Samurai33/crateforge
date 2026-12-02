@@ -188,3 +188,5 @@ Schema: `crates/cf-db/migrations/0007_library_depth.sql` (source of truth).
 > hostile duration can't overflow the list query. Tag reorder is Move up / Move down (in Manage tags); drag-and-drop
 > and reorder undo are not built. Reload tags is in the palette only (no inspector or row menu entry yet).
 > Incoming/Archive have no list source of their own yet, so view memory covers the library and playlists.
+>
+> NOTE (E25): the plain `T` shortcut opens the tag picker from the track grid (Lexicon parity); it does not fire from the playlist tree (RAC type-ahead owns plain keys there). Grid type-ahead (UX.md §2, not built yet) must not start on a key bound to a plain-letter shortcut, and both are remappable. In the picker, plain 1–9 toggle only from the results (or with an empty search box); Alt+1–9 toggle from anywhere.

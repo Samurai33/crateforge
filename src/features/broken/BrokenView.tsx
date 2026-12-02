@@ -19,6 +19,8 @@ import { Grid, type GridColumn } from '../../components/grid/Grid';
 import { toApiError } from '../../lib/api';
 import { formatCount } from '../../lib/format';
 import { targetIds } from '../edit/shared';
+import { sourceOf } from '../library/useTrackWindow';
+import { announceBatch } from '../notifications/api';
 
 const STATUSES = ['ok', 'corrupt', 'truncated', 'unreadable', 'timeout'] as const;
 const DETAILS = [
@@ -60,6 +62,19 @@ function esc(v: string | number): string {
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
+/** Every track of the current list/search (not just the selection), by the same query the grid shows. */
+async function currentListIds(): Promise<number[]> {
+  const { listTotal, search, sort, listId } = useUi.getState();
+  if (listTotal === 0) {
+    return [];
+  }
+  const ids = await commands.libraryTrackIds(
+    { offset: 0, limit: 1, sort, search: search.trim() === '' ? null : search, source: sourceOf(listId) },
+    [[0, listTotal]],
+  );
+  return ids.filter((id): id is number => id !== null);
+}
+
 /** Find broken tracks (LIB-20): decode-scan the library and review corrupt / truncated files. */
 export function BrokenView() {
   const { t, i18n } = useTranslation();
@@ -69,7 +84,8 @@ export function BrokenView() {
   const setStatus = useUi((s) => s.setStatus);
   const setError = useUi((s) => s.setError);
   const selectionCount = useUi((s) => s.selection.length);
-  const [scope, setScope] = useState<'selection' | 'library'>('library');
+  const listTotal = useUi((s) => s.listTotal);
+  const [scope, setScope] = useState<'selection' | 'list' | 'library'>('library');
   const [recheck, setRecheck] = useState(false);
   const [running, setRunning] = useState(false);
   const [marked, setMarked] = useState<Set<number>>(new Set());
@@ -80,6 +96,19 @@ export function BrokenView() {
 
   // The scan runs as a job (progress is in the job tray): follow it to enable Start and refetch.
   useEffect(() => {
+    let live = true;
+    // Opening the page while a scan already runs: start in the running state.
+    void commands.jobsList().then(
+      (list) => {
+        if (
+          live &&
+          list.some((j) => j.label === 'jobs.brokenScan' && (j.state === 'running' || j.state === 'queued'))
+        ) {
+          setRunning(true);
+        }
+      },
+      () => undefined,
+    );
     let unlisten: (() => void) | undefined;
     void events.jobUpdated
       .listen((e) => {
@@ -95,7 +124,10 @@ export function BrokenView() {
       .then((fn) => {
         unlisten = fn;
       });
-    return () => unlisten?.();
+    return () => {
+      live = false;
+      unlisten?.();
+    };
   }, [queryClient]);
 
   const rows = report.data?.rows ?? [];
@@ -110,7 +142,13 @@ export function BrokenView() {
   const start = async () => {
     try {
       let ids: number[] | null = null;
-      if (scope === 'selection') {
+      if (scope === 'list') {
+        ids = await currentListIds();
+        if (ids.length === 0) {
+          setStatus(t('broken.listEmpty'));
+          return;
+        }
+      } else if (scope === 'selection') {
         ids = await targetIds(false);
         if (ids.length === 0) {
           setStatus(t('edit.noSelection'));
@@ -139,7 +177,7 @@ export function BrokenView() {
   const archive = () => {
     commands.tracksArchive(marks, true).then(
       (n) => {
-        setStatus(t('dupes.archived', { count: n, formatted: fmt(n) }));
+        void announceBatch(t('dupes.archived', { count: n, formatted: fmt(n) }));
         void queryClient.invalidateQueries();
       },
       (e: unknown) => setError(t(`errors.${toApiError(e).code}`)),
@@ -219,7 +257,7 @@ export function BrokenView() {
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <RadioGroup
           value={scope}
-          onChange={(v) => setScope(v === 'selection' ? 'selection' : 'library')}
+          onChange={(v) => setScope(v === 'selection' || v === 'list' ? v : 'library')}
           className="flex flex-col gap-1.5"
         >
           <Label className="font-semibold">{t('broken.scope')}</Label>
@@ -228,6 +266,16 @@ export function BrokenView() {
               <span className="invisible size-2 rounded-full bg-selection group-data-[selected]:visible" />
             </span>
             {t('broken.scopeLibrary')}
+          </Radio>
+          <Radio
+            value="list"
+            isDisabled={listTotal === 0}
+            className="group flex items-center gap-2 data-[disabled]:opacity-50"
+          >
+            <span className={dot}>
+              <span className="invisible size-2 rounded-full bg-selection group-data-[selected]:visible" />
+            </span>
+            {t('broken.scopeList', { count: listTotal, formatted: fmt(listTotal) })}
           </Radio>
           <Radio
             value="selection"

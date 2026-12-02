@@ -1,6 +1,6 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { commands, type DetailEntry_Serialize as DetailEntry } from '../../bindings';
@@ -90,26 +90,55 @@ function DetailsBody({
   close: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  const query = useInfiniteQuery({
-    queryKey: [...HISTORY_KEY, 'details', id],
-    initialPageParam: 0,
-    queryFn: async ({ pageParam }) => {
+  const [total, setTotal] = useState<number | null>(null);
+  const [other, setOther] = useState<{ entity: string; count: number }[]>([]);
+  const [, setVersion] = useState(0);
+  const pages = useRef(new Map<number, DetailEntry[]>());
+  const inflight = useRef(new Set<number>());
+  const queryClient = useQueryClient();
+
+  // Pages of 200 are fetched as the grid scrolls (like the track window); the batch is immutable.
+  const load = useCallback(
+    async (page: number) => {
+      if (pages.current.has(page) || inflight.current.has(page)) {
+        return;
+      }
+      inflight.current.add(page);
       try {
-        return await commands.historyDetails(id, pageParam, PAGE);
-      } catch (e) {
+        const result = await queryClient.fetchQuery({
+          queryKey: [...HISTORY_KEY, 'details', id, page],
+          queryFn: () => commands.historyDetails(id, page * PAGE, PAGE),
+        });
+        pages.current.set(page, result.entries);
+        setTotal(result.total);
+        if (page === 0) {
+          setOther(result.other);
+        }
+        setVersion((v) => v + 1);
+      } catch {
         setFailed(true);
-        throw e;
+      } finally {
+        inflight.current.delete(page);
       }
     },
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((n, p) => n + p.entries.length, 0);
-      return last.entries.length > 0 && loaded < last.total ? loaded : undefined;
+    [id, queryClient],
+  );
+  useEffect(() => {
+    void load(0);
+  }, [load]);
+  const getRow = useCallback((i: number): DetailEntry | undefined => {
+    return pages.current.get(Math.floor(i / PAGE))?.[i % PAGE];
+  }, []);
+  const onRangeChange = useCallback(
+    (start: number, end: number) => {
+      for (let p = Math.floor(start / PAGE); p <= Math.floor(end / PAGE); p++) {
+        void load(p);
+      }
     },
-  });
-  const rows = useMemo(() => (query.data?.pages ?? []).flatMap((p) => p.entries), [query.data]);
-  const total = query.data?.pages[0]?.total ?? 0;
-  const other = query.data?.pages[0]?.other ?? [];
-  const getRow = useCallback((i: number): DetailEntry | undefined => rows[i], [rows]);
+    [load],
+  );
+  const loaded = total !== null;
+  const rowCount = total ?? 0;
   const columns = useMemo<GridColumn<DetailEntry>[]>(
     () => [
       {
@@ -118,8 +147,12 @@ function DetailsBody({
         width: 300,
         cell: (r) => (
           <span className="truncate">
-            {r.title ?? t('notifications.untitled')}
-            {r.artist ? ` — ${r.artist}` : ''}
+            {r.artist
+              ? t('notifications.trackArtist', {
+                  title: r.title ?? t('notifications.untitled'),
+                  artist: r.artist,
+                })
+              : (r.title ?? t('notifications.untitled'))}
           </span>
         ),
       },
@@ -147,11 +180,11 @@ function DetailsBody({
         {t('notifications.detailsTitle', { action: batchLabel(t, label) })}
       </Heading>
       <p role="status" className="text-fg-muted">
-        {query.isPending
-          ? t('app.loading')
-          : t('notifications.detailsShowing', { shown: fmt(rows.length), total: fmt(total) })}
+        {loaded
+          ? t('notifications.detailsTotal', { count: rowCount, formatted: fmt(rowCount) })
+          : t('app.loading')}
       </p>
-      {(query.isError || failed) && <p className="text-danger">{t('notifications.detailsFailed')}</p>}
+      {failed && <p className="text-danger">{t('notifications.detailsFailed')}</p>}
       {other.length > 0 && (
         <ul className="flex flex-col gap-0.5">
           {other.map((o) => (
@@ -162,31 +195,22 @@ function DetailsBody({
       <div className="h-[45vh] min-h-48 border-border border-y">
         <Grid
           label={t('notifications.detailsGrid')}
-          rowCount={rows.length}
+          rowCount={rowCount}
           columns={columns}
           getRow={getRow}
-          onRangeChange={noop}
+          onRangeChange={onRangeChange}
           selectionMode="toggle"
           selection={NONE}
           onSelectionChange={noop}
           loadingLabel={t('app.loading')}
           empty={
             <p className="px-3 py-4 text-fg-muted">
-              {query.isPending ? t('app.loading') : t('notifications.detailsNoFields')}
+              {loaded ? t('notifications.detailsNoFields') : t('app.loading')}
             </p>
           }
         />
       </div>
       <div className="flex justify-end gap-2">
-        {query.hasNextPage && (
-          <Button
-            className={btn}
-            isDisabled={query.isFetchingNextPage}
-            onPress={() => void query.fetchNextPage()}
-          >
-            {t('notifications.loadMore')}
-          </Button>
-        )}
         <Button autoFocus onPress={close} className={btn}>
           {t('common.close')}
         </Button>

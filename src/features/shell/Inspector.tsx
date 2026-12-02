@@ -10,6 +10,7 @@ import {
   TabList,
   TabPanel,
   Tabs,
+  Text,
   TextArea,
   TextField,
   ToggleButton,
@@ -29,6 +30,7 @@ import { useArtUrl } from '../../lib/art';
 import { formatBpm, formatCount, formatDate, formatDuration } from '../../lib/format';
 import { ColorPicker, RatingPicker } from '../edit/quickTags';
 import { trackFieldOf } from '../edit/shared';
+import { announceBatch } from '../notifications/api';
 import { TagPanel } from '../tags/TagPanel';
 
 const INSPECTOR_TABS: InspectorTab[] = ['tags', 'file', 'cues', 'playlists', 'history', 'sync'];
@@ -289,9 +291,9 @@ function EditableField({
       <div className="flex items-center gap-1">
         <Label className="text-fg-muted text-xs">{label}</Label>
         {meta && meta.source !== 'unknown' && (
-          <span className="text-fg-muted text-xs opacity-80">
+          <Text slot="description" className="text-fg-muted text-xs opacity-80">
             {t('locks.sourceShort', { source: t(`locks.source.${meta.source}`) })}
-          </span>
+          </Text>
         )}
         <span className="flex-1" />
         <LockToggle trackId={trackId} field={field} label={label} locked={meta?.locked === true} />
@@ -320,7 +322,6 @@ function LockToggle({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const setStatus = useUi((s) => s.setStatus);
   const setError = useUi((s) => s.setError);
   return (
     <ToggleButton
@@ -335,7 +336,7 @@ function LockToggle({
           () => {
             void queryClient.invalidateQueries({ queryKey: ['track', trackId] });
             void queryClient.invalidateQueries({ queryKey: ['library'] });
-            setStatus(t(next ? 'locks.lockedField' : 'locks.unlockedField', { field: label }));
+            void announceBatch(t(next ? 'locks.lockedField' : 'locks.unlockedField', { field: label }));
           },
           (e) => setError(t(`errors.${toApiError(e).code}`)),
         );
