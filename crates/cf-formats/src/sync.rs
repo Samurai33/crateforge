@@ -515,9 +515,16 @@ fn drop_pathless(snap: &mut Snapshot) -> usize {
     gone.len()
 }
 
+/// More than one tempo among a track's grid markers (a fluid grid that isn't a single BPM).
+fn has_tempo_changes(grid: &[cf_core::snapshot::GridMarker]) -> bool {
+    grid.windows(2).any(|w| (w[0].bpm - w[1].bpm).abs() > 0.005)
+}
+
 fn lost_fields(app: DjApp) -> Vec<String> {
     let names: &[&str] = match app {
-        DjApp::Rekordbox | DjApp::Traktor => &["albumArtist"],
+        DjApp::Rekordbox => &["albumArtist"],
+        // NML cues carry no color (hot cue colors are fixed by type in Traktor).
+        DjApp::Traktor => &["albumArtist", "cueColors"],
         DjApp::AppleMusic => &["cues", "grid"],
         _ => &[],
     };
@@ -696,6 +703,10 @@ pub fn convert(
     summary.fields_lost = lost_fields(app);
     if streaming_dropped > 0 {
         summary.fields_lost.push("streamingReferences".to_owned());
+    }
+    // NML stores one BPM per track plus anchors: tempo changes inside a track collapse (SYNC-19).
+    if app == DjApp::Traktor && out.tracks.iter().any(|t| has_tempo_changes(&t.grid)) {
+        summary.fields_lost.push("tempoChanges".to_owned());
     }
     diff(&out, theirs, &linked, opts.mirror, &mut summary);
     (out, summary)

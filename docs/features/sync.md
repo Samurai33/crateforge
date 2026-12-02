@@ -92,3 +92,7 @@ Sync page: one card per detected target (icon, path, last sync, status). Buttons
 > tracks the action covers and the last sync time; the primary button shows its shortcut (Mod+Enter); a short
 > explainer at the top can be dismissed (remembered); a target that can't be read yet gets an actionable error
 > next to the picker ("Open and close Serato once so it creates its database"), never a disabled button alone.
+
+> NOTE (E12 gate): Traktor NML holds one BPM per track plus grid anchors and no cue colors. A Traktor export now
+> lists "cue colors" and, when a track's grid has more than one tempo, "tempo changes" under "left out", and
+> Traktor/Serato exports leave streaming references (no local file) out instead of failing verify.

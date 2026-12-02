@@ -1610,6 +1610,9 @@
     "progressValue": "{{done}} of {{total}}",
     "fieldsLost": {
       "albumArtist": "Album artist",
+      "cueColors": "Cue colors",
+      "streamingReferences": "Streaming tracks (no local file)",
+      "tempoChanges": "Tempo changes inside a track (one BPM per track)",
       "cues": "Cue points",
       "grid": "Beat grids"
     },

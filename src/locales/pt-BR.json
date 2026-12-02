@@ -1610,6 +1610,9 @@
     "progressValue": "{{done}} de {{total}}",
     "fieldsLost": {
       "albumArtist": "Artista do álbum",
+      "cueColors": "Cores dos cues",
+      "streamingReferences": "Faixas de streaming (sem arquivo local)",
+      "tempoChanges": "Mudanças de tempo dentro da faixa (um BPM por faixa)",
       "cues": "Pontos de cue",
       "grid": "Grades de batida"
     },
