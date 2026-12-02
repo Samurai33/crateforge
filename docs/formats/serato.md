@@ -572,6 +572,8 @@ Learned:
   preview now uses the writer's own counts (exact). A whole-library export of a library imported from Serato would add the
   import folder ("Serato DJ") as a crate holding copies of every crate, and a static copy of each smart crate: the
   round-trip folder problem, shared by every adapter (open decision).
+- Round trip after both fixes (unwrap the import folder, same color label = no change; re-import first so the folder is
+  recorded): whole-library export preview = **"Nothing would change"** (0 tracks, 0 lists).
 - Serato's own `.scrate` export writes `rurt` as `trft, urkt, urpt` (we wrote `urkt, trft, urpt`; both import) and a snapshot of
   the matching tracks as `otrk` (61 here). `neworder.pref` lists smart crates too, as `[crate]<name>`, first.
 
