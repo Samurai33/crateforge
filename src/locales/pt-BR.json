@@ -36,6 +36,7 @@
     "label": "Navegação",
     "library": "Biblioteca",
     "incoming": "Novas faixas",
+    "customTags": "Tags personalizadas",
     "tools": "Ferramentas",
     "quickFixes": "Correções rápidas",
     "duplicates": "Encontrar duplicatas",
@@ -245,6 +246,8 @@
       "removeFromPlaylist": "Remover seleção da playlist",
       "moveEntriesUp": "Subir seleção na playlist",
       "moveEntriesDown": "Descer seleção na playlist",
+      "customTags": "Ir para Tags personalizadas",
+      "tagPicker": "Filtrar tags na seleção…",
       "home": "Ir para o Início (saúde da biblioteca)",
       "genres": "Organizar gêneros",
       "artists": "Organizar artistas",
@@ -435,6 +438,23 @@
     "purple": "Roxo"
   },
   "tags": {
+    "page": {
+      "title": "Tags personalizadas",
+      "intro": "Escolha tags para achar faixas: qualquer tag dentro de uma categoria, todas as categorias escolhidas.",
+      "clear": "Limpar escolhas",
+      "show": "Mostrar faixas",
+      "showing_one": "Mostrando faixas de {{formatted}} tag escolhida.",
+      "showing_other": "Mostrando faixas de {{formatted}} tags escolhidas."
+    },
+    "picker": {
+      "title": "Aplicar tags às faixas selecionadas",
+      "search": "Filtrar tags",
+      "placeholder": "Digite para filtrar tags…",
+      "results": "Tags encontradas",
+      "empty": "Nenhuma tag encontrada.",
+      "applied": "Na primeira faixa selecionada",
+      "hint": "Digite para filtrar. 1–9 ou Enter alterna a tag nas faixas selecionadas. Esc fecha."
+    },
     "title": "Tags",
     "manage": "Gerenciar tags",
     "empty": "Nenhuma tag ainda. Crie categorias e tags em Gerenciar tags.",

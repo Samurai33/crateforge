@@ -22,6 +22,8 @@ export type ShortcutId =
   | 'shift+arrowleft'
   | 'shift+arrowright'
   | 'f2'
+  /** Type-to-filter tag popup for the selection (TAG-12). */
+  | 't'
   /** Primary action of the open dialog (Import, Export). */
   | 'mod+enter'
   /** Rate the selection 0–5 stars. */

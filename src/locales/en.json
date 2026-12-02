@@ -36,6 +36,7 @@
     "label": "Navigation",
     "library": "Library",
     "incoming": "Incoming",
+    "customTags": "Custom Tags",
     "tools": "Tools",
     "quickFixes": "Quick Fixes",
     "duplicates": "Find Duplicates",
@@ -245,6 +246,8 @@
       "removeFromPlaylist": "Remove selection from playlist",
       "moveEntriesUp": "Move selection up in playlist",
       "moveEntriesDown": "Move selection down in playlist",
+      "customTags": "Go to Custom Tags",
+      "tagPicker": "Filter tags on selection…",
       "home": "Go to Home (library health)",
       "genres": "Clean up genres",
       "artists": "Clean up artists",
@@ -435,6 +438,23 @@
     "purple": "Purple"
   },
   "tags": {
+    "page": {
+      "title": "Custom Tags",
+      "intro": "Pick tags to find tracks: any tag within a category, every category you pick from.",
+      "clear": "Clear picks",
+      "show": "Show tracks",
+      "showing_one": "Showing tracks for {{formatted}} picked tag.",
+      "showing_other": "Showing tracks for {{formatted}} picked tags."
+    },
+    "picker": {
+      "title": "Tag selected tracks",
+      "search": "Filter tags",
+      "placeholder": "Type to filter tags…",
+      "results": "Matching tags",
+      "empty": "No matching tags.",
+      "applied": "On the first selected track",
+      "hint": "Type to filter. 1–9 or Enter toggles a tag on the selected tracks. Esc closes."
+    },
     "title": "Tags",
     "manage": "Manage tags",
     "empty": "No tags yet. Create categories and tags with Manage tags.",

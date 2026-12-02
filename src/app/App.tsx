@@ -41,7 +41,9 @@ import { useNativeMenu } from '../features/shell/useNativeMenu';
 import { useSyncActions } from '../features/sync/api';
 import { SyncDialogs } from '../features/sync/SyncDialogs';
 import { SyncView } from '../features/sync/SyncView';
+import { CustomTagsView } from '../features/tags/CustomTagsView';
 import { ManageTagsDialog } from '../features/tags/ManageTagsDialog';
+import { TagPicker } from '../features/tags/TagPicker';
 import { toApiError } from '../lib/api';
 import { TRACK_COLORS } from '../lib/colors';
 import { formatCount, formatDateTime, setDateStyle } from '../lib/format';
@@ -251,6 +253,15 @@ export function App() {
     [i18n.resolvedLanguage, queryClient, setError, setStatus, t],
   );
 
+  /** TAG-12: the type-to-filter tag popup, for the library selection. */
+  const openTagPicker = useCallback(() => {
+    if (useUi.getState().selection.length === 0) {
+      setStatus(t('edit.noSelection'));
+      return;
+    }
+    setDialog('tagPicker');
+  }, [setDialog, setStatus, t]);
+
   const baseActions = useMemo<PaletteAction[]>(
     () => [
       { id: 'home', label: t('palette.actions.home'), run: () => useUi.getState().setView('home') },
@@ -290,6 +301,12 @@ export function App() {
       { id: 'unarchive', label: t('palette.actions.unarchive'), run: () => void archiveSelected(false) },
       { id: 'genres', label: t('palette.actions.genres'), run: () => useUi.getState().setView('genres') },
       { id: 'artists', label: t('palette.actions.artists'), run: () => useUi.getState().setView('artists') },
+      {
+        id: 'custom-tags',
+        label: t('palette.actions.customTags'),
+        run: () => useUi.getState().setView('customTags'),
+      },
+      { id: 'tag-picker', label: t('palette.actions.tagPicker'), shortcut: 't', run: openTagPicker },
       { id: 'import', label: t('palette.actions.import'), run: () => void importFolder() },
       {
         id: 'import-folder-as-playlists',
@@ -461,6 +478,7 @@ export function App() {
     ],
     [
       archiveSelected,
+      openTagPicker,
       backupNow,
       saveDiagnostics,
       editTrack,
@@ -531,7 +549,8 @@ export function App() {
       { keys: 'arrowright', run: () => player.seekBars(1) },
       ...baseActions.flatMap((a) => {
         // Rating, coloring and undo act on the library: not while typing, not from a dialog.
-        const onLibrary = a.id === 'undo' || a.id === 'redo' || /^(rate|color)-/.test(a.id);
+        const onLibrary =
+          a.id === 'undo' || a.id === 'redo' || a.id === 'tag-picker' || /^(rate|color)-/.test(a.id);
         return effectiveKeys(a.id, a.shortcut, overrides ?? []).map(
           (keys): ShortcutBinding => ({
             keys,
@@ -609,6 +628,8 @@ export function App() {
             <HealthView />
           ) : view === 'genres' || view === 'artists' ? (
             <CleanupView key={view} kind={view} />
+          ) : view === 'customTags' ? (
+            <CustomTagsView />
           ) : view === 'duplicates' ? (
             <DuplicatesView />
           ) : view === 'sync' ? (
@@ -632,6 +653,7 @@ export function App() {
       <FindReplaceDialog />
       <RecipeDialog />
       <ManageTagsDialog onEdited={onEdited} />
+      <TagPicker />
       <SaveViewDialog />
       <ListDialogs />
       <RemapDialog />

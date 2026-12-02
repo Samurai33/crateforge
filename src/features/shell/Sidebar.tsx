@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Settings,
   Shapes,
+  Tags,
   Users,
   Wand2,
   X,
@@ -98,6 +99,7 @@ export function Sidebar() {
           />
           <Item id="genres" icon={<Shapes aria-hidden="true" size={16} />} label={t('nav.genres')} />
           <Item id="artists" icon={<Users aria-hidden="true" size={16} />} label={t('nav.artists')} />
+          <Item id="customTags" icon={<Tags aria-hidden="true" size={16} />} label={t('nav.customTags')} />
           <Item id="duplicates" icon={<Copy aria-hidden="true" size={16} />} label={t('nav.duplicates')} />
           <Item id="sync" icon={<RefreshCw aria-hidden="true" size={16} />} label={t('nav.sync')} />
           <Item id="backups" icon={<History aria-hidden="true" size={16} />} label={t('nav.backups')} />

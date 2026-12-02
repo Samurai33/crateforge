@@ -10,6 +10,7 @@ export type View =
   | 'quickFixes'
   | 'genres'
   | 'artists'
+  | 'customTags'
   | 'duplicates'
   | 'sync'
   | 'backups'
@@ -22,6 +23,7 @@ export const VIEWS: readonly View[] = [
   'quickFixes',
   'genres',
   'artists',
+  'customTags',
   'duplicates',
   'sync',
   'backups',
@@ -37,6 +39,7 @@ export type AppDialog =
   | 'findReplace'
   | 'recipe'
   | 'manageTags'
+  | 'tagPicker'
   | 'saveView'
   | null;
 
