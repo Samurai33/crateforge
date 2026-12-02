@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
+    "e2e": "playwright test",
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write . && cargo fmt --all",
     "gen:bindings": "cargo run --quiet -p crateforge --bin gen-bindings",
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@tauri-apps/cli": "2.13.0",
     "@types/react": "19.3.3",
