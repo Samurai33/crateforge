@@ -54,26 +54,33 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
                 className="w-full bg-transparent px-1 py-1 outline-none"
               />
             </SearchField>
-            <Menu
-              items={actions}
-              onAction={(key) => {
-                pending.current = actions.find((a) => a.id === key);
-                setOpen(false);
-              }}
-              renderEmptyState={() => <p className="p-3 text-fg-muted">{t('palette.empty')}</p>}
-              className="max-h-80 overflow-auto p-1 outline-none"
+            <section
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be keyboard-focusable (axe scrollable-region-focusable); the menu inside keeps virtual focus in the search field
+              tabIndex={0}
+              aria-label={t('palette.open')}
+              className="max-h-80 overflow-auto outline-none focus-visible:outline-2 focus-visible:outline-focus"
             >
-              {(a) => (
-                <MenuItem
-                  id={a.id}
-                  textValue={a.label}
-                  className="flex cursor-default items-center justify-between rounded-md px-2 py-1.5 outline-none data-[focused]:bg-selection data-[focused]:text-selection-fg data-[focused]:outline-2 data-[focused]:outline-focus data-[focused]:-outline-offset-2"
-                >
-                  {a.label}
-                  {a.shortcut && <kbd className="text-xs opacity-80">{formatShortcut(a.shortcut)}</kbd>}
-                </MenuItem>
-              )}
-            </Menu>
+              <Menu
+                items={actions}
+                onAction={(key) => {
+                  pending.current = actions.find((a) => a.id === key);
+                  setOpen(false);
+                }}
+                renderEmptyState={() => <p className="p-3 text-fg-muted">{t('palette.empty')}</p>}
+                className="p-1 outline-none"
+              >
+                {(a) => (
+                  <MenuItem
+                    id={a.id}
+                    textValue={a.label}
+                    className="flex cursor-default items-center justify-between rounded-md px-2 py-1.5 outline-none data-[focused]:bg-selection data-[focused]:text-selection-fg data-[focused]:outline-2 data-[focused]:outline-focus data-[focused]:-outline-offset-2"
+                  >
+                    {a.label}
+                    {a.shortcut && <kbd className="text-xs opacity-80">{formatShortcut(a.shortcut)}</kbd>}
+                  </MenuItem>
+                )}
+              </Menu>
+            </section>
           </Autocomplete>
         </Dialog>
       </Modal>

@@ -48,9 +48,9 @@ export function CustomTagsView() {
     <section aria-labelledby="custom-tags-title" className="flex h-full flex-col gap-4 overflow-auto p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 id="custom-tags-title" className="font-semibold text-base">
+          <h1 id="custom-tags-title" className="font-semibold text-base">
             {t('tags.page.title')}
-          </h2>
+          </h1>
           <p className="text-fg-muted">{t('tags.page.intro')}</p>
         </div>
         <div className="flex gap-2">

@@ -107,7 +107,6 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
       void queryClient.invalidateQueries({ queryKey: ['lists'] });
       void queryClient.invalidateQueries({ queryKey: OUTSIDE_ROOTS_KEY });
       useUi.getState().bumpLibrary();
-      requestAnimationFrame(() => doneRef.current?.focus());
     } else {
       if (job.state === 'failed') {
         setError(jobErrorText(t, job));
@@ -117,6 +116,12 @@ function ImportBody({ app, readJob, onClose }: { app: ImportApp; readJob: number
       setPhase('ready');
     }
   });
+  // Same as the export dialog: the Cancel button is gone, focus goes to Done once it has rendered.
+  useEffect(() => {
+    if (phase === 'done') {
+      doneRef.current?.focus();
+    }
+  }, [phase]);
   const progress = useJobProgress(phase === 'importing' ? importJob : null);
 
   // The Import button is replaced while the job runs: keep keyboard focus inside the dialog.
