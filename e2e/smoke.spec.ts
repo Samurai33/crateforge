@@ -34,10 +34,7 @@ test('release-gate smoke: import, search, edit, undo, smartlist, dupes, merge, e
   });
 
   await test.step('search', async () => {
-    const search = page
-      .getByRole('combobox', { name: /search/i })
-      .or(page.getByRole('searchbox'))
-      .first();
+    const search = page.getByRole('combobox', { name: /search/i }).first();
     await search.fill('zebra');
     await expect(cellRow(page, 'Ima Read')).toBeVisible();
     await expect(cellRow(page, 'Autobahn')).toHaveCount(0);
@@ -68,9 +65,7 @@ test('release-gate smoke: import, search, edit, undo, smartlist, dupes, merge, e
     await dialog.getByRole('button', { name: 'Add rule' }).click();
     await dialog.getByRole('textbox', { name: 'Value' }).fill('House');
     await dialog.getByRole('button', { name: 'Save smartlist' }).click();
-    const item = page
-      .getByRole('row', { name: /House only/ })
-      .or(page.getByRole('treeitem', { name: /House only/ }));
+    const item = page.getByRole('row', { name: /House only/ });
     await expect(item.first()).toBeVisible();
     await item.first().click();
     await expect(cellRow(page, 'One More Time').first()).toBeVisible();
@@ -80,7 +75,6 @@ test('release-gate smoke: import, search, edit, undo, smartlist, dupes, merge, e
   await test.step('find duplicates', async () => {
     await page
       .getByRole('option', { name: /Find Duplicates/ })
-      .or(page.getByRole('button', { name: /Find Duplicates/ }))
       .first()
       .click();
     await page.getByRole('button', { name: /^Scan/ }).click();
@@ -95,11 +89,7 @@ test('release-gate smoke: import, search, edit, undo, smartlist, dupes, merge, e
   });
 
   await test.step('export Rekordbox XML', async () => {
-    await page
-      .getByRole('option', { name: /^Sync/ })
-      .or(page.getByRole('button', { name: /^Sync/ }))
-      .first()
-      .click();
+    await page.getByRole('option', { name: /^Sync/ }).first().click();
     await page
       .getByRole('region', { name: 'Rekordbox' })
       .getByRole('button', { name: /^Export/ })

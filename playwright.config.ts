@@ -11,7 +11,13 @@ export default defineConfig({
   timeout: 90_000,
   retries: 0,
   reporter: [['list']],
-  use: { baseURL: `http://localhost:${PORT}`, trace: 'retain-on-failure', ...devices['Desktop Chrome'] },
+  use: {
+    ...devices['Desktop Chrome'],
+    baseURL: `http://localhost:${PORT}`,
+    trace: 'retain-on-failure',
+    // Locators use English accessible names.
+    locale: 'en-US',
+  },
   webServer: {
     command: `pnpm exec vite --mode e2e --config e2e/vite.config.ts --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
