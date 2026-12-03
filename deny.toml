@@ -16,11 +16,6 @@ allow = [
   "ISC", "Zlib", "MPL-2.0", "Unicode-3.0", "CC0-1.0", "BSL-1.0", "CDLA-Permissive-2.0",
 ]
 
-# fuzz/ only (never shipped): libFuzzer's runtime is NCSA (permissive, OSI-approved).
-[[licenses.exceptions]]
-crate = "libfuzzer-sys"
-allow = ["NCSA"]
-
 [licenses.private]
 ignore = true # our own unpublished workspace crates
 
