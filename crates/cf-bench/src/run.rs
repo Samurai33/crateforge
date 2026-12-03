@@ -171,6 +171,215 @@ fn bench_search(db: &Db, out: &mut Vec<Metric>) -> Res<()> {
     Ok(())
 }
 
+/// Structured query syntax (LIB-13), each case timed on its own: p95 of cold pages (a commit
+/// before each run invalidates the cached count, as after an edit), default sort and title sort.
+const QUERY_CASES: &[&str] = &[
+    "bpm:120-128",
+    "key:8A",
+    "bpm:120-128 key:8A",
+    "bpm:124",
+    "rating>=4",
+    "rating:4-5",
+    "year:2000-2010",
+    "genre:house",
+    "genre:house bpm:120-128",
+    "year:2000-2010 genre:techno",
+    "-genre:house bpm:120-128",
+    "tag:vocal",
+    "tag:vocal bpm:120-128",
+    "tag:peak,dark rating>=3",
+    "bpm:120-128 ba",
+    "genre:house de",
+    "key:8A,9A bpm:124-126 rating>=3",
+    "format:flac year:2010-2020",
+    "artist:ba",
+    "is:analyzed rating>=4",
+];
+const QUERY_REPS: usize = 12;
+
+/// Invalidates the cached count (a no-op commit bumps the write generation).
+fn bump(db: &Db) -> Res<()> {
+    db.write(|_| Ok(()))?;
+    Ok(())
+}
+
+fn bench_query_cases(db: &Db, out: &mut Vec<Metric>) -> Res<()> {
+    for q in QUERY_CASES {
+        let mut per_sort = Vec::new();
+        let mut rows = 0;
+        for sort in [None, Some(TrackColumn::Title)] {
+            let mut timed = Vec::with_capacity(QUERY_REPS);
+            for _ in 0..QUERY_REPS {
+                bump(db)?;
+                let t = Instant::now();
+                let page = db.track_page(&query(Some((*q).to_owned()), sort, 0))?;
+                timed.push(ms(t));
+                rows = page.total;
+            }
+            timed.sort_by(f64::total_cmp);
+            per_sort.push(pct(&timed, 0.95));
+        }
+        out.push(Metric {
+            name: format!("query p95 '{q}'"),
+            unit: "ms",
+            value: per_sort.iter().copied().fold(0.0, f64::max),
+            budget: Some(30.0),
+            note: format!(
+                "{rows} rows; default sort {:.1} ms, title sort {:.1} ms",
+                per_sort[0], per_sort[1]
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn spec(column: TrackColumn, descending: bool) -> SortSpec {
+    SortSpec { column, descending }
+}
+
+/// (label, source, sort) of a grid-page case.
+type PageCase = (&'static str, ListSource, Vec<SortSpec>);
+
+fn page_cases() -> Vec<PageCase> {
+    // Synthetic playlist p holds the tracks whose id is a multiple of p + 2: #18 has ~5k, #1 ~33k.
+    let playlist = 18.0;
+    vec![
+        (
+            "library artist+title",
+            ListSource::Library,
+            vec![
+                spec(TrackColumn::Artist, false),
+                spec(TrackColumn::Title, false),
+            ],
+        ),
+        (
+            "library bpm desc+key",
+            ListSource::Library,
+            vec![spec(TrackColumn::Bpm, true), spec(TrackColumn::Key, false)],
+        ),
+        (
+            "library genre+artist+title",
+            ListSource::Library,
+            vec![
+                spec(TrackColumn::Genre, false),
+                spec(TrackColumn::Artist, false),
+                spec(TrackColumn::Title, false),
+            ],
+        ),
+        (
+            "library year desc+artist+album",
+            ListSource::Library,
+            vec![
+                spec(TrackColumn::Year, true),
+                spec(TrackColumn::Artist, false),
+                spec(TrackColumn::Album, false),
+            ],
+        ),
+        (
+            "playlist 5k manual order",
+            ListSource::List { id: playlist },
+            vec![],
+        ),
+        (
+            "playlist 5k title",
+            ListSource::List { id: playlist },
+            vec![spec(TrackColumn::Title, false)],
+        ),
+        (
+            "playlist 5k bpm desc",
+            ListSource::List { id: playlist },
+            vec![spec(TrackColumn::Bpm, true)],
+        ),
+        (
+            "playlist 5k artist+title",
+            ListSource::List { id: playlist },
+            vec![
+                spec(TrackColumn::Artist, false),
+                spec(TrackColumn::Title, false),
+            ],
+        ),
+        (
+            "playlist 33k title",
+            ListSource::List { id: 1.0 },
+            vec![spec(TrackColumn::Title, false)],
+        ),
+        (
+            "playlist 33k artist+title",
+            ListSource::List { id: 1.0 },
+            vec![
+                spec(TrackColumn::Artist, false),
+                spec(TrackColumn::Title, false),
+            ],
+        ),
+    ]
+}
+
+/// Grid pages of multi-column sorts and of sorted 5k / 33k playlists: the first page (cold
+/// count) and a page in the middle of the list (deep `OFFSET`).
+fn bench_sorted_pages(db: &Db, out: &mut Vec<Metric>) -> Res<()> {
+    for (label, source, sort) in page_cases() {
+        let mut q = TrackQuery {
+            offset: 0,
+            limit: 200,
+            sort,
+            search: None,
+            source,
+        };
+        let mut first = Vec::with_capacity(QUERY_REPS);
+        let mut deep = Vec::with_capacity(QUERY_REPS);
+        let mut total = 0;
+        for _ in 0..QUERY_REPS {
+            bump(db)?;
+            q.offset = 0;
+            let t = Instant::now();
+            total = db.track_page(&q)?.total;
+            first.push(ms(t));
+            q.offset = total / 2 / 200 * 200;
+            let t = Instant::now();
+            db.track_page(&q)?;
+            deep.push(ms(t));
+        }
+        first.sort_by(f64::total_cmp);
+        deep.sort_by(f64::total_cmp);
+        for (kind, timed) in [("first page", &first), ("deep page", &deep)] {
+            out.push(Metric {
+                name: format!("page p95 {label}, {kind}"),
+                unit: "ms",
+                value: pct(timed, 0.95),
+                budget: Some(30.0),
+                note: format!("{total} rows; deep = offset {}", total / 2 / 200 * 200),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Custom tags for the `tag:` cases (TAG-03); added once to a library generated without them.
+fn ensure_tags(db: &Db) -> Res<()> {
+    db.write(|tx| {
+        let n: i64 = tx.query_row("SELECT count(*) FROM tag", [], |r| r.get(0))?;
+        if n > 0 {
+            return Ok(());
+        }
+        tx.execute("INSERT INTO tag_category (name) VALUES ('Vibe')", [])?;
+        for (name, every) in [("vocal", 10_i64), ("dark", 20), ("peak", 5)] {
+            tx.execute(
+                "INSERT INTO tag (category_id, name) VALUES ((SELECT id FROM tag_category WHERE name = 'Vibe'), ?1)",
+                [name],
+            )?;
+            tx.execute(
+                "INSERT INTO track_tag (track_id, tag_id)
+                 SELECT id, (SELECT id FROM tag WHERE name = ?1) FROM track
+                 WHERE id * 2654435761 % ?2 = 0",
+                cf_db::rusqlite::params![name, every],
+            )?;
+        }
+        Ok(())
+    })?;
+    db.optimize()?;
+    Ok(())
+}
+
 fn bench_dupes(db: &Db, out: &mut Vec<Metric>, sys: &mut System) -> Res<f64> {
     let t = Instant::now();
     let rows = db.dupe_rows()?;
@@ -313,6 +522,7 @@ pub(crate) fn run(
     files: usize,
     json: Option<PathBuf>,
     baseline: Option<&Path>,
+    pages_only: bool,
 ) -> Res<bool> {
     let path = synth::library(dir, n)?;
     let mut sys = System::new()?;
@@ -332,17 +542,23 @@ pub(crate) fn run(
         ),
     });
     bench_search(&db, &mut out)?;
-    let mem = bench_dupes(&db, &mut out, &mut sys)?;
-    out.push(Metric {
-        name: "memory with library loaded (RSS)".into(),
-        unit: "MB",
-        value: mem.max(rss_mb(&mut sys)),
-        budget: Some(600.0),
-        note: "process working set while a dupe scan holds every row; the webview is not included"
-            .into(),
-    });
-    drop(db);
-    bench_import(dir, files, &mut out)?;
+    ensure_tags(&db)?;
+    bench_query_cases(&db, &mut out)?;
+    bench_sorted_pages(&db, &mut out)?;
+    if !pages_only {
+        let mem = bench_dupes(&db, &mut out, &mut sys)?;
+        out.push(Metric {
+            name: "memory with library loaded (RSS)".into(),
+            unit: "MB",
+            value: mem.max(rss_mb(&mut sys)),
+            budget: Some(600.0),
+            note:
+                "process working set while a dupe scan holds every row; the webview is not included"
+                    .into(),
+        });
+        drop(db);
+        bench_import(dir, files, &mut out)?;
+    }
 
     println!(
         "\n{:<52} {:>10} {:>10}  result",

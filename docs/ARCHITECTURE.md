@@ -135,6 +135,18 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, value JSON);
 > NOTE (E12 gate): `track_fts` has `prefix='1 2 3'` (V9). A broad free-text match (>= 1 in 10 tracks) runs the FTS
 > query once per page into an id bitset and filters with the DIRECTONLY scalar `cf_id_in(?, t.id)`, so the count walks
 > `track_live_duration` and the window walks the sort index; narrow matches keep `IN (FTS)`.
+> NOTE (E12 gate): multi-column sorts (and a sorted playlist's ties) no longer sort the whole list: `narrowed` walks
+> the primary column's sort index (index only) to the window's first/last primary key, counts the rows before that
+> group by index ranges, and sorts only the groups inside the window (`crates/cf-db/src/library.rs`). Applies to the
+> live library and to id-set scopes (`t.date_archived IS NULL AND cf_id_in(?, t.id)`).
+> NOTE (E12 gate): a structured library search whose conditions read only `track_live_filter` columns (V10: bpm, key,
+> year, rating, energy, genre, format, bitrate, duration, color, analyzed_at, artist, label) is evaluated once per page
+> over that covering index into an exact id bitset (count + duration on the way); uncorrelated `t.id IN (SELECT …)`
+> terms (tags, checks, free text) are pre-evaluated into the same bitset first. The default order is read from the
+> bitset, other sorts walk their index probing it. Other fields (path, title:, comment:…) keep the plain query.
+> NOTE (E12 gate): a sorted playlist without repeated tracks and without search terms becomes an id set read from
+> `playlist_track_list_track (playlist_id, track_id)` (V10, index only); positions are looked up for the 200 shown rows.
+> Playlists with repeats, folders and smartlists keep the plain query.
 - UI: memoized row renderers, column virtualization when >20 columns visible, no re-render on progress events (subscribe in leaf components).
 
 ## 6. Supported audio formats
