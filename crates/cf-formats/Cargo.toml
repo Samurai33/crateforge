@@ -23,6 +23,8 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde.workspace = true
 specta.workspace = true
 thiserror.workspace = true
+# Already in the tree (cf-db, cf-scan): Serato paths on macOS are NFD, our library is NFC.
+unicode-normalization = "0.1.26"
 
 [lints]
 workspace = true
