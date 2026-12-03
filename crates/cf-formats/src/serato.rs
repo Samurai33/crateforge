@@ -685,6 +685,10 @@ fn apply_fields(fields: &mut Vec<Rec>, t: &SnapTrack) -> bool {
     ];
     for (tag, value) in texts {
         if let Some(v) = value.map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            // We read text trimmed: Serato's `"Beyoncé "` is our `"Beyoncé"`, not an edit.
+            if first_text(fields, tag).is_some_and(|cur| cur.trim() == v) {
+                continue;
+            }
             changed |= set_text(fields, tag, v);
         }
     }
@@ -961,6 +965,17 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
             continue;
         }
         let found = existing.get(&name.to_lowercase()).copied();
+        // A parent crate with no tracks of its own lives only in neworder.pref: Serato 4.0.9
+        // keeps `Leo%%pop.crate` with no `Leo.crate`. Creating one would be an edit nobody made.
+        let child_prefix = format!("{}{CRATE_SEP}", name.to_lowercase());
+        if found.is_none()
+            && entries.is_empty()
+            && lists
+                .iter()
+                .any(|(n, _)| n.to_lowercase().starts_with(&child_prefix))
+        {
+            continue;
+        }
         let header = match found {
             Some((_, bytes)) => {
                 let recs = parse(bytes, limits::MAX_PLAYLIST_ENTRIES + 1024)?;
@@ -1706,5 +1721,64 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["Z/2", "B:Music/a.flac"]);
+    }
+
+    /// Shapes seen in a real Serato DJ Pro 4.0.9 library (schema 202): text with trailing spaces
+    /// and a parent crate that exists only in neworder.pref. Writing back what we read must
+    /// change no file.
+    #[test]
+    fn unchanged_export_writes_nothing() {
+        let track = encode(&[
+            Rec::text(b"ttyp", "mp3"),
+            Rec::text(b"pfil", "Music/a.mp3"),
+            Rec::text(b"tsng", "Ai que gato Funk "),
+            Rec::text(b"tart", "Beyoncé "),
+        ])
+        .unwrap();
+        let db = encode(&[Rec::text(b"vrsn", DB_VERSION), Rec::new(b"otrk", track)]).unwrap();
+        let krate = |p: &str| {
+            encode(&[
+                Rec::text(b"vrsn", CRATE_VERSION),
+                Rec::new(b"otrk", encode(&[Rec::text(b"ptrk", p)]).unwrap()),
+            ])
+            .unwrap()
+        };
+        let files = Files {
+            database: Some(db),
+            crates: vec![
+                ("Leo%%Hip Hop".into(), krate("Music/a.mp3")),
+                ("Leo%%pop".into(), krate("Music/a.mp3")),
+            ],
+            smart: vec![],
+            order: Some(utf16(
+                "[begin record]\n[crate]Leo\n[crate]Leo%%pop\n[crate]Leo%%Hip Hop\n[end record]\n",
+            )),
+        };
+        let snap = read(&files, "/").unwrap();
+        assert_eq!(snap.tracks[0].artist.as_deref(), Some("Beyoncé"));
+        let plan = write(&snap, &files, "/").unwrap();
+        let changed: Vec<_> = plan.files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(changed.is_empty(), "no-op export changed {changed:?}");
+
+        // A real edit still lands, and a new parent with its own tracks still gets its file.
+        let mut edited = snap.clone();
+        edited.tracks[0].artist = Some("Beyoncé Knowles".into());
+        edited.playlists.push(SnapNode::Folder {
+            name: "New".into(),
+            children: vec![
+                SnapNode::Playlist {
+                    name: "New".into(),
+                    entries: vec![snap.tracks[0].external_id.clone()],
+                },
+                SnapNode::Playlist {
+                    name: "Kid".into(),
+                    entries: vec![],
+                },
+            ],
+        });
+        let plan = write(&edited, &files, "/").unwrap();
+        let changed: Vec<_> = plan.files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(changed.contains(&DB_FILE) && changed.contains(&"Subcrates/New.crate"));
+        assert_eq!(plan.tracks_updated, 1);
     }
 }
