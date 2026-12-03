@@ -1,0 +1,237 @@
+name: release
+
+# Beta channel (ADR-0005, ROADMAP E12): a `v*` tag runs the automated release gate (docs/TESTING.md
+# steps 1-5 on macOS + Windows), builds the installers on the 3 OS, signs them when the signing
+# secrets exist, installs the Linux package on a clean Ubuntu 22.04 and publishes a draft GitHub
+# prerelease. The in-app updater is SYS-06 (v1.0); beta users download from the release page.
+#
+# A pull request that edits this file runs everything except the publish step (dry run), unsigned:
+# signing secrets reach only tag builds. No caches: a tag build must not restore state written elsewhere.
+#
+# Secrets (all optional: without them the build is unsigned and the release notes say so):
+#   macOS  APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#          APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID  -> Developer ID + notarization
+#   Win    WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD -> Authenticode
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  gate:
+    name: gate (${{ matrix.os }})
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: pnpm install --frozen-lockfile
+      - name: Frontend build (Tauri embeds dist at compile time)
+        run: pnpm build
+      - name: Gate steps 1-3 (unit, format round-trip, safety)
+        run: cargo test --workspace --locked
+      - name: Gate step 4 (PERF-01 budgets, 100k tracks)
+        run: cargo run -p cf-bench --release --locked -- run --n 100000
+      - name: Gate step 5 (E2E smoke)
+        run: pnpm exec playwright install chromium && pnpm exec playwright test smoke --project chromium
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: [gate]
+    # On a pull request the gate is skipped and the build still runs (dry run).
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-universal
+            os: macos-15
+            args: --target universal-apple-darwin
+            out: target/universal-apple-darwin/release/bundle
+          - name: windows-x64
+            os: windows-2022
+            args: --bundles nsis,msi
+            out: target/release/bundle
+          # Oldest supported Ubuntu (ARCHITECTURE.md §7): a package built on 24.04 needs its newer glibc.
+          - name: linux-x64
+            os: ubuntu-22.04
+            args: --bundles deb,rpm,appimage
+            out: target/release/bundle
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: macOS universal targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Linux system deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libasound2-dev libfuse2
+      - run: pnpm install --frozen-lockfile
+
+      - name: Windows code signing certificate
+        id: wincert
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) { "signed=false" >> $env:GITHUB_OUTPUT; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $pw = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+          } finally {
+            Remove-Item $pfx -ErrorAction SilentlyContinue
+          }
+          $cfg = @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } } | ConvertTo-Json -Compress -Depth 5
+          $cfgPath = (Join-Path $env:RUNNER_TEMP 'sign.json') -replace '\\', '/'
+          Set-Content -Path $cfgPath -Value $cfg -Encoding utf8
+          "signed=true" >> $env:GITHUB_OUTPUT
+          "config=$cfgPath" >> $env:GITHUB_OUTPUT
+
+      - name: Tauri build (installers)
+        shell: bash
+        env:
+          # Tauri signs and notarizes on macOS when these are set; empty means unsigned. Tags only.
+          APPLE_CERTIFICATE: ${{ github.event_name == 'push' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ github.event_name == 'push' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ github.event_name == 'push' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ github.event_name == 'push' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ github.event_name == 'push' && secrets.APPLE_TEAM_ID || '' }}
+          SIGN_CONFIG: ${{ steps.wincert.outputs.config }}
+          BUILD_ARGS: ${{ matrix.args }}
+        run: |
+          # Unset empty Apple vars so Tauri doesn't try to sign with an empty identity.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -z "${!v}" ] && unset "$v"
+          done
+          # shellcheck disable=SC2086 # BUILD_ARGS is a flag list from the matrix above
+          pnpm tauri build $BUILD_ARGS ${SIGN_CONFIG:+--config "$SIGN_CONFIG"}
+
+      - name: Signature status
+        shell: bash
+        env:
+          HAS_APPLE_IDENTITY: ${{ github.event_name == 'push' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          WIN_SIGNED: ${{ steps.wincert.outputs.signed }}
+        run: |
+          case "${{ runner.os }}" in
+            macOS)   if [ "$HAS_APPLE_IDENTITY" = "true" ]; then s=signed; else s=unsigned; fi ;;
+            Windows) if [ "$WIN_SIGNED" = "true" ]; then s=signed; else s=unsigned; fi ;;
+            *)       s=unsigned ;;
+          esac
+          echo "${{ matrix.name }}: $s" > signature-${{ matrix.name }}.txt
+          cat signature-${{ matrix.name }}.txt
+
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir -p dist-installers
+          find "${{ matrix.out }}" -maxdepth 2 -type f \
+            \( -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
+            -exec cp {} dist-installers/ \;
+          cp signature-${{ matrix.name }}.txt dist-installers/
+          ls -l dist-installers
+          test "$(find dist-installers -type f | wc -l)" -gt 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.name }}
+          path: dist-installers/
+          if-no-files-found: error
+
+  # Gate step 8 (automated part): the .deb on a clean Ubuntu 22.04 resolves its dependencies and the
+  # app starts and stays up under a virtual display. macOS 11 / Windows 10 1809 VMs stay manual.
+  clean-install-linux:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-linux-x64
+          path: pkg
+      - name: Install and launch in a clean ubuntu:22.04 container
+        run: |
+          docker run --rm -v "$PWD/pkg:/pkg:ro" ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb bash -c '
+            set -u
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq /pkg/*.deb xvfb xauth dbus-x11 >/dev/null
+            bin=$(dpkg -L $(dpkg-deb -f /pkg/*.deb Package) | grep -E "^/usr/bin/" | head -n1)
+            echo "launching $bin"
+            HOME=/root timeout 25 dbus-run-session -- xvfb-run -a "$bin"
+            code=$?
+            # 124 = still running when timeout stopped it: the app started and did not crash.
+            if [ "$code" -ne 124 ]; then echo "app exited early with $code"; exit 1; fi
+            test -f /root/.local/share/dev.crateforge.desktop/library.db \
+              || find /root -name library.db | grep -q . \
+              || { echo "no library.db created"; exit 1; }
+            echo "clean install OK"
+          '
+
+  publish:
+    needs: [build, clean-install-linux]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: out
+          merge-multiple: true
+      - name: Draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd out
+          find . -maxdepth 1 -type f ! -name 'signature-*' -printf '%f\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          {
+            echo "Beta build $TAG. Draft: review before publishing."
+            echo
+            echo "Code signing:"
+            cat signature-*.txt | sed 's/^/- /'
+            echo
+            echo "Unsigned builds trigger Gatekeeper / SmartScreen warnings. Verify downloads with SHA256SUMS.txt."
+          } > ../notes.md
+          rm signature-*.txt
+          gh release create "$TAG" --repo "$REPO" --draft --prerelease --title "CrateForge $TAG" --notes-file ../notes.md ./*
