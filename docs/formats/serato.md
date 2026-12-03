@@ -641,4 +641,10 @@ Real library on macOS 26.7, Serato DJ Pro 4.0.9.3054, read from private copies o
 - Both were found by an unchanged read → write on this library (2 files would have changed) and are fixed; after the
   fix the plan is empty and re-read is identical (`unchanged_export_writes_nothing`). Writes on 202 stay off
   (`SUPPORTED_SCHEMAS = [203]`): enabling them still needs the import-into-Serato proof of §10.9 on a 4.x library.
+- **Paths are NFD on macOS**: 1,691 of 6,928 `pfil` values carry combining marks (`Arrependidac\u0327o`), while our
+  library stores paths NFC (`track.path`). With a lowercase-only path key, an import → export would have appended
+  1,692 duplicate tracks and rewritten 31 crates. Paths now compare NFC + lowercase, and an existing track keeps
+  Serato's exact spelling in crates (`nfd_paths_match_our_nfc_paths`). The same file: Traktor keys compare NFC too.
+- In-file tags of 798 local files (795 MP3, 2 WAV, 1 M4A): all 782 Markers2 decode (3,303 cues); every non-empty
+  grid decodes. 25 MP3s carry an empty BeatGrid (7 bytes, 0 markers) = no grid.
 
