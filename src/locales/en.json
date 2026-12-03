@@ -996,6 +996,9 @@
       "remove_empty_brackets": "Empty brackets",
       "unify_brackets": "Versions in square brackets",
       "genre_normalize": "Genre spellings",
+      "extract_mix": "Mix inside the title",
+      "year_from_date": "Year from release date",
+      "bpm_round": "Almost-whole BPMs",
       "bpm_halve_double": "Half or double BPM",
       "year_invalid": "Invalid years",
       "fill_album_artist": "Missing album artist",
@@ -1021,6 +1024,9 @@
       "remove_empty_brackets": "Removes \"()\" and \"[]\" left behind.",
       "unify_brackets": "Writes \"[Club Mix]\" as \"(Club Mix)\".",
       "genre_normalize": "Writes common genres one way (\"tech-house\" → \"Tech House\").",
+      "extract_mix": "Moves \"(Extended Mix)\", \"- Dub Mix\", \"(Club Edit)\" and similar from the title into the Mix field (only when Mix is empty; remixes stay).",
+      "year_from_date": "Fills an empty year from the release date (\"2019-05-03\" → 2019).",
+      "bpm_round": "Rounds a BPM within 0.02 of a whole number (127.98 → 128). Real fractional BPMs like 123.45 stay.",
       "bpm_halve_double": "Doubles BPMs under 70 and halves BPMs over 200.",
       "year_invalid": "Clears years like 0 or 9999.",
       "fill_album_artist": "Copies the artist to an empty album artist.",
@@ -1039,7 +1045,8 @@
       "grouping": "Grouping",
       "comment": "Comment",
       "year": "Year",
-      "bpm": "BPM"
+      "bpm": "BPM",
+      "mix": "Mix"
     },
     "fieldPrefix": "{{field}}: ",
     "trackColumn": "Track",
@@ -1610,6 +1617,9 @@
     "progressValue": "{{done}} of {{total}}",
     "fieldsLost": {
       "albumArtist": "Album artist",
+      "cueColors": "Cue colors",
+      "streamingReferences": "Streaming tracks (no local file)",
+      "tempoChanges": "Tempo changes inside a track (one BPM per track)",
       "cues": "Cue points",
       "grid": "Beat grids"
     },

@@ -132,6 +132,9 @@ CREATE TABLE setting (key TEXT PRIMARY KEY, value JSON);
 - Skip unchanged: (path, size, mtime) equal ⇒ no re-read.
 - Analysis decodes once, shares PCM (mono f32 @ 22.05 kHz via rubato) across waveform/BPM/key/energy/cues/fingerprint.
 - Search: FTS5 prefix query (`term*`) + SQL filters; results capped and paginated.
+> NOTE (E12 gate): `track_fts` has `prefix='1 2 3'` (V9). A broad free-text match (>= 1 in 10 tracks) runs the FTS
+> query once per page into an id bitset and filters with the DIRECTONLY scalar `cf_id_in(?, t.id)`, so the count walks
+> `track_live_duration` and the window walks the sort index; narrow matches keep `IN (FTS)`.
 - UI: memoized row renderers, column virtualization when >20 columns visible, no re-render on progress events (subscribe in leaf components).
 
 ## 6. Supported audio formats

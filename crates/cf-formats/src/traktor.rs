@@ -752,6 +752,13 @@ fn patches(t: &SnapTrack) -> TrackPatches {
     if let Some(c) = t.play_count {
         p.info.push(("PLAYCOUNT", c.to_string()));
     }
+    if let Some(y) = t.year.filter(|y| (1000..=3000).contains(y)) {
+        // `patched_info` keeps the original month and day when the year is unchanged.
+        p.info.push(("RELEASE_DATE", format!("{y}/1/1")));
+    }
+    if let Some(kib) = t.file_size.filter(|s| *s >= 0).map(|s| s / 1024) {
+        p.info.push(("FILESIZE", kib.to_string()));
+    }
     if let Some((i, open)) = t.key.as_deref().and_then(key_index) {
         p.info.push(("KEY", open.to_owned()));
         p.key.push(("VALUE", i.to_string()));
@@ -822,6 +829,23 @@ fn patched(
         }
     }
     Ok(out)
+}
+
+/// `patch` for an original `INFO`: our `RELEASE_DATE` (year only, `Y/1/1`) is dropped when the
+/// original already carries that year, so its month and day survive.
+fn patched_info(orig: &BytesStart<'_>, patch: &Patch) -> Result<BytesStart<'static>> {
+    let same_year = |ours: &str| {
+        get(&attrs(orig).unwrap_or_default(), "RELEASE_DATE")
+            .and_then(|v| v.split('/').next().map(str::trim))
+            .zip(ours.split('/').next())
+            .is_some_and(|(a, b)| a == b)
+    };
+    let kept: Patch = patch
+        .iter()
+        .filter(|(k, v)| !(*k == "RELEASE_DATE" && same_year(v)))
+        .cloned()
+        .collect();
+    patched("INFO", Some(orig), &kept)
 }
 
 fn put<W: Write>(w: &mut Writer<W>, ev: Event<'_>) -> Result<()> {
@@ -951,7 +975,12 @@ fn write_patched_entry<W: Write>(
                 match child_patch(&n, &p).filter(|_| depth == 1) {
                     Some((k, patch)) => {
                         seen.push(k);
-                        put(w, Event::Start(patched(&n, Some(&e), patch)?))?;
+                        let ev = if k == "INFO" {
+                            patched_info(&e, patch)?
+                        } else {
+                            patched(&n, Some(&e), patch)?
+                        };
+                        put(w, Event::Start(ev))?;
                     }
                     None => put(w, Event::Start(e))?,
                 }
@@ -972,7 +1001,12 @@ fn write_patched_entry<W: Write>(
                 match child_patch(&n, &p).filter(|_| depth == 1) {
                     Some((k, patch)) => {
                         seen.push(k);
-                        put(w, Event::Empty(patched(&n, Some(&e), patch)?))?;
+                        let ev = if k == "INFO" {
+                            patched_info(&e, patch)?
+                        } else {
+                            patched(&n, Some(&e), patch)?
+                        };
+                        put(w, Event::Empty(ev))?;
                     }
                     None => put(w, Event::Empty(e))?,
                 }

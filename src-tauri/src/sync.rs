@@ -922,15 +922,37 @@ fn export_serato(
         backup_serato(&originals, backups).map_err(|e| job_fail("errors.backup_failed")(&e))?;
     ctx.checkpoint()?;
 
+    let (verify, rolled_back) =
+        apply_serato_files(dir, &plan.files, &originals, |d| read_serato(d).is_ok());
+    Ok(ExportReport {
+        open_app_to_finish: verify.ok && !plan.files.is_empty(),
+        verify,
+        rolled_back,
+        backup_file: backup_name,
+        remove_in_rekordbox: Vec::new(),
+        other_drive: u32::try_from(plan.other_drive.len()).unwrap_or(u32::MAX),
+    })
+}
+
+/// Serato: write the planned files → verify every one reads back byte for byte and the folder
+/// still parses (`parses`, a parameter so the gate can force a mismatch) → on a mismatch put each
+/// planned file back to its original bytes, or remove it when it is new (SAFE-02). Returns the
+/// report and whether a restore happened and succeeded.
+fn apply_serato_files(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+    originals: &[(String, &[u8])],
+    parses: impl FnOnce(&Path) -> bool,
+) -> (VerifyReport, bool) {
     let original_of = |rel: &str| {
         originals
             .iter()
-            .find(|(r, _)| r.eq_ignore_ascii_case(rel) || r.to_lowercase() == rel.to_lowercase())
+            .find(|(r, _)| r.to_lowercase() == rel.to_lowercase())
             .map(|(_, b)| *b)
     };
     let restore = || {
         let mut ok = true;
-        for (rel, _) in &plan.files {
+        for (rel, _) in files {
             let path = dir.join(rel);
             ok &= match original_of(rel) {
                 Some(bytes) => replace_file(&path, |w| w.write_all(bytes)).is_ok(),
@@ -940,7 +962,7 @@ fn export_serato(
         ok
     };
     let mut written = Ok(());
-    for (rel, bytes) in &plan.files {
+    for (rel, bytes) in files {
         let path = dir.join(rel);
         written = path
             .parent()
@@ -950,7 +972,6 @@ fn export_serato(
             break;
         }
     }
-    // Verify (SAFE-02): every planned file reads back byte for byte and the folder parses.
     let verify = if let Err(e) = written {
         tracing::warn!(error = %e, "serato write failed");
         VerifyReport {
@@ -959,15 +980,14 @@ fn export_serato(
         }
     } else {
         let mut mismatches = Vec::new();
-        let differ = plan
-            .files
+        let differ = files
             .iter()
             .filter(|(rel, bytes)| read_capped(&dir.join(rel)).ok().as_deref() != Some(bytes))
             .count();
         if differ > 0 {
             mismatches.push(format!("sync.verify.fileContents:{differ}"));
         }
-        if read_serato(dir).is_err() {
+        if !parses(dir) {
             mismatches.push("sync.verify.unreadable".into());
         }
         VerifyReport {
@@ -976,14 +996,30 @@ fn export_serato(
         }
     };
     let rolled_back = !verify.ok && restore();
-    Ok(ExportReport {
-        open_app_to_finish: verify.ok && !plan.files.is_empty(),
-        verify,
-        rolled_back,
-        backup_file: backup_name,
-        remove_in_rekordbox: Vec::new(),
-        other_drive: u32::try_from(plan.other_drive.len()).unwrap_or(u32::MAX),
-    })
+    (verify, rolled_back)
+}
+
+/// Write → verify by reading back (SAFE-02) → restore `original` byte for byte on a mismatch
+/// (or remove the file when there was none). `verify` is a parameter so the gate can force a
+/// mismatch. Returns the report and whether a restore happened and succeeded.
+fn write_verify_restore(
+    app: DjApp,
+    converted: &Snapshot,
+    original: Option<&[u8]>,
+    mirror: bool,
+    path: &Path,
+    verify: impl FnOnce(&Snapshot, &Path) -> VerifyReport,
+) -> std::io::Result<(VerifyReport, bool)> {
+    write_target(app, converted, original, mirror, path)?;
+    let report = verify(converted, path);
+    let mut rolled_back = false;
+    if !report.ok {
+        rolled_back = match original {
+            Some(bytes) => replace_file(path, |w| w.write_all(bytes)).is_ok(),
+            None => std::fs::remove_file(path).is_ok(),
+        };
+    }
+    Ok((report, rolled_back))
 }
 
 /// Export to a single-file target (XML/NML): backup → write → verify → restore on mismatch.
@@ -1036,23 +1072,21 @@ fn export_file(
     }
     // Last chance for a UI Cancel to stop before the target is touched.
     ctx.checkpoint()?;
-    write_target(app, &converted, original.as_deref(), opts.mirror, path)
-        .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
-    // Verify by reading back (SAFE-02); restore the backup on a mismatch.
-    let verify = match parse(Some(app), SourceKind::Library, path) {
-        Ok(actual) => cf_formats::sync::verify(&converted, &actual),
-        Err(_) => VerifyReport {
-            ok: false,
-            mismatches: vec!["sync.verify.unreadable".into()],
+    let (verify, rolled_back) = write_verify_restore(
+        app,
+        &converted,
+        original.as_deref(),
+        opts.mirror,
+        path,
+        |expected, p| match parse(Some(app), SourceKind::Library, p) {
+            Ok(actual) => cf_formats::sync::verify(expected, &actual),
+            Err(_) => VerifyReport {
+                ok: false,
+                mismatches: vec!["sync.verify.unreadable".into()],
+            },
         },
-    };
-    let mut rolled_back = false;
-    if !verify.ok {
-        rolled_back = match &original {
-            Some(bytes) => replace_file(path, |w| w.write_all(bytes)).is_ok(),
-            None => std::fs::remove_file(path).is_ok(),
-        };
-    }
+    )
+    .map_err(|e| job_fail("errors.sync_write_failed")(&e))?;
     let remove_in_rekordbox = if app == DjApp::Rekordbox {
         db.archived_linked(app).unwrap_or_default()
     } else {
@@ -1125,4 +1159,183 @@ pub(crate) fn sync_export(
 #[specta::specta]
 pub(crate) fn sync_last_report(state: State<'_, AppState>) -> Option<ExportReport> {
     lock(&state.sync).report.clone()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // tests
+mod gate_safety {
+    //! Release gate step 3 (SAFE-01/02): a verify mismatch restores the target byte for byte.
+    use super::*;
+    use cf_core::snapshot::SnapTrack;
+
+    fn snap(titles: &[&str]) -> Snapshot {
+        Snapshot {
+            tracks: titles
+                .iter()
+                .map(|t| SnapTrack {
+                    external_id: format!("/m/{t}.mp3"),
+                    path: Some(format!("/m/{t}.mp3")),
+                    title: Some((*t).to_owned()),
+                    ..SnapTrack::default()
+                })
+                .collect(),
+            ..Snapshot::default()
+        }
+    }
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("cf-gate-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn serato_mismatch_restores_files_and_removes_new_ones() {
+        let d = dir("serato");
+        let existing = d.join("Subcrates").join("A.crate");
+        std::fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        let before = b"original crate bytes".to_vec();
+        std::fs::write(&existing, &before).unwrap();
+        let originals = vec![("Subcrates/A.crate".to_owned(), before.as_slice())];
+        let files = vec![
+            ("Subcrates/A.crate".to_owned(), b"new crate".to_vec()),
+            ("Subcrates/B.crate".to_owned(), b"brand new".to_vec()),
+        ];
+        let (report, rolled_back) = apply_serato_files(&d, &files, &originals, |_| false);
+        assert!(!report.ok);
+        assert!(rolled_back);
+        assert_eq!(std::fs::read(&existing).unwrap(), before);
+        assert!(!d.join("Subcrates").join("B.crate").exists());
+
+        let (report, rolled_back) = apply_serato_files(&d, &files, &originals, |_| true);
+        assert!(report.ok, "{:?}", report.mismatches);
+        assert!(!rolled_back);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"new crate");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn failing(_: &Snapshot, _: &Path) -> VerifyReport {
+        VerifyReport {
+            ok: false,
+            mismatches: vec!["sync.verify.forced".into()],
+        }
+    }
+
+    #[test]
+    fn verify_mismatch_restores_original_bytes() {
+        for (app, file) in [
+            (DjApp::Rekordbox, "rekordbox.xml"),
+            (DjApp::Traktor, "collection.nml"),
+        ] {
+            let d = dir(app.key());
+            let path = d.join(file);
+            // The target as the DJ app last saved it (written by our own adapter).
+            write_target(app, &snap(&["old"]), None, false, &path).unwrap();
+            let before = std::fs::read(&path).unwrap();
+
+            let (report, rolled_back) = write_verify_restore(
+                app,
+                &snap(&["old", "new"]),
+                Some(&before),
+                false,
+                &path,
+                failing,
+            )
+            .unwrap();
+            assert!(!report.ok && rolled_back, "{app:?}");
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                before,
+                "{app:?} byte-identical"
+            );
+
+            // A real read-back comparison that disagrees (expected differs from what was written).
+            let other = snap(&["somebody else"]);
+            let (report, rolled_back) = write_verify_restore(
+                app,
+                &snap(&["old", "new"]),
+                Some(&before),
+                false,
+                &path,
+                |_, p| {
+                    let actual = parse(Some(app), SourceKind::Library, p).unwrap();
+                    cf_formats::sync::verify(&other, &actual)
+                },
+            )
+            .unwrap();
+            assert!(!report.ok && rolled_back, "{app:?} real mismatch");
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+
+            // No leftover temp files next to the target.
+            let names: Vec<_> = std::fs::read_dir(&d)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(names.len(), 1, "{names:?}");
+
+            // A matching verify keeps the new file.
+            let (report, rolled_back) = write_verify_restore(
+                app,
+                &snap(&["old", "new"]),
+                Some(&before),
+                false,
+                &path,
+                |expected, p| {
+                    let actual = parse(Some(app), SourceKind::Library, p).unwrap();
+                    cf_formats::sync::verify(expected, &actual)
+                },
+            )
+            .unwrap();
+            assert!(report.ok, "{:?}", report.mismatches);
+            assert!(!rolled_back);
+            assert_ne!(std::fs::read(&path).unwrap(), before);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn mismatch_on_a_new_target_removes_it() {
+        let d = dir("fresh");
+        let path = d.join("rekordbox.xml");
+        let (_, rolled_back) =
+            write_verify_restore(DjApp::Rekordbox, &snap(&["a"]), None, false, &path, failing)
+                .unwrap();
+        assert!(rolled_back && !path.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn merge_never_deletes_and_mirror_needs_the_flag() {
+        let theirs = snap(&["keep", "extra"]);
+        let ours = snap(&["keep"]);
+        let (_, merge) = cf_formats::sync::convert(
+            &ours,
+            Some(&theirs),
+            DjApp::Rekordbox,
+            &SyncOptions::default(),
+        );
+        assert_eq!((merge.tracks_removed, merge.playlists_removed), (0, 0));
+        let mirror_opts = SyncOptions {
+            mirror: true,
+            ..SyncOptions::default()
+        };
+        let (_, mirror) =
+            cf_formats::sync::convert(&ours, Some(&theirs), DjApp::Rekordbox, &mirror_opts);
+        assert_eq!(mirror.tracks_removed, 1);
+
+        // Traktor: the entry only the target has survives a Merge write, goes in Mirror.
+        let d = dir("mirror");
+        let path = d.join("collection.nml");
+        write_target(DjApp::Traktor, &theirs, None, false, &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        for (mirror, expect_extra) in [(false, true), (true, false)] {
+            let p = d.join(format!("out-{mirror}.nml"));
+            std::fs::copy(&path, &p).unwrap();
+            write_target(DjApp::Traktor, &ours, Some(&original), mirror, &p).unwrap();
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert_eq!(text.contains("extra.mp3"), expect_extra, "mirror={mirror}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

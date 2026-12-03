@@ -78,6 +78,8 @@ fn input(s: &FixSource) -> FixInput {
         comment: s.comment.clone(),
         year: s.year,
         bpm: s.bpm,
+        mix: s.mix.clone(),
+        release_date: s.release_date.clone(),
         file_stem: std::path::Path::new(&s.path)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -99,6 +101,7 @@ fn edit_field(field: FixField) -> EditField {
         FixField::Comment => EditField::Comment,
         FixField::Year => EditField::Year,
         FixField::Bpm => EditField::Bpm,
+        FixField::Mix => EditField::Mix,
     }
 }
 

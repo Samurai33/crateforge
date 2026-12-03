@@ -7,6 +7,7 @@ use std::path::Path;
 use cf_core::key::parse_key;
 use lofty::{
     config::{GlobalOptions, ParseOptions, ParsingMode},
+    file::FileType,
     picture::PictureType,
     prelude::*,
     probe::Probe,
@@ -83,13 +84,21 @@ pub fn read_tags_and_cover(path: &Path) -> Result<(TrackTags, Option<Vec<u8>>), 
 }
 
 fn read(path: &Path, cover: bool) -> Result<(TrackTags, Option<Vec<u8>>), ReadError> {
-    let options = ParseOptions::new()
+    let mut options = ParseOptions::new()
         .read_cover_art(cover)
         .parsing_mode(ParsingMode::Relaxed);
-    let tagged = Probe::open(path)
+    let probe = Probe::open(path)
         .map_err(|_| ReadError::Unsupported)?
+        .guess_file_type()?;
+    // Gate fuzzing: lofty 0.25.5's raw ADTS (AAC) frame scan can loop forever on a crafted
+    // 60-byte file (whatever its extension, the content is sniffed). Tags of raw .aac files are
+    // still read; their duration/bitrate stay unknown until analysis decodes them (M4A is MP4,
+    // not affected).
+    if probe.file_type() == Some(FileType::Aac) {
+        options = options.read_properties(false);
+    }
+    let tagged = probe
         .options(options)
-        .guess_file_type()?
         .read()
         .map_err(|_| ReadError::Unsupported)?;
 

@@ -337,7 +337,7 @@ fn run<F>(
     F: FnOnce(&JobCtx) -> Result<(), JobError>,
 {
     // Hold the global write lock for the whole job; poisoning only means a previous job panicked.
-    let _write = (mode == JobMode::Write).then(|| {
+    let write = (mode == JobMode::Write).then(|| {
         shared
             .write_lock
             .lock()
@@ -365,6 +365,9 @@ fn run<F>(
     }))
     .unwrap_or_else(|_| Err(JobError::failed("errors.internal", "job panicked")));
 
+    // Release the write lock before announcing the end: a caller reacting to `Done`/`Failed`
+    // (undo, the next write job) must not find the lock still held and answer `busy`.
+    drop(write);
     shared.update(id, |j| match &result {
         Ok(()) => j.state = JobState::Done,
         Err(JobError::Cancelled) => j.state = JobState::Cancelled,

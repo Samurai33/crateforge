@@ -155,6 +155,9 @@ pub(crate) struct Scope {
     /// Expression for [`TrackRow::entry`] (playlist position) or `NULL`.
     pub entry: &'static str,
     pub playlist: bool,
+    /// The search's free-text condition: (index in `filter.conditions`, index of its FTS5 query
+    /// in `filter.params`), for [`dense_search`].
+    pub fts: Option<(usize, usize)>,
 }
 
 impl Scope {
@@ -187,6 +190,7 @@ pub(crate) fn scope(conn: &Connection, q: &TrackQuery) -> Result<Scope> {
         filter: Filter::default(),
         entry: "NULL",
         playlist: false,
+        fts: None,
     };
     if let ListSource::List { id } = q.source {
         if !(id.is_finite() && (1.0..=9_007_199_254_740_991.0).contains(&id) && id.fract() == 0.0) {
@@ -225,6 +229,12 @@ pub(crate) fn scope(conn: &Connection, q: &TrackQuery) -> Result<Scope> {
             _ => return Err(DbError::Invalid("list not found")),
         }
     }
+    scope.fts = crate::query::free_text_slot(&search).map(|(cond, param)| {
+        (
+            cond + scope.filter.conditions.len(),
+            param + scope.filter.params.len(),
+        )
+    });
     scope.filter.conditions.extend(search.conditions);
     scope.filter.params.extend(search.params);
     Ok(scope)
@@ -472,8 +482,11 @@ impl Db {
             // statements must not shift the window against the rows).
             let snapshot = conn.unchecked_transaction()?;
             let scope = scope(conn, q)?;
-            let (total, total_duration_ms) = self.count_cached(conn, &scope)?;
-            let rows = rows(conn, q, &scope)?;
+            // Same rows, same order: only how the free-text match is evaluated changes.
+            let dense = dense_search(conn, &scope)?;
+            let run = dense.as_ref().unwrap_or(&scope);
+            let (total, total_duration_ms) = self.count_cached(conn, &scope, run)?;
+            let rows = rows(conn, q, run)?;
             let missing: i64 = conn
                 .prepare_cached(
                     "SELECT count(*) FROM track WHERE missing = 1 AND date_archived IS NULL",
@@ -584,10 +597,10 @@ pub(crate) struct CountCache {
 }
 
 impl Db {
-    /// [`count`], reused while no write has committed since and the query text and values match.
-    /// Queries that depend on the clock (smartlist "this week", "added in the last N days") are
-    /// never cached.
-    fn count_cached(&self, conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
+    /// [`count`] of `run`, reused while no write has committed since and the query text and
+    /// values of `scope` (the same query before [`dense_search`]) match. Queries that depend on
+    /// the clock (smartlist "this week", "added in the last N days") are never cached.
+    fn count_cached(&self, conn: &Connection, scope: &Scope, run: &Scope) -> Result<(u32, f64)> {
         let key = format!(
             "{}|{}|{:?}",
             scope.from,
@@ -595,7 +608,7 @@ impl Db {
             scope.filter.params
         );
         if key.contains("'now'") || key.contains("unixepoch()") {
-            return count(conn, scope);
+            return count(conn, run);
         }
         // Read the generation before the query: a commit that lands meanwhile makes the stored
         // stamp older than the data, which only invalidates sooner.
@@ -612,7 +625,7 @@ impl Db {
                 return Ok(*totals);
             }
         }
-        let totals = count(conn, scope)?;
+        let totals = count(conn, run)?;
         *self
             .count_cache
             .lock()
@@ -625,11 +638,15 @@ impl Db {
 
 /// Rows matching the scope and their total duration (ms), in one query.
 fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
-    // The unfiltered library (the common page): count the live tracks from a covering index
-    // instead of scanning the table (the planner doesn't pick it on its own).
+    // The unfiltered library (the common page) and a broad search of it: count the live tracks
+    // from a covering index (`duration_ms` + rowid) instead of reading the table (the planner
+    // doesn't pick it on its own).
+    let conditions = &scope.filter.conditions;
     let plain = scope.from == "track t"
-        && scope.filter.conditions.len() == 1
-        && scope.filter.conditions[0] == crate::query::LIVE_SQL;
+        && conditions.iter().any(|c| c == crate::query::LIVE_SQL)
+        && conditions
+            .iter()
+            .all(|c| c == crate::query::LIVE_SQL || c == ID_SET_SQL);
     let generic = || {
         format!(
             "SELECT count(*), total(t.duration_ms) FROM {} {}",
@@ -647,15 +664,107 @@ fn count(conn: &Connection, scope: &Scope) -> Result<(u32, f64)> {
     };
     let (n, ms) = if plain {
         // A library missing the V8 index (tampered DB) falls back to the plain query.
-        run(
-            "SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration \
-             WHERE t.date_archived IS NULL",
-        )
+        run(&format!(
+            "SELECT count(*), total(t.duration_ms) FROM track t INDEXED BY track_live_duration {}",
+            scope.filter.where_clause()
+        ))
         .or_else(|_| run(&generic()))?
     } else {
         run(&generic())?
     };
     Ok((u32::try_from(n).unwrap_or(u32::MAX), ms))
+}
+
+/// Probe of a track-id bitset (see [`dense_search`]): `cf_id_in(bits, id)`.
+const ID_SET_SQL: &str = "cf_id_in(?, t.id)";
+/// A search matching fewer than 1 in this many tracks keeps the plain `IN (FTS)` query: looking
+/// up its few rows beats a pass over the whole library.
+const DENSE_SHARE: i64 = 10;
+/// Largest track id a bitset is built for (1 MiB); past it, the plain query.
+const MAX_SET_ID: i64 = 1 << 23;
+
+/// Registers `cf_id_in(bits, id)`: whether bit `id` is set in the blob `bits` (LSB first).
+/// Anything else (not a blob, not an integer, out of range) is `false`. Direct use only: schema
+/// objects (triggers, views) can't call it.
+pub(crate) fn register_id_set(conn: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    use rusqlite::types::ValueRef;
+    conn.create_scalar_function(
+        "cf_id_in",
+        2,
+        FunctionFlags::SQLITE_UTF8
+            | FunctionFlags::SQLITE_DETERMINISTIC
+            | FunctionFlags::SQLITE_DIRECTONLY,
+        |ctx| {
+            let (ValueRef::Blob(bits), ValueRef::Integer(id)) = (ctx.get_raw(0), ctx.get_raw(1))
+            else {
+                return Ok(false);
+            };
+            Ok(usize::try_from(id).is_ok_and(|i| {
+                bits.get(i / 8)
+                    .is_some_and(|byte| byte & (1 << (i % 8)) != 0)
+            }))
+        },
+    )
+}
+
+/// A broad free-text search (the first keys of a word match much of the library) evaluated once:
+/// the FTS5 query runs here into a bitset of track ids, and the scope's `IN (FTS)` condition
+/// becomes a probe of it, so the count and the window walk an index instead of running the
+/// match twice and looking up every matching row. Same snapshot, same set: identical rows and
+/// totals. `None` keeps the scope as is (no free text, a narrow match, odd ids).
+fn dense_search(conn: &Connection, scope: &Scope) -> Result<Option<Scope>> {
+    let Some((at, param)) = scope.fts else {
+        return Ok(None);
+    };
+    let Some(SqlValue::Text(term)) = scope.filter.params.get(param) else {
+        return Ok(None);
+    };
+    let (min_id, max_id): (Option<i64>, Option<i64>) = conn
+        // Two subqueries: `min` and `max` together in one SELECT scan the table.
+        .prepare_cached("SELECT (SELECT min(id) FROM track), (SELECT max(id) FROM track)")?
+        .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (Some(min_id), Some(max_id)) = (min_id, max_id) else {
+        return Ok(None);
+    };
+    if min_id < 0 || max_id > MAX_SET_ID {
+        return Ok(None);
+    }
+    let Ok(len) = usize::try_from(max_id / 8 + 1) else {
+        return Ok(None);
+    };
+    let mut bits = vec![0u8; len];
+    let mut hits: i64 = 0;
+    let mut stmt = conn.prepare_cached("SELECT rowid FROM track_fts WHERE track_fts MATCH ?1")?;
+    let mut matched = stmt.query([term])?;
+    while let Some(row) = matched.next()? {
+        // Track ids are within [min, max]: an index entry outside can't match a row anyway.
+        let Ok(id) = usize::try_from(row.get::<_, i64>(0)?) else {
+            continue;
+        };
+        if let Some(byte) = bits.get_mut(id / 8) {
+            *byte |= 1 << (id % 8);
+            hits += 1;
+        }
+    }
+    if hits * DENSE_SHARE < max_id - min_id + 1 {
+        return Ok(None);
+    }
+    let mut filter = scope.filter.clone();
+    let (Some(slot_sql), Some(slot_arg)) =
+        (filter.conditions.get_mut(at), filter.params.get_mut(param))
+    else {
+        return Ok(None);
+    };
+    ID_SET_SQL.clone_into(slot_sql);
+    *slot_arg = SqlValue::Blob(bits);
+    Ok(Some(Scope {
+        from: scope.from,
+        filter,
+        entry: scope.entry,
+        playlist: scope.playlist,
+        fts: None,
+    }))
 }
 
 /// The grid window: ids (and playlist positions) first, from the narrowest index that gives the
@@ -762,4 +871,100 @@ fn rows_of(conn: &Connection, ids: &str) -> Result<Vec<TrackRow>> {
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // tests
+mod tests {
+    use rusqlite::params;
+
+    use super::*;
+
+    /// The bitset path (PERF-01) gives exactly the rows, order and totals of the plain
+    /// `IN (FTS)` query, for dense and narrow matches, sorts, offsets and other conditions.
+    #[test]
+    fn dense_search_matches_plain_query() {
+        let dir = std::env::temp_dir().join(format!("cf-db-dense-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lib.db");
+        let _ = std::fs::remove_file(&path);
+        let db = Db::open(&path).unwrap();
+        db.write(|tx| {
+            const TITLES: [&str; 5] = ["Bass Line", "Deep Blue", "Echo", "bolt", "Zebra"];
+            for i in 0..400_i64 {
+                tx.execute(
+                    "INSERT INTO track (path, path_lc, title, artist, duration_ms, bpm,
+                       date_added, date_modified, date_archived)
+                     VALUES (?1, ?1, ?2, ?3, ?4, ?5, 0, 0, ?6)",
+                    params![
+                        format!("/m/{i}.mp3"),
+                        TITLES[usize::try_from(i % 5).unwrap()],
+                        format!("Artist {}", i % 7),
+                        1000 + i,
+                        120 + i % 9,
+                        (i % 11 == 0).then_some(1_i64),
+                    ],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let sorts = [
+            vec![],
+            vec![SortSpec {
+                column: TrackColumn::Title,
+                descending: false,
+            }],
+            vec![SortSpec {
+                column: TrackColumn::Bpm,
+                descending: true,
+            }],
+        ];
+        let mut dense_used = 0;
+        for search in [
+            "b",
+            "bo",
+            "zeb",
+            "b bpm:121-125",
+            "b is:archived",
+            "-e b",
+            "q",
+        ] {
+            for sort in &sorts {
+                for offset in [0, 37, 390] {
+                    let q = TrackQuery {
+                        offset,
+                        limit: 50,
+                        sort: sort.clone(),
+                        search: Some(search.to_owned()),
+                        source: ListSource::Library,
+                    };
+                    let (plain, dense) = db
+                        .read(|conn| {
+                            let s = scope(conn, &q)?;
+                            let d = dense_search(conn, &s)?;
+                            let ids = |r: Vec<TrackRow>| r.iter().map(|r| r.id).collect::<Vec<_>>();
+                            let plain = (count(conn, &s)?, ids(rows(conn, &q, &s)?));
+                            let dense = d
+                                .map(|d| {
+                                    Ok::<_, DbError>((count(conn, &d)?, ids(rows(conn, &q, &d)?)))
+                                })
+                                .transpose()?;
+                            Ok((plain, dense))
+                        })
+                        .unwrap();
+                    if let Some(dense) = dense {
+                        dense_used += 1;
+                        assert_eq!(dense, plain, "{search} {sort:?} {offset}");
+                    }
+                    let page = db.track_page(&q).unwrap();
+                    let got: Vec<f64> = page.rows.iter().map(|r| r.id).collect();
+                    assert_eq!(((page.total, page.total_duration_ms), got), plain);
+                }
+            }
+        }
+        assert!(dense_used > 0);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

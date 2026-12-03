@@ -490,9 +490,41 @@ fn exclude(nodes: Vec<SnapNode>, prefix: &str) -> Vec<SnapNode> {
         .collect()
 }
 
+fn prune(nodes: &mut [SnapNode], gone: &HashSet<String>) {
+    for node in nodes {
+        match node {
+            SnapNode::Folder { children, .. } => prune(children, gone),
+            SnapNode::Playlist { entries, .. } => entries.retain(|e| !gone.contains(e)),
+        }
+    }
+}
+
+/// Removes tracks that have no local path, and their playlist entries. Returns how many.
+fn drop_pathless(snap: &mut Snapshot) -> usize {
+    let gone: HashSet<String> = snap
+        .tracks
+        .iter()
+        .filter(|t| t.path.is_none())
+        .map(|t| t.external_id.clone())
+        .collect();
+    if gone.is_empty() {
+        return 0;
+    }
+    snap.tracks.retain(|t| t.path.is_some());
+    prune(&mut snap.playlists, &gone);
+    gone.len()
+}
+
+/// More than one tempo among a track's grid markers (a fluid grid that isn't a single BPM).
+fn has_tempo_changes(grid: &[cf_core::snapshot::GridMarker]) -> bool {
+    grid.windows(2).any(|w| (w[0].bpm - w[1].bpm).abs() > 0.005)
+}
+
 fn lost_fields(app: DjApp) -> Vec<String> {
     let names: &[&str] = match app {
-        DjApp::Rekordbox | DjApp::Traktor => &["albumArtist"],
+        DjApp::Rekordbox => &["albumArtist"],
+        // NML cues carry no color (hot cue colors are fixed by type in Traktor).
+        DjApp::Traktor => &["albumArtist", "cueColors"],
         DjApp::AppleMusic => &["cues", "grid"],
         _ => &[],
     };
@@ -633,6 +665,13 @@ pub fn convert(
     let caps = caps(app);
     let their_tracks = tracks_by_key(theirs);
     let mut out = ours.clone();
+    // Targets with no way to hold a track without a file (LIB-26): leave streaming references
+    // out instead of failing the post-write verify (SAFE-02) and rolling the whole export back.
+    let streaming_dropped = if matches!(app, DjApp::Traktor | DjApp::Serato) {
+        drop_pathless(&mut out)
+    } else {
+        0
+    };
     let linked = adopt_links(&mut out, theirs);
     let their_by_id: HashMap<&str, &SnapTrack> = theirs
         .map(|s| {
@@ -662,6 +701,13 @@ pub fn convert(
     summary.cues_written = written;
     summary.cue_warnings = tally.warnings();
     summary.fields_lost = lost_fields(app);
+    if streaming_dropped > 0 {
+        summary.fields_lost.push("streamingReferences".to_owned());
+    }
+    // NML stores one BPM per track plus anchors: tempo changes inside a track collapse (SYNC-19).
+    if app == DjApp::Traktor && out.tracks.iter().any(|t| has_tempo_changes(&t.grid)) {
+        summary.fields_lost.push("tempoChanges".to_owned());
+    }
     diff(&out, theirs, &linked, opts.mirror, &mut summary);
     (out, summary)
 }

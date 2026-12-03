@@ -1,0 +1,101 @@
+# Release gate step 6 (TESTING.md, SECURITY.md §3): one libFuzzer target per Beta 1 parser.
+# Own workspace (needs nightly + cargo-fuzz); see fuzz/README.md.
+[package]
+name = "cf-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+cf-formats = { path = "../crates/cf-formats" }
+cf-tags = { path = "../crates/cf-tags" }
+cf-audio = { path = "../crates/cf-audio" }
+cf-db = { path = "../crates/cf-db" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "serato_db"
+path = "fuzz_targets/serato_db.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "markers2"
+path = "fuzz_targets/markers2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "beatgrid"
+path = "fuzz_targets/beatgrid.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "traktor_nml"
+path = "fuzz_targets/traktor_nml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rekordbox_xml"
+path = "fuzz_targets/rekordbox_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "apple_xml"
+path = "fuzz_targets/apple_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "m3u"
+path = "fuzz_targets/m3u.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "waveform_cache"
+path = "fuzz_targets/waveform_cache.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tags"
+path = "fuzz_targets/tags.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "audio_check"
+path = "fuzz_targets/audio_check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "query"
+path = "fuzz_targets/query.rs"
+test = false
+doc = false
+bench = false
+

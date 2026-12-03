@@ -905,6 +905,30 @@ fn write_database(
     }
 }
 
+/// A folder that only holds smart crates reads back as an empty parent crate that never existed
+/// in Serato: don't create it (a no-op export must leave Serato's files alone).
+fn drop_smart_parents(lists: &mut Vec<(String, Vec<String>)>, original: &Files) {
+    let smart_parents: HashSet<String> = original
+        .smart
+        .iter()
+        .flat_map(|(n, _)| {
+            let parts: Vec<&str> = n.split(SMART_SEP).collect();
+            (1..parts.len())
+                .map(|k| parts[..k].join(CRATE_SEP).to_lowercase())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let crates: HashSet<String> = original
+        .crates
+        .iter()
+        .map(|(n, _)| n.to_lowercase())
+        .collect();
+    lists.retain(|(name, entries)| {
+        let lc = name.to_lowercase();
+        !(entries.is_empty() && smart_parents.contains(&lc) && !crates.contains(&lc))
+    });
+}
+
 /// Plans the legacy files for `snap` (our converted snapshot) over `original`. Merge only
 /// (SAFE-01): tracks are added or updated, never removed; the crates we export are replaced by
 /// our contents; every other crate, smart crate and record is left as it is.
@@ -955,6 +979,7 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
         .map(|(n, _)| n.replace(SMART_SEP, CRATE_SEP).to_lowercase())
         .collect();
     lists.retain(|(name, _)| !written.contains(&name.to_lowercase()));
+    drop_smart_parents(&mut lists, original);
     for (name, entries) in &lists {
         // Two lists with the same path (same names): the first wins, like a file system would.
         if !written.insert(name.to_lowercase()) {

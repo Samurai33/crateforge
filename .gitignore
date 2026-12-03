@@ -12,3 +12,14 @@ bench/grid/src-tauri/target/
 bench/grid/src-tauri/gen/
 bench/grid/out.log
 bench/grid/out.log.json
+
+# Playwright (e2e/)
+test-results/
+playwright-report/
+e2e/.out/
+
+# cargo-fuzz (fuzz/)
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
