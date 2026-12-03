@@ -1132,6 +1132,11 @@ struct Plan<'a> {
     ext_to_key: HashMap<&'a str, String>,
 }
 
+fn nfc(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization as _;
+    s.nfc().collect()
+}
+
 fn plan<'a>(snap: &'a Snapshot, orig_keys: &HashSet<String>) -> Plan<'a> {
     let mut p = Plan {
         moved: HashMap::new(),
@@ -1140,6 +1145,9 @@ fn plan<'a>(snap: &'a Snapshot, orig_keys: &HashSet<String>) -> Plan<'a> {
         ext_to_key: HashMap::new(),
     };
     let mut taken: HashSet<String> = HashSet::new();
+    // macOS file names reach Traktor as NFD while our library stores NFC: the same file, so keys
+    // compare normalized and an existing entry keeps Traktor's own spelling.
+    let orig_by_nfc: HashMap<String, &String> = orig_keys.iter().map(|k| (nfc(k), k)).collect();
     for t in &snap.tracks {
         // `key` finds the original entry; `list_key` is what playlists reference.
         let mut list_key = None;
@@ -1152,7 +1160,10 @@ fn plan<'a>(snap: &'a Snapshot, orig_keys: &HashSet<String>) -> Plan<'a> {
                     let (v, d, f) = location_from_path(path);
                     location_key(&v, &d, &f)
                 })
-                .filter(|nk| *nk != t.external_id && !orig_keys.contains(nk));
+                .filter(|nk| {
+                    let n = nfc(nk);
+                    n != nfc(&t.external_id) && !orig_by_nfc.contains_key(&n)
+                });
             if let Some(nk) = moved
                 && taken.insert(nk.clone())
             {
@@ -1162,7 +1173,10 @@ fn plan<'a>(snap: &'a Snapshot, orig_keys: &HashSet<String>) -> Plan<'a> {
             t.external_id.clone()
         } else if let Some(path) = t.path.as_deref() {
             let (v, d, f) = location_from_path(path);
-            location_key(&v, &d, &f)
+            let key = location_key(&v, &d, &f);
+            orig_by_nfc
+                .get(&nfc(&key))
+                .map_or(key, |orig| (*orig).clone())
         } else {
             continue;
         };
@@ -1587,6 +1601,33 @@ mod tests {
         assert!(text.contains("KEY=\"C:/:New/:a.mp3\""));
         assert!(text.contains("VOLUMEID=\"C:\""));
         assert!(!text.contains("KEY=\"C:/:Users"));
+    }
+
+    /// macOS file names reach Traktor as NFD; our library stores paths NFC. The same file is not
+    /// a relocation (entry and playlist key stay Traktor's), and an unlinked track is no new entry.
+    #[test]
+    fn nfd_location_is_not_a_move() {
+        let nfd = FIXTURE
+            .replace("FILE=\"a.mp3\"", "FILE=\"Arrependidac\u{327}o.mp3\"")
+            .replace("Music/:a.mp3\"", "Music/:Arrependidac\u{327}o.mp3\"");
+        let nfc_path = "C:/Users/me/Music/Arrependida\u{e7}o.mp3";
+        // Linked track (external id = Traktor's key), path as our library stores it.
+        let mut a = read_str(&nfd).unwrap();
+        a.tracks[0].path = Some(nfc_path.to_owned());
+        let mut out = Vec::new();
+        write(&a, Some(nfd.as_bytes()), false, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(read(text.as_bytes()).unwrap().tracks.len(), 2);
+        assert!(
+            text.contains("Arrependidac\u{327}o.mp3"),
+            "Traktor's spelling kept"
+        );
+        assert!(!text.contains("Arrependida\u{e7}o.mp3"), "no NFC copy");
+        // Unlinked track (e.g. from a folder scan): matches the NFD entry, no duplicate.
+        a.tracks[0].external_id = "ours-1".into();
+        let mut out = Vec::new();
+        write(&a, Some(nfd.as_bytes()), false, &mut out).unwrap();
+        assert_eq!(read(out.as_slice()).unwrap().tracks.len(), 2);
     }
 
     #[test]

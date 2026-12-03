@@ -625,3 +625,26 @@ https://github.com/mookiejones/crateCraft/issues/379 ; https://github.com/mookie
 https://github.com/mookiejones/serato-listener ; https://github.com/xue-yuan/cratify ; https://github.com/peterjlay/crate-transfer ;
 https://github.com/LegendT/serato-crates-sync ; https://github.com/Venut-Technologies/serato-dj-mcp ;
 https://serato.com/forum/discussion/2069859 (4.0 removed library lock) ; local install: Serato DJ Pro 5.1.0.25, Windows 10.
+
+### 10.13 Serato DJ Pro 4.0.9 (macOS) measured (2026-12-02) [LOCAL]
+Real library on macOS 26.7, Serato DJ Pro 4.0.9.3054, read from private copies only (no write, Serato untouched):
+- `~/Library/Application Support/Serato/Library/` holds `master.sqlite`, `root.sqlite`, `beatport.sqlite`,
+  `tidal.sqlite`, `Backups/` (macOS path in §1.2 **confirmed** for 4.x). Both `master` and `root` have
+  `PRAGMA user_version` **202** and `journal_mode=delete` (master is not WAL on 4.0.9; §1.2 describes 5.x).
+  `root.asset` 6,928 rows, `master.asset` 18,313; `root.container` 61, `master.container` 246.
+- Legacy files: `database V2` 6.8 MB (6,928 tracks), 54 crates, no smart crates, `neworder.pref`. Our reader: 6,928
+  tracks, 52 top-level lists, no bad headers, `out_of_sync` empty (56 `last_seen_dbv2_library` rows).
+- **A parent crate can exist only in `neworder.pref`**: `Leo%%pop.crate`, `Leo%%Hip Hop.crate`, `Leo%%warme up.crate`
+  with no `Leo.crate`, and `[crate]Leo` listed before its children. Writing back must not create the parent file.
+- 191 tracks carry trailing spaces in text fields (`tsng`, `talb`, `tart`: `"Beyoncé "`). We read text trimmed, so
+  the writer must treat Serato's untrimmed text as equal or it rewrites those records on every export.
+- Both were found by an unchanged read → write on this library (2 files would have changed) and are fixed; after the
+  fix the plan is empty and re-read is identical (`unchanged_export_writes_nothing`). Writes on 202 stay off
+  (`SUPPORTED_SCHEMAS = [203]`): enabling them still needs the import-into-Serato proof of §10.9 on a 4.x library.
+- **Paths are NFD on macOS**: 1,691 of 6,928 `pfil` values carry combining marks (`Arrependidac\u0327o`), while our
+  library stores paths NFC (`track.path`). With a lowercase-only path key, an import → export would have appended
+  1,692 duplicate tracks and rewritten 31 crates. Paths now compare NFC + lowercase, and an existing track keeps
+  Serato's exact spelling in crates (`nfd_paths_match_our_nfc_paths`). The same file: Traktor keys compare NFC too.
+- In-file tags of 798 local files (795 MP3, 2 WAV, 1 M4A): all 782 Markers2 decode (3,303 cues); every non-empty
+  grid decodes. 25 MP3s carry an empty BeatGrid (7 bytes, 0 markers) = no grid.
+

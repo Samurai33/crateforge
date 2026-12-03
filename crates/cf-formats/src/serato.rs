@@ -283,8 +283,12 @@ pub fn safe_rel(rel: &str) -> bool {
 }
 
 /// Case-insensitive match key for a drive-relative path (Serato matches crate entries by path).
+/// How two paths are compared: case-insensitive (macOS and Windows file systems) and
+/// normalization-insensitive. macOS hands Serato NFD names (`Arrependidaço` as `c` + U+0327) while
+/// our library stores NFC: 1,691 of 6,928 tracks in a real 4.0.9 library (serato.md §10.13).
 fn path_key(rel: &str) -> String {
-    rel.to_lowercase()
+    use unicode_normalization::UnicodeNormalization as _;
+    rel.nfc().collect::<String>().to_lowercase()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -685,6 +689,10 @@ fn apply_fields(fields: &mut Vec<Rec>, t: &SnapTrack) -> bool {
     ];
     for (tag, value) in texts {
         if let Some(v) = value.map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            // We read text trimmed: Serato's `"Beyoncé "` is our `"Beyoncé"`, not an edit.
+            if first_text(fields, tag).is_some_and(|cur| cur.trim() == v) {
+                continue;
+            }
             changed |= set_text(fields, tag, v);
         }
     }
@@ -863,25 +871,29 @@ fn order_bytes(names: &[String]) -> Vec<u8> {
 fn write_database(
     snap: &Snapshot,
     original: &Files,
-    rel_by_id: &HashMap<&str, String>,
+    rel_by_id: &mut HashMap<&str, String>,
     plan: &mut WritePlan,
 ) -> Result<Option<Vec<u8>>> {
     let mut top = match &original.database {
         Some(db) => parse(db, limits::MAX_TRACKS + 64)?,
         None => vec![Rec::text(b"vrsn", DB_VERSION)],
     };
-    let mut index: HashMap<String, usize> = HashMap::new();
+    // Path key → (record index, Serato's exact `pfil` spelling).
+    let mut index: HashMap<String, (usize, String)> = HashMap::new();
     for (i, r) in top.iter().enumerate().filter(|(_, r)| r.is(b"otrk")) {
         if let Some(p) = text_field(&parse(&r.data, MAX_FIELDS)?, *b"pfil") {
-            index.entry(path_key(&p)).or_insert(i);
+            index.entry(path_key(&p)).or_insert((i, p));
         }
     }
     let mut changed = original.database.is_none();
     for t in &snap.tracks {
-        let Some(rel) = rel_by_id.get(t.external_id.as_str()) else {
+        let Some(rel) = rel_by_id.get_mut(t.external_id.as_str()) else {
             continue;
         };
-        if let Some(&i) = index.get(&path_key(rel)) {
+        if let Some((i, spelling)) = index.get(&path_key(rel)) {
+            let i = *i;
+            // Crates must name the track exactly as the database does (NFD on macOS).
+            rel.clone_from(spelling);
             let mut fields = parse(&top[i].data, MAX_FIELDS)?;
             if apply_fields(&mut fields, t) {
                 top[i].data = encode(&fields)?;
@@ -892,7 +904,7 @@ fn write_database(
             if top.len() >= limits::MAX_TRACKS {
                 return Err(FormatError::TooMany);
             }
-            index.insert(path_key(rel), top.len());
+            index.insert(path_key(rel), (top.len(), rel.clone()));
             top.push(Rec::new(b"otrk", encode(&new_track(rel, t))?));
             changed = true;
             plan.tracks_added += 1;
@@ -924,7 +936,7 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
         }
     }
 
-    if let Some(db) = write_database(snap, original, &rel_by_id, &mut plan)? {
+    if let Some(db) = write_database(snap, original, &mut rel_by_id, &mut plan)? {
         plan.files.push((DB_FILE.into(), db));
     }
 
@@ -961,6 +973,17 @@ pub fn write(snap: &Snapshot, original: &Files, root: &str) -> Result<WritePlan>
             continue;
         }
         let found = existing.get(&name.to_lowercase()).copied();
+        // A parent crate with no tracks of its own lives only in neworder.pref: Serato 4.0.9
+        // keeps `Leo%%pop.crate` with no `Leo.crate`. Creating one would be an edit nobody made.
+        let child_prefix = format!("{}{CRATE_SEP}", name.to_lowercase());
+        if found.is_none()
+            && entries.is_empty()
+            && lists
+                .iter()
+                .any(|(n, _)| n.to_lowercase().starts_with(&child_prefix))
+        {
+            continue;
+        }
         let header = match found {
             Some((_, bytes)) => {
                 let recs = parse(bytes, limits::MAX_PLAYLIST_ENTRIES + 1024)?;
@@ -1706,5 +1729,101 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["Z/2", "B:Music/a.flac"]);
+    }
+
+    /// Shapes seen in a real Serato DJ Pro 4.0.9 library (schema 202): text with trailing spaces
+    /// and a parent crate that exists only in neworder.pref. Writing back what we read must
+    /// change no file.
+    #[test]
+    fn unchanged_export_writes_nothing() {
+        let track = encode(&[
+            Rec::text(b"ttyp", "mp3"),
+            Rec::text(b"pfil", "Music/a.mp3"),
+            Rec::text(b"tsng", "Ai que gato Funk "),
+            Rec::text(b"tart", "Beyoncé "),
+        ])
+        .unwrap();
+        let db = encode(&[Rec::text(b"vrsn", DB_VERSION), Rec::new(b"otrk", track)]).unwrap();
+        let krate = |p: &str| {
+            encode(&[
+                Rec::text(b"vrsn", CRATE_VERSION),
+                Rec::new(b"otrk", encode(&[Rec::text(b"ptrk", p)]).unwrap()),
+            ])
+            .unwrap()
+        };
+        let files = Files {
+            database: Some(db),
+            crates: vec![
+                ("Leo%%Hip Hop".into(), krate("Music/a.mp3")),
+                ("Leo%%pop".into(), krate("Music/a.mp3")),
+            ],
+            smart: vec![],
+            order: Some(utf16(
+                "[begin record]\n[crate]Leo\n[crate]Leo%%pop\n[crate]Leo%%Hip Hop\n[end record]\n",
+            )),
+        };
+        let snap = read(&files, "/").unwrap();
+        assert_eq!(snap.tracks[0].artist.as_deref(), Some("Beyoncé"));
+        let plan = write(&snap, &files, "/").unwrap();
+        let changed: Vec<_> = plan.files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(changed.is_empty(), "no-op export changed {changed:?}");
+
+        // A real edit still lands, and a new parent with its own tracks still gets its file.
+        let mut edited = snap.clone();
+        edited.tracks[0].artist = Some("Beyoncé Knowles".into());
+        edited.playlists.push(SnapNode::Folder {
+            name: "New".into(),
+            children: vec![
+                SnapNode::Playlist {
+                    name: "New".into(),
+                    entries: vec![snap.tracks[0].external_id.clone()],
+                },
+                SnapNode::Playlist {
+                    name: "Kid".into(),
+                    entries: vec![],
+                },
+            ],
+        });
+        let plan = write(&edited, &files, "/").unwrap();
+        let changed: Vec<_> = plan.files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(changed.contains(&DB_FILE) && changed.contains(&"Subcrates/New.crate"));
+        assert_eq!(plan.tracks_updated, 1);
+    }
+
+    /// macOS gives Serato NFD paths; our library stores NFC. The same file must update in place,
+    /// and crates must name it with Serato's spelling, never as a second track.
+    #[test]
+    fn nfd_paths_match_our_nfc_paths() {
+        let nfd = "Music/Arrependidac\u{327}o.flac";
+        let nfc = "Music/Arrependida\u{e7}o.flac";
+        let track = encode(&[Rec::text(b"pfil", nfd), Rec::text(b"tsng", "A")]).unwrap();
+        let files = Files {
+            database: Some(
+                encode(&[Rec::text(b"vrsn", DB_VERSION), Rec::new(b"otrk", track)]).unwrap(),
+            ),
+            ..Files::default()
+        };
+        let snap = Snapshot {
+            tracks: vec![SnapTrack {
+                external_id: "1".into(),
+                path: Some(format!("/{nfc}")),
+                title: Some("B".into()),
+                ..SnapTrack::default()
+            }],
+            playlists: vec![SnapNode::Playlist {
+                name: "Forró".into(),
+                entries: vec!["1".into()],
+            }],
+            ..Snapshot::default()
+        };
+        let plan = write(&snap, &files, "/").unwrap();
+        assert_eq!((plan.tracks_added, plan.tracks_updated), (0, 1));
+        let (_, krate) = plan
+            .files
+            .iter()
+            .find(|(p, _)| p == "Subcrates/Forró.crate")
+            .unwrap();
+        let entries = crate_entries(&parse(krate, 100).unwrap()).unwrap();
+        assert_eq!(entries, [nfd]);
     }
 }

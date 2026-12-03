@@ -71,7 +71,12 @@ comfortably; WebKitGTK passes on CI and is marginal on software GL. → The grid
 > 30.7 fps, WebKitGTK 63.2 vs 63.0), while the macOS CI VM swung 25–60 fps across runs for the same grid. Decision:
 > (owner-approved) the bar is **enforced on WebKitGTK** (stable run to run) and **reported only on the macOS CI VM**; the real-hardware
 > Mac run listed under Consequences sets the macOS gate before Beta 1 (E12). Bench metrics are medians of 3 runs.
+> NOTE (2026-12-02, real hardware): `bench/grid` on an Apple M2 MacBook (8 GB, macOS 26.7, WKWebView, 1280×762 @2x),
+> 3 runs: steady **60 fps / p95 18 ms**, fling **60 fps** (p95 18 ms), keyboard PageDown 56.4–57.7 fps (p95 30–31 ms),
+> DOM nodes max 818–823. Identical on all 3 runs: the bar passes on a real Mac, and the CI VM's 25–60 fps swing is the VM,
+> not the grid. The macOS gate for E12 = this bar on real hardware; CI macOS stays report-only.
 
 ## Consequences
 - We own the grid's a11y — budgeted as its own epic (Beta 1) with VoiceOver/NVDA verification.
 - Re-run `spike/` on real hardware (M1 Mac, mid Windows laptop) before Beta 1; update the table above.
+  (Mac done 2026-12-02 with `bench/grid`, which replaced `spike/`: see the real-hardware note above. Windows still open.)

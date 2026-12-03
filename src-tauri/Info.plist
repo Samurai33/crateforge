@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the bundle's Info.plist by Tauri. The reasons macOS shows when CrateForge first reads
+     music from a protected folder or a drive (TCC); without them the prompt has no explanation. -->
+<plist version="1.0">
+<dict>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>CrateForge reads the music files you add from your Desktop to build your library.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>CrateForge reads the music files you add from your Documents folder to build your library.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>CrateForge reads the music files you add from your Downloads folder to build your library.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>CrateForge reads and exports DJ libraries on USB drives you choose, such as Serato and Engine DJ drives.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>CrateForge reads the music files you add from network drives to build your library.</string>
+</dict>
+</plist>
