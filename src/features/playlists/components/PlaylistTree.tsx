@@ -359,7 +359,9 @@ export function NewListMenu({ parent }: { parent: number | null }) {
       <Button aria-label={t('lists.new')} className={iconBtn}>
         <Plus aria-hidden="true" size={16} />
       </Button>
-      <Popover placement="bottom end">
+      {/* Beside the button, never over it: in a short window a menu clamped onto the trigger would
+          take the release of the opening press as a pick (react-aria selects on press up). */}
+      <Popover placement="end top">
         <Menu
           className={menu}
           onAction={(key) => {
@@ -511,7 +513,9 @@ function ListMenu({ node }: { node: TreeNode }) {
       <Button aria-label={t('lists.actions', { name: node.name })} className={iconBtn}>
         <MoreHorizontal aria-hidden="true" size={14} />
       </Button>
-      <Popover placement="bottom end">
+      {/* Beside the button, never over it: in a short window a menu clamped onto the trigger would
+          take the release of the opening press as a pick (react-aria selects on press up). */}
+      <Popover placement="end top">
         <Menu className={menu} onAction={(key) => void run(key)}>
           {node.kind === 'folder' && (
             <MenuSection>
