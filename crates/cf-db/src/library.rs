@@ -814,14 +814,15 @@ struct Fast {
 /// structured search over the covering filter index ([`filter_set`]), a broad free-text search
 /// as an id set ([`dense_search`]), or the scope as is (`None`).
 fn fast_path(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Option<Fast>> {
-    if scope.playlist {
-        return if q.sort.is_empty() {
-            Ok(None)
-        } else {
-            playlist_set(conn, scope)
-        };
+    if scope.playlist
+        && !q.sort.is_empty()
+        && let Some(fast) = playlist_set(conn, scope)?
+    {
+        return Ok(Some(fast));
     }
-    if matches!(q.source, ListSource::Library)
+    // A playlist with search terms (or repeats, or its manual order) still gets `dense_search`.
+    if !scope.playlist
+        && matches!(q.source, ListSource::Library)
         && let Some(fast) = filter_set(conn, scope)?
     {
         return Ok(Some(fast));
