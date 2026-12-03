@@ -19,4 +19,7 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1421, strictPort: true },
   envPrefix: ['VITE_'],
+  // The mock is injected into the HTML by a plugin, so the dependency scan can't see its imports:
+  // without this entry Vite discovers them on the first page load and reloads it mid-test.
+  optimizeDeps: { entries: ['index.html', 'e2e/mock/install.ts'] },
 });
