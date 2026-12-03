@@ -179,6 +179,8 @@ jobs:
   # app starts and stays up under a virtual display. macOS 11 / Windows 10 1809 VMs stay manual.
   clean-install-linux:
     needs: [build]
+    # `build` depends on the skipped PR-time `gate`; without this the skip propagates here.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
