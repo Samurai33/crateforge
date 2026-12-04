@@ -17,8 +17,17 @@ Tests are written and run in a **release gate** task (ROADMAP T056, T081, …) b
 6. **Security**: `cargo fuzz` each parser target 10 min, zero crashes (SECURITY.md §3); `cargo deny check`; `pnpm audit --prod`; verify CSP/capabilities unchanged vs reviewed baseline (`src-tauri/capabilities/*.json` diff).
 7. **Accessibility**: axe-core over every screen (0 serious/critical), keyboard-only walkthrough of the E2E flow, VoiceOver (mac) + NVDA (win) pass on table, sidebar tree, dialogs; contrast script on all themes.
 8. **Compatibility**: UI smoke on WKWebView (mac), WebView2 (win), WebKitGTK (linux); installers on clean VMs (macOS 11, Windows 10 1809, Ubuntu 22.04).
+> NOTE (E12): automated in `.github/workflows/e2e.yml` (every PR): `e2e/a11y.spec.ts` runs axe on ~45 screens/dialogs in
+> dark, light and both high-contrast themes plus a 200 % zoom / reduced-motion pass (no horizontal page overflow);
+> `e2e/keyboard.spec.ts` walks the step-5 flow with keys only; `pnpm check:contrast` checks the token pairs; all specs run
+> in Chromium and Playwright WebKit (the WebKit engine, not WKWebView itself). VoiceOver/NVDA, the real webviews and the
+> macOS 11 / Windows 10 VMs stay manual; the Linux clean-install check runs in `release.yml`.
 9. **Manual**: open exported library in each real DJ app (mac + win), check 10 tracks with cues visually.
 
 ## CI
 - PR: check + clippy + typecheck + lint only (fast).
 - Release tag: full gate 1–5 on macOS + Windows runners, then `tauri build` + sign + notarize.
+> NOTE (E12): `.github/workflows/release.yml` — a `v*` tag runs `cargo test --workspace`, cf-bench 100k and the E2E smoke on
+> macOS + Windows, builds the installers (macOS universal, Windows NSIS/MSI, Linux deb/rpm/AppImage built on Ubuntu 22.04),
+> signs them when the Apple / Windows secrets exist, installs the .deb on a clean `ubuntu:22.04` container and checks the
+> app starts (step 8, automated part), then drafts a GitHub prerelease with SHA256SUMS. A PR editing the workflow is a dry run.

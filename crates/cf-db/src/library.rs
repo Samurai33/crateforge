@@ -3,13 +3,19 @@
 //! Sorting uses a closed [`TrackColumn`] enum and search goes through [`crate::query`] (closed
 //! field set, bound values, sanitized FTS5 terms), so no user input is ever interpolated into SQL.
 
-use std::sync::atomic::Ordering;
+use std::{collections::HashMap, sync::atomic::Ordering};
 
-use rusqlite::{Connection, OptionalExtension, params_from_iter, types::Value as SqlValue};
+use rusqlite::{
+    Connection, OptionalExtension, params_from_iter,
+    types::{Value as SqlValue, ValueRef},
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Db, DbError, Result, query::Filter};
+use crate::{
+    Db, DbError, Result,
+    query::{FTS_MATCH_SQL, Filter, LIVE_SQL},
+};
 
 /// Largest window the UI may request at once.
 pub const MAX_PAGE: u32 = 500;
@@ -114,6 +120,36 @@ impl TrackColumn {
     }
 }
 
+impl TrackColumn {
+    /// The partial index (migration 0008) whose order is this column's [`Self::sql`] order over
+    /// the live tracks, if there is one.
+    fn sort_index(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Title => "track_live_title",
+            Self::Artist => "track_live_artist",
+            Self::Album => "track_live_album",
+            Self::Genre => "track_live_genre",
+            Self::Label => "track_live_label",
+            Self::Path => "track_live_path",
+            Self::Bpm => "track_live_bpm",
+            Self::Key => "track_live_key",
+            Self::Duration => "track_live_duration",
+            Self::Bitrate => "track_live_bitrate",
+            Self::Year => "track_live_year",
+            Self::Rating => "track_live_rating",
+            Self::Format => "track_live_format",
+            Self::DateAdded => "track_live_date_added",
+            Self::DateModified => "track_live_date_modified",
+            Self::PlayCount => "track_live_play_count",
+            Self::LastPlayed => "track_live_last_played",
+            Self::Energy => "track_live_energy",
+            Self::Size => "track_live_size",
+            Self::TrackNo => "track_live_track_no",
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SortSpec {
@@ -158,6 +194,8 @@ pub(crate) struct Scope {
     /// The search's free-text condition: (index in `filter.conditions`, index of its FTS5 query
     /// in `filter.params`), for [`dense_search`].
     pub fts: Option<(usize, usize)>,
+    /// Ties of a single-column sort break by ascending id, as in a playlist (see [`Self::order`]).
+    pub ties_asc: bool,
 }
 
 impl Scope {
@@ -171,7 +209,7 @@ impl Scope {
             (true, true) => "pt.position".to_owned(),
             (true, false) => format!("{}, pt.position", order_by(sort)),
             (false, _) => match sort {
-                [only] => {
+                [only] if !self.ties_asc => {
                     let dir = if only.descending { "DESC" } else { "ASC" };
                     format!("{} {dir}, t.id {dir}", only.column.sql())
                 }
@@ -191,6 +229,7 @@ pub(crate) fn scope(conn: &Connection, q: &TrackQuery) -> Result<Scope> {
         entry: "NULL",
         playlist: false,
         fts: None,
+        ties_asc: false,
     };
     if let ListSource::List { id } = q.source {
         if !(id.is_finite() && (1.0..=9_007_199_254_740_991.0).contains(&id) && id.fract() == 0.0) {
@@ -478,15 +517,24 @@ impl Db {
 
     pub fn track_page(&self, q: &TrackQuery) -> Result<TrackPage> {
         self.read(|conn| {
+            // Read before the snapshot: a commit that lands meanwhile makes the stamp of cached
+            // totals older than the data, which only invalidates sooner.
+            let generation = self.generation.load(Ordering::SeqCst);
             // One snapshot for the count, the id window and the rows (WAL: a write between the
             // statements must not shift the window against the rows).
             let snapshot = conn.unchecked_transaction()?;
             let scope = scope(conn, q)?;
-            // Same rows, same order: only how the free-text match is evaluated changes.
-            let dense = dense_search(conn, &scope)?;
-            let run = dense.as_ref().unwrap_or(&scope);
-            let (total, total_duration_ms) = self.count_cached(conn, &scope, run)?;
-            let rows = rows(conn, q, run)?;
+            // Same rows, same order: only how the conditions are evaluated changes.
+            let fast = fast_path(conn, q, &scope)?;
+            let run = fast.as_ref().map_or(&scope, |f| &f.scope);
+            let (total, total_duration_ms) = self.count_cached(
+                conn,
+                generation,
+                &scope,
+                run,
+                fast.as_ref().and_then(|f| f.totals),
+            )?;
+            let rows = rows(conn, q, run, fast.as_ref())?;
             let missing: i64 = conn
                 .prepare_cached(
                     "SELECT count(*) FROM track WHERE missing = 1 AND date_archived IS NULL",
@@ -600,7 +648,16 @@ impl Db {
     /// [`count`] of `run`, reused while no write has committed since and the query text and
     /// values of `scope` (the same query before [`dense_search`]) match. Queries that depend on
     /// the clock (smartlist "this week", "added in the last N days") are never cached.
-    fn count_cached(&self, conn: &Connection, scope: &Scope, run: &Scope) -> Result<(u32, f64)> {
+    /// `generation` is read before the page's snapshot; `known`: totals [`fast_path`] already
+    /// computed (stored, not recomputed).
+    fn count_cached(
+        &self,
+        conn: &Connection,
+        generation: u64,
+        scope: &Scope,
+        run: &Scope,
+        known: Option<(u32, f64)>,
+    ) -> Result<(u32, f64)> {
         let key = format!(
             "{}|{}|{:?}",
             scope.from,
@@ -608,12 +665,9 @@ impl Db {
             scope.filter.params
         );
         if key.contains("'now'") || key.contains("unixepoch()") {
-            return count(conn, run);
+            return known.map_or_else(|| count(conn, run), Ok);
         }
-        // Read the generation before the query: a commit that lands meanwhile makes the stored
-        // stamp older than the data, which only invalidates sooner.
-        let generation = self.generation.load(Ordering::SeqCst);
-        {
+        if known.is_none() {
             let cache = self
                 .count_cache
                 .lock()
@@ -625,7 +679,10 @@ impl Db {
                 return Ok(*totals);
             }
         }
-        let totals = count(conn, run)?;
+        let totals = match known {
+            Some(totals) => totals,
+            None => count(conn, run)?,
+        };
         *self
             .count_cache
             .lock()
@@ -688,7 +745,6 @@ const MAX_SET_ID: i64 = 1 << 23;
 /// objects (triggers, views) can't call it.
 pub(crate) fn register_id_set(conn: &Connection) -> rusqlite::Result<()> {
     use rusqlite::functions::FunctionFlags;
-    use rusqlite::types::ValueRef;
     conn.create_scalar_function(
         "cf_id_in",
         2,
@@ -708,18 +764,9 @@ pub(crate) fn register_id_set(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-/// A broad free-text search (the first keys of a word match much of the library) evaluated once:
-/// the FTS5 query runs here into a bitset of track ids, and the scope's `IN (FTS)` condition
-/// becomes a probe of it, so the count and the window walk an index instead of running the
-/// match twice and looking up every matching row. Same snapshot, same set: identical rows and
-/// totals. `None` keeps the scope as is (no free text, a narrow match, odd ids).
-fn dense_search(conn: &Connection, scope: &Scope) -> Result<Option<Scope>> {
-    let Some((at, param)) = scope.fts else {
-        return Ok(None);
-    };
-    let Some(SqlValue::Text(term)) = scope.filter.params.get(param) else {
-        return Ok(None);
-    };
+/// An all-zero bitset able to hold every track id, with the smallest and largest id; `None` for an
+/// empty library or ids outside `0..=MAX_SET_ID`.
+fn empty_id_set(conn: &Connection) -> Result<Option<(i64, i64, Vec<u8>)>> {
     let (min_id, max_id): (Option<i64>, Option<i64>) = conn
         // Two subqueries: `min` and `max` together in one SELECT scan the table.
         .prepare_cached("SELECT (SELECT min(id) FROM track), (SELECT max(id) FROM track)")?
@@ -733,7 +780,299 @@ fn dense_search(conn: &Connection, scope: &Scope) -> Result<Option<Scope>> {
     let Ok(len) = usize::try_from(max_id / 8 + 1) else {
         return Ok(None);
     };
-    let mut bits = vec![0u8; len];
+    Ok(Some((min_id, max_id, vec![0u8; len])))
+}
+
+/// Sets bit `id`; `false` when it is out of range or was already set.
+fn set_bit(bits: &mut [u8], id: i64) -> bool {
+    let Ok(i) = usize::try_from(id) else {
+        return false;
+    };
+    match bits.get_mut(i / 8) {
+        Some(byte) if *byte & (1 << (i % 8)) == 0 => {
+            *byte |= 1 << (i % 8);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A cheaper form of a [`Scope`] for the grid: the same rows in the same order.
+struct Fast {
+    /// `track t` with the live condition and an id-set probe.
+    scope: Scope,
+    /// Count and total duration, when building the set gave them.
+    totals: Option<(u32, f64)>,
+    /// The playlist whose positions fill [`TrackRow::entry`] ([`playlist_set`]).
+    playlist: Option<i64>,
+    /// The set holds exactly the live tracks to show ([`filter_set`]): the default order (by id)
+    /// is read from the set itself.
+    exact: bool,
+}
+
+/// Picks how to evaluate a grid query: a sorted playlist as an id set ([`playlist_set`]), a
+/// structured search over the covering filter index ([`filter_set`]), a broad free-text search
+/// as an id set ([`dense_search`]), or the scope as is (`None`).
+fn fast_path(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Option<Fast>> {
+    if scope.playlist
+        && !q.sort.is_empty()
+        && let Some(fast) = playlist_set(conn, scope)?
+    {
+        return Ok(Some(fast));
+    }
+    // A playlist with search terms (or repeats, or its manual order) still gets `dense_search`.
+    if !scope.playlist
+        && matches!(q.source, ListSource::Library)
+        && let Some(fast) = filter_set(conn, scope)?
+    {
+        return Ok(Some(fast));
+    }
+    Ok(dense_search(conn, scope)?.map(|scope| Fast {
+        scope,
+        totals: None,
+        playlist: None,
+        exact: false,
+    }))
+}
+
+/// Scope over `track t` whose only conditions are "live" and a probe of `bits`.
+fn id_set_scope(bits: Vec<u8>, ties_asc: bool) -> Scope {
+    Scope {
+        from: "track t",
+        filter: Filter {
+            conditions: vec![LIVE_SQL.to_owned(), ID_SET_SQL.to_owned()],
+            params: vec![SqlValue::Blob(bits)],
+        },
+        entry: "NULL",
+        playlist: false,
+        fts: None,
+        ties_asc,
+    }
+}
+
+/// Columns of `track_live_filter` (migration 0010), plus the rowid.
+const FILTER_COLUMNS: &[&str] = &[
+    "id",
+    "bpm",
+    "key_camelot",
+    "year",
+    "rating",
+    "energy",
+    "genre",
+    "format",
+    "bitrate",
+    "duration_ms",
+    "color",
+    "analyzed_at",
+    "artist",
+    "label",
+    "date_archived",
+];
+
+/// Whether every `t.<column>` a search condition reads is in the covering filter index. Our own
+/// conditions ([`crate::query`]) qualify every track column with `t.`; sub-selects use other
+/// aliases (`tt.`, `k.`...), which the word-boundary check skips. (Only a speed heuristic: the
+/// filter index gives the same rows whatever the condition reads.)
+fn covered(condition: &str) -> bool {
+    track_refs(condition).all(|name| FILTER_COLUMNS.contains(&name))
+}
+
+/// The column names of every `t.<column>` in `sql` (not `tt.x`: word boundary).
+fn track_refs(sql: &str) -> impl Iterator<Item = &str> {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let bytes = sql.as_bytes();
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let at = from + sql.get(from..)?.find("t.")?;
+            from = at + 2;
+            if at > 0 && bytes.get(at - 1).copied().is_some_and(word) {
+                continue;
+            }
+            let len = bytes.get(from..)?.iter().take_while(|&&b| word(b)).count();
+            return sql.get(from..from + len);
+        }
+    })
+}
+
+/// Evaluates the positive, uncorrelated `t.id IN (SELECT …)` conditions of `filter` (tags,
+/// decode checks, free text) once into one bitset of `len` bytes (their intersection) and
+/// replaces them with a single [`ID_SET_SQL`] probe: cheaper per index entry than SQLite's
+/// IN-list lookup. `None` when there is nothing to pre-evaluate.
+fn presets(conn: &Connection, filter: &Filter, len: usize) -> Result<Option<Filter>> {
+    let mut out = Filter::default();
+    let mut set: Option<Vec<u8>> = None;
+    let mut next = 0;
+    for condition in &filter.conditions {
+        let n = condition.matches('?').count();
+        let Some(args) = filter.params.get(next..next + n) else {
+            return Ok(None);
+        };
+        next += n;
+        let sub = condition
+            .strip_prefix("t.id IN (")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .filter(|sub| {
+                sub.starts_with("SELECT ")
+                    && sub.matches('(').count() == sub.matches(')').count()
+                    && track_refs(sub).next().is_none()
+            });
+        let Some(sub) = sub else {
+            out.conditions.push(condition.clone());
+            out.params.extend_from_slice(args);
+            continue;
+        };
+        let mut bits = vec![0u8; len];
+        let mut stmt = conn.prepare_cached(sub)?;
+        let mut ids = stmt.query(params_from_iter(args.iter()))?;
+        while let Some(row) = ids.next()? {
+            match row.get_ref(0)? {
+                // An id past the largest track id matches no track.
+                ValueRef::Integer(id) => {
+                    if let Ok(i) = usize::try_from(id)
+                        && let Some(byte) = bits.get_mut(i / 8)
+                    {
+                        *byte |= 1 << (i % 8);
+                    }
+                }
+                ValueRef::Null => {}
+                _ => return Ok(None),
+            }
+        }
+        set = Some(match set {
+            None => bits,
+            Some(prev) => prev.iter().zip(&bits).map(|(a, b)| a & b).collect(),
+        });
+    }
+    let Some(bits) = set else {
+        return Ok(None);
+    };
+    if next != filter.params.len() {
+        return Ok(None);
+    }
+    out.conditions.push(ID_SET_SQL.to_owned());
+    out.params.push(SqlValue::Blob(bits));
+    Ok(Some(out))
+}
+
+/// A library search with structured terms (`bpm:120-128 key:8A`, `rating>=4`, `genre:house`,
+/// `tag:x`, plus free text) that reads only columns of `track_live_filter`: evaluated once over
+/// that narrow covering index (no table access) into a bitset, counting rows and duration on the
+/// way. The window then walks a sort index probing the set. `None` keeps the scope as is.
+fn filter_set(conn: &Connection, scope: &Scope) -> Result<Option<Fast>> {
+    let conditions = &scope.filter.conditions;
+    if scope.from != "track t"
+        || scope.playlist
+        || !conditions.iter().any(|c| c == LIVE_SQL)
+        || !conditions
+            .iter()
+            .any(|c| c != LIVE_SQL && c != FTS_MATCH_SQL)
+        || !conditions.iter().all(|c| covered(c))
+    {
+        return Ok(None);
+    }
+    let Some((_, _, mut bits)) = empty_id_set(conn)? else {
+        return Ok(None);
+    };
+    let pre = presets(conn, &scope.filter, bits.len())?;
+    let filter = pre.as_ref().unwrap_or(&scope.filter);
+    // Only "live" and the id set left: the narrowest index of the live tracks will do.
+    let index = if filter
+        .conditions
+        .iter()
+        .all(|c| c == LIVE_SQL || c == ID_SET_SQL)
+    {
+        "track_live_duration"
+    } else {
+        "track_live_filter"
+    };
+    let sql = format!(
+        "SELECT t.id, t.duration_ms FROM track t INDEXED BY {index} {}",
+        filter.where_clause()
+    );
+    // A library without the V8/V10 indexes (tampered DB) keeps the plain query.
+    let Ok(mut stmt) = conn.prepare_cached(&sql) else {
+        return Ok(None);
+    };
+    let mut matched = stmt.query(params_from_iter(filter.params.iter()))?;
+    let (mut n, mut ms) = (0_u32, 0.0_f64);
+    while let Some(row) = matched.next()? {
+        // `total()` semantics: NULL adds nothing; anything but a number keeps the plain query.
+        #[allow(clippy::cast_precision_loss)] // durations stay far below 2^53
+        let d = match row.get_ref(1)? {
+            ValueRef::Null => 0.0,
+            ValueRef::Integer(v) => v as f64,
+            ValueRef::Real(v) => v,
+            _ => return Ok(None),
+        };
+        if !set_bit(&mut bits, row.get(0)?) {
+            return Ok(None);
+        }
+        n = n.saturating_add(1);
+        ms += d;
+    }
+    Ok(Some(Fast {
+        scope: id_set_scope(bits, false),
+        totals: Some((n, ms)),
+        playlist: None,
+        exact: true,
+    }))
+}
+
+/// A sorted playlist without search terms and without repeated tracks: its tracks as an id set,
+/// so the window walks a sort index (or [`narrowed`]) instead of sorting every entry. Ties break
+/// by ascending id as in the playlist order (`…, t.id, pt.position`): with each track once,
+/// `pt.position` never decides.
+fn playlist_set(conn: &Connection, scope: &Scope) -> Result<Option<Fast>> {
+    let conditions = &scope.filter.conditions;
+    let (Some(SqlValue::Integer(list)), 1, 2) = (
+        scope.filter.params.first(),
+        scope.filter.params.len(),
+        conditions.len(),
+    ) else {
+        return Ok(None);
+    };
+    if conditions.first().map(String::as_str) != Some("pt.playlist_id = ?")
+        || conditions.get(1).map(String::as_str) != Some(LIVE_SQL)
+    {
+        return Ok(None);
+    }
+    let Some((_, _, mut bits)) = empty_id_set(conn)? else {
+        return Ok(None);
+    };
+    // Index only (`playlist_track_list_track`, migration 0010).
+    let mut stmt =
+        conn.prepare_cached("SELECT track_id FROM playlist_track WHERE playlist_id = ?1")?;
+    let mut entries = stmt.query([list])?;
+    while let Some(row) = entries.next()? {
+        // A repeated track (PL-13) or an id out of range: the plain query.
+        if !set_bit(&mut bits, row.get(0)?) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(Fast {
+        scope: id_set_scope(bits, true),
+        totals: None,
+        playlist: Some(*list),
+        exact: false,
+    }))
+}
+
+/// A broad free-text search (the first keys of a word match much of the library) evaluated once:
+/// the FTS5 query runs here into a bitset of track ids, and the scope's `IN (FTS)` condition
+/// becomes a probe of it, so the count and the window walk an index instead of running the
+/// match twice and looking up every matching row. Same snapshot, same set: identical rows and
+/// totals. `None` keeps the scope as is (no free text, a narrow match, odd ids).
+fn dense_search(conn: &Connection, scope: &Scope) -> Result<Option<Scope>> {
+    let Some((at, param)) = scope.fts else {
+        return Ok(None);
+    };
+    let Some(SqlValue::Text(term)) = scope.filter.params.get(param) else {
+        return Ok(None);
+    };
+    let Some((min_id, max_id, mut bits)) = empty_id_set(conn)? else {
+        return Ok(None);
+    };
     let mut hits: i64 = 0;
     let mut stmt = conn.prepare_cached("SELECT rowid FROM track_fts WHERE track_fts MATCH ?1")?;
     let mut matched = stmt.query([term])?;
@@ -764,13 +1103,77 @@ fn dense_search(conn: &Connection, scope: &Scope) -> Result<Option<Scope>> {
         entry: scope.entry,
         playlist: scope.playlist,
         fts: None,
+        ties_asc: scope.ties_asc,
     }))
 }
 
 /// The grid window: ids (and playlist positions) first, from the narrowest index that gives the
 /// order, then the full rows of just those ids. `OFFSET` therefore skips index entries, not rows
 /// with their tag/check sub-selects.
-fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow>> {
+fn rows(
+    conn: &Connection,
+    q: &TrackQuery,
+    scope: &Scope,
+    fast: Option<&Fast>,
+) -> Result<Vec<TrackRow>> {
+    let exact_bits = fast.filter(|f| f.exact && q.sort.is_empty()).and_then(|f| {
+        match f.scope.filter.params.first() {
+            Some(SqlValue::Blob(bits)) => Some(bits),
+            _ => None,
+        }
+    });
+    let mut page: Vec<(i64, Option<i64>)> = if let Some(bits) = exact_bits {
+        set_window(bits, q.offset, q.limit.min(MAX_PAGE))
+    } else {
+        match narrowed(conn, q, scope)? {
+            Some(ids) => ids.into_iter().map(|id| (id, None)).collect(),
+            None => window(conn, q, scope)?,
+        }
+    };
+    let playlist = fast.and_then(|f| f.playlist);
+    if page.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(&page.iter().map(|p| p.0).collect::<Vec<_>>())?;
+    if let Some(list) = playlist {
+        // The playlist holds each of these tracks once ([`playlist_set`]).
+        let positions: HashMap<i64, i64> = conn
+            .prepare_cached(
+                "SELECT track_id, position FROM playlist_track
+                 WHERE playlist_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))",
+            )?
+            .query_map(rusqlite::params![list, ids], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        for (id, entry) in &mut page {
+            *entry = positions.get(id).copied();
+        }
+    }
+    let mut rows = rows_of(conn, &ids)?;
+    // One row per id in the window (a playlist may repeat a track): same order as `page`.
+    for (row, (_, entry)) in rows.iter_mut().zip(&page) {
+        row.entry = entry.and_then(|v| u32::try_from(v).ok());
+    }
+    Ok(rows)
+}
+
+/// Ids `offset..offset + limit` of a bitset in ascending order (the default sort, `t.id`).
+fn set_window(bits: &[u8], offset: u32, limit: u32) -> Vec<(i64, Option<i64>)> {
+    bits.iter()
+        .enumerate()
+        .filter(|(_, byte)| **byte != 0)
+        .flat_map(|(i, byte)| {
+            (0..8_usize)
+                .filter(move |k| byte & (1 << k) != 0)
+                .map(move |k| i * 8 + k)
+        })
+        .skip(usize::try_from(offset).unwrap_or(usize::MAX))
+        .take(usize::try_from(limit).unwrap_or(0))
+        .filter_map(|id| Some((i64::try_from(id).ok()?, None)))
+        .collect()
+}
+
+/// The window's ids (and playlist positions) from one `ORDER BY … LIMIT … OFFSET` query.
+fn window(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<(i64, Option<i64>)>> {
     let order = scope.order(&q.sort);
     let filter = &scope.filter;
     let sql = format!(
@@ -782,20 +1185,115 @@ fn rows(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Vec<TrackRow
     let mut params: Vec<SqlValue> = filter.params.clone();
     params.push(SqlValue::Integer(i64::from(q.limit.min(MAX_PAGE))));
     params.push(SqlValue::Integer(i64::from(q.offset)));
-    let page: Vec<(i64, Option<i64>)> = conn
+    Ok(conn
         .prepare_cached(&sql)?
         .query_map(params_from_iter(params), |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+/// The window of a multi-column sort (or a single-column sort with ascending-id ties) over the
+/// live tracks, optionally probed by an id set, without sorting the whole list:
+/// 1. walk the primary column's sort index (index only) to read the primary key of the window's
+///    first row (`lo`) and last row (`hi`);
+/// 2. count the rows whose primary key sorts before `lo` (index ranges);
+/// 3. sort only the rows whose primary key is within `lo..=hi` (whole groups, so their relative
+///    order is the full order's) and skip the rows of group `lo` that come before the window.
+///
+/// Comparisons use the `ORDER BY` expressions (same collation), and NULLs sort first ascending
+/// and last descending, as in SQLite. `None` when the scope or sort doesn't qualify or the index
+/// is missing: the caller runs the plain query.
+fn narrowed(conn: &Connection, q: &TrackQuery, scope: &Scope) -> Result<Option<Vec<i64>>> {
+    let sort = &q.sort[..q.sort.len().min(MAX_SORTS)];
+    let Some(first) = sort.first() else {
+        return Ok(None);
+    };
+    let Some(index) = first.column.sort_index() else {
+        return Ok(None);
+    };
+    let conditions = &scope.filter.conditions;
+    if (sort.len() < 2 && !scope.ties_asc)
+        || scope.from != "track t"
+        || !conditions.iter().any(|c| c == LIVE_SQL)
+        || !conditions.iter().all(|c| c == LIVE_SQL || c == ID_SET_SQL)
+    {
+        return Ok(None);
+    }
+    // `key`, `index` and the conditions come from closed sets: safe to interpolate.
+    let key = first.column.sql();
+    let desc = first.descending;
+    let dir = if desc { "DESC" } else { "ASC" };
+    let from = format!("track t INDEXED BY {index} {}", scope.filter.where_clause());
+    let limit = i64::from(q.limit.min(MAX_PAGE));
+    let offset = i64::from(q.offset);
+    let with = |extra: &[SqlValue]| {
+        let mut p = scope.filter.params.clone();
+        p.extend_from_slice(extra);
+        p
+    };
+
+    // 1. Primary keys of the window's rows, in index order.
+    let sql = format!("SELECT {key} FROM {from} ORDER BY {key} {dir} LIMIT ? OFFSET ?");
+    // A library missing the V8 index (tampered DB) keeps the plain query.
+    let Ok(mut stmt) = conn.prepare_cached(&sql) else {
+        return Ok(None);
+    };
+    let keys: Vec<SqlValue> = stmt
+        .query_map(
+            params_from_iter(with(&[SqlValue::Integer(limit), SqlValue::Integer(offset)])),
+            |r| r.get(0),
+        )?
         .collect::<std::result::Result<_, _>>()?;
-    if page.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ids = serde_json::to_string(&page.iter().map(|p| p.0).collect::<Vec<_>>())?;
-    let mut rows = rows_of(conn, &ids)?;
-    // One row per id in the window (a playlist may repeat a track): same order as `page`.
-    for (row, (_, entry)) in rows.iter_mut().zip(&page) {
-        row.entry = entry.and_then(|v| u32::try_from(v).ok());
-    }
-    Ok(rows)
+    let (Some(lo), Some(hi)) = (keys.first(), keys.last()) else {
+        return Ok(Some(Vec::new()));
+    };
+    let is_null = |v: &SqlValue| matches!(v, SqlValue::Null);
+    let count = |cond: &str, args: &[SqlValue]| -> Result<i64> {
+        Ok(conn
+            .prepare_cached(&format!("SELECT count(*) FROM {from} AND {cond}"))?
+            .query_row(params_from_iter(with(args)), |r| r.get(0))?)
+    };
+
+    // 2. Rows before group `lo`.
+    let lo_arg = std::slice::from_ref(lo);
+    let before = match (desc, is_null(lo)) {
+        (false, true) => 0,
+        (false, false) => {
+            count(&format!("{key} IS NULL"), &[])? + count(&format!("{key} < ?"), lo_arg)?
+        }
+        (true, true) => count(&format!("{key} IS NOT NULL"), &[])?,
+        (true, false) => count(&format!("{key} > ?"), lo_arg)?,
+    };
+
+    // 3. Groups `lo..=hi`, fully ordered.
+    let (range, mut args): (String, Vec<SqlValue>) = match (desc, is_null(lo), is_null(hi)) {
+        (_, true, true) => (format!("{key} IS NULL"), vec![]),
+        // Ascending: NULLs first, so only `lo` can be NULL.
+        (false, true, false) => (format!("({key} IS NULL OR {key} <= ?)"), vec![hi.clone()]),
+        (false, false, _) => (
+            format!("{key} >= ? AND {key} <= ?"),
+            vec![lo.clone(), hi.clone()],
+        ),
+        // Descending: NULLs last, so only `hi` can be NULL.
+        (true, false, true) => (format!("({key} IS NULL OR {key} <= ?)"), vec![lo.clone()]),
+        (true, false, false) => (
+            format!("{key} <= ? AND {key} >= ?"),
+            vec![lo.clone(), hi.clone()],
+        ),
+        (true, true, false) => return Ok(None),
+    };
+    args.push(SqlValue::Integer(limit));
+    args.push(SqlValue::Integer((offset - before).max(0)));
+    let sql = format!(
+        "SELECT t.id FROM {from} AND {range} ORDER BY {order} LIMIT ? OFFSET ?",
+        order = scope.order(sort),
+    );
+    let Ok(mut stmt) = conn.prepare_cached(&sql) else {
+        return Ok(None);
+    };
+    let ids = stmt
+        .query_map(params_from_iter(with(&args)), |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(Some(ids))
 }
 
 /// Full rows for a JSON array of ids, in array order (repeats repeat).
@@ -944,10 +1442,13 @@ mod tests {
                             let s = scope(conn, &q)?;
                             let d = dense_search(conn, &s)?;
                             let ids = |r: Vec<TrackRow>| r.iter().map(|r| r.id).collect::<Vec<_>>();
-                            let plain = (count(conn, &s)?, ids(rows(conn, &q, &s)?));
+                            let plain = (count(conn, &s)?, ids(rows(conn, &q, &s, None)?));
                             let dense = d
                                 .map(|d| {
-                                    Ok::<_, DbError>((count(conn, &d)?, ids(rows(conn, &q, &d)?)))
+                                    Ok::<_, DbError>((
+                                        count(conn, &d)?,
+                                        ids(rows(conn, &q, &d, None)?),
+                                    ))
                                 })
                                 .transpose()?;
                             Ok((plain, dense))
@@ -964,6 +1465,152 @@ mod tests {
             }
         }
         assert!(dense_used > 0);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 300 tracks with NULL and case-only keys, a tag, a playlist and a playlist with repeats.
+    fn seed_fast_fixture(db: &Db) {
+        db.write(|tx| {
+            const ARTISTS: [Option<&str>; 6] = [
+                Some("abc"),
+                Some("ABC"),
+                None,
+                Some("Zed"),
+                Some("bolt"),
+                Some(""),
+            ];
+            const GENRES: [Option<&str>; 4] =
+                [Some("House"), Some("Deep House"), None, Some("Techno")];
+            for i in 0..300_i64 {
+                let n = usize::try_from(i).unwrap();
+                tx.execute(
+                    "INSERT INTO track (path, path_lc, title, artist, genre, duration_ms, bpm,
+                       year, rating, date_added, date_modified, date_archived)
+                     VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, ?9)",
+                    params![
+                        format!("/m/{i}.mp3"),
+                        format!("{} {}", ["Bass", "beat", "Echo"][n % 3], i % 13),
+                        ARTISTS[n % 6],
+                        GENRES[n % 4],
+                        (i % 17 != 0).then_some(1000 + i),
+                        (i % 5 != 0).then_some(120.0 + (i % 9) as f64 / 2.0),
+                        (i % 7 != 0).then_some(2000 + i % 4),
+                        i % 6,
+                        (i % 23 == 0).then_some(1_i64),
+                    ],
+                )?;
+            }
+            tx.execute_batch(
+                "INSERT INTO tag_category (id, name) VALUES (1, 'Vibe');
+                 INSERT INTO tag (id, category_id, name) VALUES (1, 1, 'vocal');
+                 INSERT INTO track_tag SELECT id, 1 FROM track WHERE id % 3 = 0;
+                 INSERT INTO playlist (id, name, kind, created_at, updated_at)
+                   VALUES (1, 'once', 'playlist', 0, 0), (2, 'repeats', 'playlist', 0, 0);
+                 INSERT INTO playlist_track (playlist_id, track_id, position)
+                   SELECT 1, id, row_number() OVER (ORDER BY id * 37 % 101) - 1 FROM track
+                   WHERE id % 2 = 0;
+                 INSERT INTO playlist_track (playlist_id, track_id, position)
+                   SELECT 2, id % 40 + 1, row_number() OVER (ORDER BY id) - 1 FROM track
+                   WHERE id <= 90;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    /// The fast paths (covering filter set, sorted playlist set, narrowed multi-column window)
+    /// give exactly the rows, playlist entries and totals of the plain query: NULL keys,
+    /// case-only differences, repeated keys, both directions, any offset.
+    #[test]
+    fn fast_paths_match_plain_query() {
+        let dir = std::env::temp_dir().join(format!("cf-db-fast-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lib.db");
+        let _ = std::fs::remove_file(&path);
+        let db = Db::open(&path).unwrap();
+        seed_fast_fixture(&db);
+        let s = |column, descending| SortSpec { column, descending };
+        let sorts = [
+            vec![],
+            vec![s(TrackColumn::Title, false)],
+            vec![s(TrackColumn::Bpm, true)],
+            vec![s(TrackColumn::Artist, false), s(TrackColumn::Title, false)],
+            vec![s(TrackColumn::Artist, true), s(TrackColumn::Bpm, false)],
+            vec![
+                s(TrackColumn::Year, true),
+                s(TrackColumn::Genre, false),
+                s(TrackColumn::Title, true),
+            ],
+            vec![s(TrackColumn::Bpm, false), s(TrackColumn::Year, true)],
+            vec![s(TrackColumn::Genre, true), s(TrackColumn::Artist, false)],
+        ];
+        let sources = [
+            ListSource::Library,
+            ListSource::List { id: 1.0 },
+            ListSource::List { id: 2.0 },
+        ];
+        let searches = [
+            "",
+            "bpm:121-123",
+            "bpm:121",
+            "genre:house",
+            "-genre:house rating>=3",
+            "tag:vocal",
+            "beat bpm:120-122",
+            "artist:ab year:2001-2002",
+            "is:archived",
+        ];
+        let (mut filter_used, mut playlist_used, mut narrowed_used) = (0, 0, 0);
+        for source in sources {
+            for search in searches {
+                for sort in &sorts {
+                    for offset in [0, 1, 37, 120, 180, 290] {
+                        let q = TrackQuery {
+                            offset,
+                            limit: 50,
+                            sort: sort.clone(),
+                            search: Some(search.to_owned()),
+                            source,
+                        };
+                        let (plain, used) = db
+                            .read(|conn| {
+                                let s = scope(conn, &q)?;
+                                let fast = fast_path(conn, &q, &s)?;
+                                let run = fast.as_ref().map_or(&s, |f| &f.scope);
+                                let used = (
+                                    usize::from(fast.as_ref().is_some_and(|f| f.totals.is_some())),
+                                    usize::from(
+                                        fast.as_ref().is_some_and(|f| f.playlist.is_some()),
+                                    ),
+                                    usize::from(narrowed(conn, &q, run)?.is_some()),
+                                );
+                                Ok(((count(conn, &s)?, window(conn, &q, &s)?), used))
+                            })
+                            .unwrap();
+                        filter_used += used.0;
+                        playlist_used += used.1;
+                        narrowed_used += used.2;
+                        let page = db.track_page(&q).unwrap();
+                        let got: Vec<(i64, Option<i64>)> = page
+                            .rows
+                            .iter()
+                            .map(|r| {
+                                #[allow(clippy::cast_possible_truncation)] // small test ids
+                                let id = r.id as i64;
+                                (id, r.entry.map(i64::from))
+                            })
+                            .collect();
+                        assert_eq!(
+                            ((page.total, page.total_duration_ms), got),
+                            plain,
+                            "{source:?} '{search}' {sort:?} {offset}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(filter_used > 0 && playlist_used > 0 && narrowed_used > 0);
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }

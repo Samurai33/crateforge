@@ -19,4 +19,9 @@ cargo run -p cf-bench --release -- run [--n 100000] [--files 50000] [--dir <path
 - Measured: library open + first page, search keystroke latency (p50/p95 over prefixes of typed
   words and query syntax, cold), exact dupe scan with cached hashes, fuzzy tag scan, process RSS
   with all rows held by a scan, folder import of tag-only WAV files.
+- Also per case (budget 30 ms each, p95 of 12 cold runs; a no-op commit before each run drops the
+  cached count): every structured query in `QUERY_CASES` (default and title sort), and the first +
+  a middle page of 2- and 3-column library sorts and of sorted 5k / 33k playlists. Tags for the
+  `tag:` cases are added to a library generated without them. `--pages-only` skips the dupe,
+  memory and import steps.
 - Not measured (printed as n/a): cold start to a usable table (UI), per-track analysis (Beta 2).

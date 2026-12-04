@@ -11,9 +11,11 @@ default-run = "crateforge"
 name = "crateforge_lib"
 crate-type = ["rlib"]
 
+# Dev CLIs are feature-gated so `tauri build` doesn't bundle them as app binaries.
 [[bin]]
 name = "gen-bindings"
 path = "src/bin/gen_bindings.rs"
+required-features = ["dev-tools"]
 
 [[bin]]
 name = "import-folder"

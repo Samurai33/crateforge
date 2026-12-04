@@ -55,6 +55,7 @@ import { CommandPalette, type PaletteAction } from '../features/shell/CommandPal
 import { Inspector } from '../features/shell/Inspector';
 import { Sidebar } from '../features/shell/Sidebar';
 import { Toolbar } from '../features/shell/Toolbar';
+import { useFocusRescue } from '../features/shell/useFocusRescue';
 import { useNativeMenu } from '../features/shell/useNativeMenu';
 import { INSPECTOR_REM, SIDEBAR_REM, useShellLayout } from '../features/shell/useShellLayout';
 import { useSyncActions } from '../features/sync/api';
@@ -158,6 +159,7 @@ export function App() {
   usePlayerEvents();
   useRelocateEvents();
   useShellLayout(rootRef);
+  useFocusRescue();
 
   // A panel peeking over the main view closes on Escape (handled on the panel in the capture phase:
   // the list/grid inside swallows Escape), on a press outside it and when focus leaves it, so it
@@ -781,7 +783,10 @@ export function App() {
             <Sidebar />
           </div>
         )}
-        <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+        <main
+          tabIndex={-1}
+          className="flex min-h-0 min-w-0 flex-1 flex-col outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        >
           {status.error && <ErrorBar text={status.text} />}
           <div className="h-11 shrink-0">
             <StatusNotice />

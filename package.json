@@ -13,9 +13,10 @@
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write . && cargo fmt --all",
-    "gen:bindings": "cargo run --quiet -p crateforge --bin gen-bindings",
+    "gen:bindings": "cargo run --quiet -p crateforge --features dev-tools --bin gen-bindings",
     "import:dev": "cargo run --quiet --release -p crateforge --features dev-tools --bin import-folder --",
     "seed:demo": "cargo run --quiet --release -p crateforge --features dev-tools --bin seed-demo --",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
@@ -36,6 +37,7 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.9",
     "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",

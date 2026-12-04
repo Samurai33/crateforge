@@ -33,7 +33,7 @@
   --cf-accent-contrast: oklch(0.15 0.02 260);
   --cf-focus: oklch(0.8 0.15 250);
   --cf-danger: oklch(0.7 0.19 25);
-  --cf-selection: oklch(0.38 0.09 250);
+  --cf-selection: oklch(0.36 0.09 250);
   --cf-selection-fg: oklch(0.98 0.005 260);
   --cf-scrim: oklch(0 0 0 / 0.5);
   /* Search-match highlight (LIB-18): paired bg/fg; <mark> also underlines, so never color alone. */

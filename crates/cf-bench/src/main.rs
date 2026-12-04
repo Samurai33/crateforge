@@ -16,7 +16,7 @@ use std::{error::Error, path::PathBuf, process::ExitCode};
 pub(crate) type Res<T> = Result<T, Box<dyn Error>>;
 
 const USAGE: &str = "usage: cf-bench gen <N> [--dir D] [--files M] | \
-run [--n N] [--dir D] [--files M] [--json out.json] [--baseline b.json]";
+run [--n N] [--dir D] [--files M] [--json out.json] [--baseline b.json] [--pages-only]";
 
 fn main() -> ExitCode {
     match real_main() {
@@ -58,7 +58,14 @@ fn real_main() -> Res<bool> {
             let json = flag(&args, "--json").map(PathBuf::from);
             let baseline = flag(&args, "--baseline").map(PathBuf::from);
             std::fs::create_dir_all(&dir)?;
-            run::run(&dir, n, files.unwrap_or(5_000), json, baseline.as_deref())
+            run::run(
+                &dir,
+                n,
+                files.unwrap_or(5_000),
+                json,
+                baseline.as_deref(),
+                args.iter().any(|a| a == "--pages-only"),
+            )
         }
         _ => Err(USAGE.into()),
     }

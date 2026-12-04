@@ -53,6 +53,18 @@ export class Backend {
   private jobs: Record<string, unknown>[] = [];
   private nextId = 1;
   private dupeGroups: number[][] = [];
+  private tagCategories = [
+    {
+      id: 1,
+      name: 'Vibe',
+      color: 'blue',
+      tags: [
+        { id: 1, name: 'Dark', count: 3 },
+        { id: 2, name: 'Uplifting', count: 5 },
+      ],
+    },
+    { id: 2, name: 'Situation', color: 'orange', tags: [{ id: 3, name: 'Peak time', count: 2 }] },
+  ];
   /** Last export, for assertions. */
   exported: { app: string; tracks: number; lists: number } | null = null;
   /** Commands the UI called that this mock has no handler for. */
@@ -297,6 +309,17 @@ export class Backend {
     }));
   }
 
+  private fixScan() {
+    return {
+      scannedAt: Date.now(),
+      counts: [
+        { fix: 'remove_original_mix', count: 2 },
+        { fix: 'trim_whitespace', count: 5 },
+        { fix: 'fix_casing', count: 1 },
+      ],
+    };
+  }
+
   // ---- command dispatch -------------------------------------------------------------------
   handle(cmd: string, a: Args): unknown {
     switch (cmd) {
@@ -324,9 +347,7 @@ export class Backend {
       }
       case 'library_suggest':
       case 'views_list':
-      case 'tags_list':
       case 'lists_deleted':
-      case 'backups_list':
       case 'library_relocate_plan':
       case 'library_remaps':
       case 'library_query_explain':
@@ -456,6 +477,51 @@ export class Backend {
         this.lists.push(list);
         return list.id;
       }
+      case 'list_add_tracks': {
+        const l = this.lists.find((x) => x.id === a.list);
+        const ids = (a.trackIds as number[]) ?? [];
+        if (l?.kind !== 'playlist') {
+          return 0;
+        }
+        const at = (a.at as number | null) ?? l.entries.length;
+        l.entries.splice(at, 0, ...ids);
+        return ids.length;
+      }
+      case 'list_move_entries': {
+        // Same contract as cf-db: the entries at `positions` move as one block before `before`.
+        const l = this.lists.find((x) => x.id === a.list);
+        if (!l) {
+          return null;
+        }
+        const positions = new Set(a.positions as number[]);
+        const before = Number(a.before);
+        const moving = l.entries.filter((_, i) => positions.has(i));
+        const stays = l.entries.filter((_, i) => !positions.has(i));
+        const at = l.entries.slice(0, before).filter((_, i) => !positions.has(i)).length;
+        stays.splice(at, 0, ...moving);
+        l.entries = stays;
+        return null;
+      }
+      case 'list_move': {
+        // Reparent, then place at `index` among the new siblings (tree order = array order).
+        const l = this.lists.find((x) => x.id === a.list);
+        if (!l) {
+          return null;
+        }
+        const parent = (a.parent as number | null) ?? null;
+        this.lists = this.lists.filter((x) => x !== l);
+        l.parent = parent;
+        const sibs = this.lists.filter((x) => x.parent === parent);
+        const anchor = sibs[Number(a.index)];
+        const at = anchor ? this.lists.indexOf(anchor) : this.lists.length;
+        this.lists.splice(at, 0, l);
+        return null;
+      }
+      case 'tag_categories_reorder': {
+        const ids = a.ids as number[];
+        this.tagCategories = [...this.tagCategories].sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        return null;
+      }
       case 'list_rules': {
         const l = this.lists.find((x) => x.id === a.list);
         return l?.rules ?? { match: 'all', rules: [], limit: null };
@@ -473,21 +539,19 @@ export class Backend {
       }
       case 'list_has_tracks':
         return [];
-      case 'fixes_counts':
-        return { scannedAt: null, counts: [] };
       case 'fixes_scan':
         return this.runJob('jobs.fixScan', 'smart_fix', () => undefined);
       case 'health_get':
         return {
           tracks: this.live().length,
           addedWeek: 0,
-          missing: 0,
-          unanalyzed: 0,
+          missing: 2,
+          unanalyzed: 4,
           noCues: this.live().length,
           emptyPlaylists: 0,
           genres: new Set(this.live().map((t) => t.genre)).size,
-          lastBackup: null,
-          hidden: [],
+          lastBackup: Date.now() - 3_600_000,
+          hidden: ['tooManyGenres'],
         };
       case 'settings_get':
       case 'settings_set':
@@ -556,6 +620,133 @@ export class Backend {
         );
         return this.runJob('jobs.mergeDuplicates', 'find_dupes', () => undefined);
       }
+      case 'tags_list':
+        // A copy, like a real IPC reply: the UI must never hold the mock's own objects.
+        return structuredClone(this.tagCategories);
+      case 'backups_list': {
+        const now = Date.now();
+        return [
+          { id: '1-manual.db', kind: 'manual', at: now - 3_600_000, size: 52_428_800, compressed: false },
+          { id: '2-daily.db.zst', kind: 'daily', at: now - 86_400_000, size: 4_194_304, compressed: true },
+          {
+            id: '3-job9.db',
+            kind: 'beforeChange',
+            at: now - 172_800_000,
+            size: 1_048_576,
+            compressed: false,
+          },
+        ];
+      }
+      case 'fixes_counts':
+        return this.fixScan();
+      case 'fixes_preview':
+        return {
+          total: 2,
+          rows: [
+            {
+              trackId: 7,
+              title: 'Ima Read (Original Mix)',
+              artist: 'Zebra Katz',
+              changes: [{ field: 'title', old: 'Ima Read (Original Mix)', new: 'Ima Read' }],
+            },
+            {
+              trackId: 1,
+              title: 'One More Time (Original Mix)',
+              artist: 'Daft Punk',
+              changes: [{ field: 'title', old: 'One More Time (Original Mix)', new: 'One More Time' }],
+            },
+          ],
+          lockedSkipped: 1,
+        };
+      case 'fixes_apply':
+        return this.runJob('jobs.fixApply', 'smart_fix', () => undefined);
+      case 'fixes_ignore':
+      case 'fixes_reset_ignores':
+        return 0;
+      case 'cleanup_values': {
+        const field = String(a.field);
+        const counts = new Map<string, number>();
+        for (const t of this.live()) {
+          const v = this.value(t, field);
+          counts.set(v, (counts.get(v) ?? 0) + 1);
+        }
+        const values = [...counts]
+          .sort((x, y) => y[1] - x[1])
+          .map(([value, tracks], i) => ({ value, tracks, locked: i === 1 }));
+        const names = values.map((v) => v.value);
+        return {
+          values,
+          groups: names.length > 2 ? [{ target: names[0], members: [names[2]], tracks: 9 }] : [],
+        };
+      }
+      case 'cleanup_locked_count':
+        return 0;
+      case 'broken_report':
+        return {
+          counts: [
+            { status: 'ok', count: 33 },
+            { status: 'truncated', count: 2 },
+            { status: 'unreadable', count: 1 },
+          ],
+          rows: [
+            {
+              id: 8,
+              title: 'Track Number 8',
+              artist: 'Bonobo',
+              status: 'truncated',
+              detail: 'ends at 2:10 of 3:30',
+            },
+            { id: 9, title: 'Track Number 9', artist: 'Jamie xx', status: 'truncated', detail: null },
+            {
+              id: 10,
+              title: 'Track Number 10',
+              artist: 'Four Tet',
+              status: 'unreadable',
+              detail: 'decoder error',
+            },
+          ],
+        };
+      case 'broken_scan':
+        return this.runJob('jobs.brokenScan', 'check', () => undefined);
+      case 'sync_open':
+        return this.runJob('jobs.syncRead', 'sync', () => undefined);
+      case 'sync_source':
+        return {
+          app: 'rekordbox',
+          fileName: 'rekordbox.xml',
+          folder: '/imports',
+          modified: 1_700_000_000_000,
+          size: 12_345_678,
+          version: '7.0',
+          support: 'supported',
+          tracks: 36,
+          playlists: 4,
+          streaming: 1,
+          analysis: null,
+        };
+      case 'sync_import_preview':
+        return {
+          added: 30,
+          matched: 6,
+          updated: 2,
+          playlists: 4,
+          entries: 80,
+          streaming: 1,
+          orphans: 0,
+          listsUpdated: ['House only'],
+        };
+      case 'sync_import':
+        return this.runJob('jobs.syncImport', 'sync', () => undefined);
+      case 'sync_options_set':
+        return null;
+      case 'tracks_reloadable_fields':
+        return ['title', 'artist', 'album', 'genre', 'year', 'bpm'];
+      case 'library_missing_prefix':
+        return null;
+      case 'library_outside_roots':
+        return { count: 0, folder: null };
+      case 'fields_set_locked':
+        return a.trackIds ? (a.trackIds as number[]).length : 0;
       case 'dupes_ignore':
       case 'dupes_clear_ignores':
         return 0;
@@ -564,7 +755,15 @@ export class Backend {
       case 'sync_is_running':
         return false;
       case 'sync_options_get':
-        return null;
+        return {
+          cuePolicy: 'ifTargetEmpty',
+          overflow: 'freeHotSlots',
+          protectGrids: true,
+          keyFormat: 'camelot',
+          tagsTo: 'none',
+          excludePrefix: '',
+          mirror: false,
+        };
       case 'sync_export_preview':
         return {
           plan: {

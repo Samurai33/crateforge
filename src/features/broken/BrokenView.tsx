@@ -249,9 +249,9 @@ export function BrokenView() {
   return (
     <section aria-labelledby="broken-title" className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-4">
       <div>
-        <h2 id="broken-title" className="font-semibold text-base">
+        <h1 id="broken-title" className="font-semibold text-base">
           {t('broken.title')}
-        </h2>
+        </h1>
         <p className="text-fg-muted">{t('broken.intro')}</p>
       </div>
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">

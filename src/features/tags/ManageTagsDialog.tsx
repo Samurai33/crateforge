@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -157,6 +157,34 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
     }
   }, [open]);
 
+  // The lists use keyboardNavigationBehavior="tab", and react-aria then stops every key from a
+  // row's children except Tab (Escape included), so the modal never sees it. Listen in the capture
+  // phase on the dialog itself: Escape from a field or button inside a row still closes it.
+  // Popovers are portaled outside the dialog element, so their own Escape is left alone.
+  const dialogRef = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el) {
+        return;
+      }
+      const onKey = (e: KeyboardEvent) => {
+        const target = e.target instanceof HTMLElement ? e.target : null;
+        if (
+          e.key === 'Escape' &&
+          !e.isComposing &&
+          target?.closest('[role="row"]') &&
+          target.getAttribute('role') !== 'row'
+        ) {
+          // A name field saves on blur: blur it first so a typed name is kept in every engine.
+          target.blur();
+          setDialog(null);
+        }
+      };
+      el.addEventListener('keydown', onKey, true);
+      return () => el.removeEventListener('keydown', onKey, true);
+    },
+    [setDialog],
+  );
+
   // After a move the list re-renders: put focus back on the button that was used (or its twin
   // when the item reached the end of the list and that button is now disabled).
   const focusAfter = useRef<string | null>(null);
@@ -168,13 +196,18 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
     }
     focusAfter.current = null;
     const twin = key.endsWith(':up') ? key.replace(/:up$/, ':down') : key.replace(/:down$/, ':up');
-    for (const k of [key, twin]) {
-      const el = document.querySelector<HTMLButtonElement>(`[data-move="${CSS.escape(k)}"]`);
-      if (el && !el.disabled) {
-        el.focus();
-        return;
+    // Next frame: the list has re-rendered and the browser has already dropped the focus from a
+    // button that just became disabled (focusing earlier would be undone by that fixup).
+    const frame = requestAnimationFrame(() => {
+      for (const k of [key, twin]) {
+        const el = document.querySelector<HTMLButtonElement>(`[data-move="${CSS.escape(k)}"]`);
+        if (el && !el.disabled) {
+          el.focus();
+          return;
+        }
       }
-    }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [tags.data]);
 
   const change: Change = (p, opts = {}) =>
@@ -240,7 +273,7 @@ export function ManageTagsDialog({ onEdited }: { onEdited: () => void }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
     >
       <Modal className="max-h-full w-full max-w-2xl overflow-y-auto rounded-lg border border-border-strong bg-surface-raised shadow-xl">
-        <Dialog className="flex flex-col gap-4 p-4 outline-none">
+        <Dialog ref={dialogRef} className="flex flex-col gap-4 p-4 outline-none">
           <Heading slot="title" className="font-semibold text-base">
             {t('tags.manageTitle')}
           </Heading>

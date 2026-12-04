@@ -136,6 +136,13 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
       cancelRef.current?.focus();
     }
   }, [phase]);
+  // The Cancel button is gone when the job ends: move the focus to Close once it has rendered
+  // (an animation frame is not enough in WebKit).
+  useEffect(() => {
+    if (phase === 'done') {
+      closeRef.current?.focus();
+    }
+  }, [phase]);
   const progress = useJobProgress(phase === 'exporting' ? job : null);
 
   const finish = (j: JobInfo) => {
@@ -154,7 +161,6 @@ function ExportBody({ app, onClose }: { app: ExportApp; onClose: () => void }) {
     }
     setPhase('done');
     useUi.getState().bumpLibrary();
-    requestAnimationFrame(() => closeRef.current?.focus());
   };
   useJobWatch(phase === 'exporting' ? job : null, finish);
 

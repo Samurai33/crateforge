@@ -25,10 +25,10 @@ test('release-gate smoke: import, search, edit, undo, smartlist, dupes, merge, e
   await page.goto('/');
 
   await test.step('import folder (first-run guide -> Just a folder)', async () => {
-    await page
-      .getByRole('dialog', { name: 'Welcome to CrateForge' })
-      .getByRole('button', { name: /Just a folder/ })
-      .click();
+    const guide = page.getByRole('dialog', { name: 'Welcome to CrateForge' });
+    // A cold Vite (first spec in a fresh WebKit) can take well over the default 5 s to render.
+    await expect(guide).toBeVisible({ timeout: 30_000 });
+    await guide.getByRole('button', { name: /Just a folder/ }).click();
     await expect(cellRow(page, 'Zebra Katz')).toBeVisible();
     await expect(page.getByText('36 tracks', { exact: false }).first()).toBeVisible();
   });
