@@ -122,7 +122,8 @@ for (const theme of THEMES) {
 
     await page.goto('/');
     const welcome = page.getByRole('dialog', { name: 'Welcome to CrateForge' });
-    await expect(welcome).toBeVisible();
+    // A cold Vite (first spec in a fresh WebKit) can take well over the default 5 s to render.
+    await expect(welcome).toBeVisible({ timeout: 30_000 });
     await audit('first-run guide');
     await welcome.getByRole('button', { name: /Just a folder/ }).click();
     await expect(grid(page).getByRole('row').filter({ hasText: 'Zebra Katz' })).toBeVisible();

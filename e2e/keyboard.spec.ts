@@ -94,7 +94,8 @@ test('keyboard only: import, search, edit, undo, smartlist, dupes, merge, export
 
   await test.step('import a folder from the first-run guide', async () => {
     const guide = page.getByRole('dialog', { name: 'Welcome to CrateForge' });
-    await expect(guide).toBeVisible();
+    // A cold Vite (first spec in a fresh WebKit) can take well over the default 5 s to render.
+    await expect(guide).toBeVisible({ timeout: 30_000 });
     await expectSensibleFocus(page, 'guide opens');
     await tabTo(page, guide.getByRole('button', { name: /Just a folder/ }));
     await page.keyboard.press('Enter');
@@ -211,6 +212,172 @@ test('keyboard only: import, search, edit, undo, smartlist, dupes, merge, export
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expectSensibleFocus(page, 'export dialog closed');
+  });
+
+  expect(await page.evaluate(() => [...window.__E2E__.backend.unhandled])).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+/**
+ * Presses `key` until `target` holds the focus (arrow keys inside a tree row, a menu or a list).
+ * Virtual focus counts too: the palette keeps DOM focus in its search field (aria-activedescendant).
+ */
+async function arrowTo(page: Page, target: Locator, key: string, max = 12): Promise<void> {
+  const reached = async () =>
+    (await isFocused(target, false)) ||
+    ((await target.count()) > 0 && (await target.first().getAttribute('data-focused')) === 'true');
+  for (let i = 0; i < max; i += 1) {
+    if (await reached()) {
+      return;
+    }
+    await page.keyboard.press(key);
+  }
+  expect(await reached(), `${target} reached with ${key}`).toBe(true);
+}
+
+/** Keyboard-selects data row `index` alone: into the grid, Home, then arrows (plain arrows select). */
+async function selectRow(page: Page, index: number): Promise<void> {
+  await tabTo(page, grid(page), { within: true });
+  // From the header, ArrowDown enters the rows; Home then selects the first one.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < index; i += 1) {
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(grid(page).locator('[role="row"][aria-selected="true"]')).toHaveCount(1);
+}
+
+/** Text of the data rows (header row excluded) of the main grid, in order. */
+async function gridTitles(page: Page): Promise<string[]> {
+  return grid(page).evaluate((el) =>
+    [...el.querySelectorAll('[role="row"]')].slice(1).map((r) => r.textContent ?? ''),
+  );
+}
+
+test('keyboard alternatives to every drag (WCAG 2.5.7)', async ({ page }) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  await page.goto('/');
+  // A cold Vite (first spec in a fresh WebKit) can take well over the default 5 s to render.
+  const guide = page.getByRole('dialog', { name: 'Welcome to CrateForge' });
+  await expect(guide).toBeVisible({ timeout: 30_000 });
+  await tabTo(page, guide.getByRole('button', { name: /Just a folder/ }));
+  await page.keyboard.press('Enter');
+  await expect(cellRow(page, 'Zebra Katz')).toBeVisible();
+
+  await test.step('new playlist and folder', async () => {
+    for (const [action, name] of [
+      ['New playlist', 'Warm-up'],
+      ['New playlist folder', 'Sets'],
+    ] as const) {
+      // "New playlist" also matches "New playlist folder": walk to the exact item.
+      await page.keyboard.press('ControlOrMeta+k');
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await page.keyboard.type(action);
+      await arrowTo(page, palette.getByRole('menuitem', { name: action, exact: true }), 'ArrowDown');
+      await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog');
+      await tabTo(page, dialog.getByRole('textbox', { name: 'Name' }));
+      await page.keyboard.type(name);
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('row', { name: new RegExp(name) }).first()).toBeVisible();
+    }
+  });
+
+  await test.step('add tracks to a playlist without dragging them', async () => {
+    // Creating a list opens it: back to the whole library.
+    await command(page, 'Go to Library');
+    for (const title of ['Autobahn', 'Ima Read']) {
+      await page.keyboard.press('ControlOrMeta+f');
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type(title);
+      // Every row shown matches (a title may have a duplicate copy); the first one gets added.
+      await expect
+        .poll(async () => {
+          const rows = await gridTitles(page);
+          return rows.length > 0 && rows.every((r) => r.includes(title));
+        })
+        .toBe(true);
+      await selectRow(page, 0);
+      await command(page, 'Add selection to playlist');
+      const dialog = page.getByRole('dialog', { name: /to a playlist/ });
+      await expect(dialog).toBeVisible();
+      const target = dialog.getByRole('option', { name: 'Warm-up' });
+      await tabTo(page, target);
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeHidden();
+      await expectSensibleFocus(page, `${title} added`);
+    }
+    await page.keyboard.press('ControlOrMeta+f');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Delete');
+  });
+
+  const warmUp = page.getByRole('row', { name: /Warm-up/ }).first();
+
+  await test.step('reorder playlist entries (Alt+arrows and the palette)', async () => {
+    await tabTo(page, page.getByLabel('Find a list'), { back: true, max: 120 });
+    await page.keyboard.press('Tab');
+    await arrowTo(page, warmUp, 'ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => gridTitles(page)).toHaveLength(2);
+    expect((await gridTitles(page))[0]).toContain('Autobahn');
+
+    await selectRow(page, 1);
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(async () => (await gridTitles(page))[0]).toContain('Ima Read');
+    await expect(page.getByText('Moved to position 1 of 2.').first()).toBeAttached();
+
+    await command(page, 'Move selection down in playlist');
+    await expect.poll(async () => (await gridTitles(page))[0]).toContain('Autobahn');
+    await expectSensibleFocus(page, 'entries moved');
+  });
+
+  await test.step('move a playlist into a folder from its actions menu', async () => {
+    await tabTo(page, page.getByLabel('Find a list'), { back: true, max: 120 });
+    await page.keyboard.press('Tab');
+    await arrowTo(page, warmUp, 'ArrowDown');
+    // The row's buttons (drag handle, actions) are reached with the arrow keys.
+    await arrowTo(page, page.getByRole('button', { name: 'Actions for Warm-up' }), 'ArrowRight');
+    await page.keyboard.press('Enter');
+    await arrowTo(page, page.getByRole('menuitem', { name: 'Move to…' }), 'ArrowDown', 20);
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Move Warm-up' });
+    await expect(dialog).toBeVisible();
+    await tabTo(page, dialog.getByRole('listbox'), { within: true });
+    await arrowTo(page, dialog.getByRole('option', { name: /Sets/ }), 'ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Warm-up moved.').first()).toBeAttached();
+    const lists = await page.evaluate(() => window.__E2E__.backend.handle('lists_tree', {}));
+    const tree = lists as { name: string; id: number; parent: number | null }[];
+    const sets = tree.find((l) => l.name === 'Sets');
+    expect(tree.find((l) => l.name === 'Warm-up')?.parent).toBe(sets?.id);
+    await expectSensibleFocus(page, 'list moved');
+  });
+
+  await test.step('reorder tag categories with Move up / Move down', async () => {
+    await command(page, 'Manage tags');
+    const dialog = page.getByRole('dialog', { name: /tags/i });
+    await expect(dialog).toBeVisible();
+    const categories = dialog.getByRole('grid', { name: 'Tag categories' });
+    const first = categories.getByRole('row').first();
+    await expect(first).toContainText(/Vibe/);
+    // Arrows move between categories; Tab walks the fields inside one.
+    await tabTo(page, categories.getByRole('row', { name: 'Vibe' }));
+    await page.keyboard.press('ArrowDown');
+    await expect(categories.getByRole('row', { name: 'Situation' })).toBeFocused();
+    await tabTo(page, dialog.getByRole('button', { name: 'Move Situation up' }), { max: 20 });
+    await page.keyboard.press('Enter');
+    await expect(first.getByRole('textbox').first()).toHaveValue('Situation');
+    await expect(page.getByText('Moved Situation to position 1 of 2.').first()).toBeAttached();
+    // Focus follows the moved category: its up button is now disabled, so its twin.
+    await expect(dialog.getByRole('button', { name: 'Move Situation down' })).toBeFocused();
+    // Escape from a button inside a category row still closes the dialog.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expectSensibleFocus(page, 'tags dialog closed');
   });
 
   expect(await page.evaluate(() => [...window.__E2E__.backend.unhandled])).toEqual([]);

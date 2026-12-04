@@ -477,6 +477,51 @@ export class Backend {
         this.lists.push(list);
         return list.id;
       }
+      case 'list_add_tracks': {
+        const l = this.lists.find((x) => x.id === a.list);
+        const ids = (a.trackIds as number[]) ?? [];
+        if (l?.kind !== 'playlist') {
+          return 0;
+        }
+        const at = (a.at as number | null) ?? l.entries.length;
+        l.entries.splice(at, 0, ...ids);
+        return ids.length;
+      }
+      case 'list_move_entries': {
+        // Same contract as cf-db: the entries at `positions` move as one block before `before`.
+        const l = this.lists.find((x) => x.id === a.list);
+        if (!l) {
+          return null;
+        }
+        const positions = new Set(a.positions as number[]);
+        const before = Number(a.before);
+        const moving = l.entries.filter((_, i) => positions.has(i));
+        const stays = l.entries.filter((_, i) => !positions.has(i));
+        const at = l.entries.slice(0, before).filter((_, i) => !positions.has(i)).length;
+        stays.splice(at, 0, ...moving);
+        l.entries = stays;
+        return null;
+      }
+      case 'list_move': {
+        // Reparent, then place at `index` among the new siblings (tree order = array order).
+        const l = this.lists.find((x) => x.id === a.list);
+        if (!l) {
+          return null;
+        }
+        const parent = (a.parent as number | null) ?? null;
+        this.lists = this.lists.filter((x) => x !== l);
+        l.parent = parent;
+        const sibs = this.lists.filter((x) => x.parent === parent);
+        const anchor = sibs[Number(a.index)];
+        const at = anchor ? this.lists.indexOf(anchor) : this.lists.length;
+        this.lists.splice(at, 0, l);
+        return null;
+      }
+      case 'tag_categories_reorder': {
+        const ids = a.ids as number[];
+        this.tagCategories = [...this.tagCategories].sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        return null;
+      }
       case 'list_rules': {
         const l = this.lists.find((x) => x.id === a.list);
         return l?.rules ?? { match: 'all', rules: [], limit: null };
@@ -576,7 +621,8 @@ export class Backend {
         return this.runJob('jobs.mergeDuplicates', 'find_dupes', () => undefined);
       }
       case 'tags_list':
-        return this.tagCategories;
+        // A copy, like a real IPC reply: the UI must never hold the mock's own objects.
+        return structuredClone(this.tagCategories);
       case 'backups_list': {
         const now = Date.now();
         return [
